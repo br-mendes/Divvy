@@ -40,14 +40,22 @@ npm install
 ```
 
 ### Step 3: Environment Configuration
-Ensure your `.env.local` file contains:
+IMPORTANT: never commit real secrets to a public repository.
+Use a local `.env.local` or your deployment platform environment variables.
+
 ```bash
-NEXT_PUBLIC_SUPABASE_URL=https://jpgifiumxqzbroejhudc.supabase.co
-NEXT_PUBLIC_SUPABASE_ANON_KEY=sb_publishable_RWrlgQRxQHCQ45cEIia_ug_OT9ouCwi
-SUPABASE_SERVICE_ROLE_KEY=eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6ImpwZ2lfdFwidCJ9aWF0ODAzMzU3NTcsImV4cCI6MjA4MzM5OTM1NX0fQ.6XqsiK_Y6oLdX9Usftc9WUThebCWRZL8RLu_pr4-W9g
-NEXT_PUBLIC_SITE_URL=https://divvy-roan.vercel.app
-NEXT_PUBLIC_RESEND_FROM_EMAIL=nao-responda@divvyapp.online
-RESEND_API_KEY=re_D4Q38wCF_DkLPPDbmZMYR7fLbCDvYBLhG
+# Supabase
+NEXT_PUBLIC_SUPABASE_URL=https://SEU_PROJETO.supabase.co
+NEXT_PUBLIC_SUPABASE_ANON_KEY=SEU_SUPABASE_ANON_KEY
+SUPABASE_SERVICE_ROLE_KEY=SEU_SERVICE_ROLE_KEY
+
+# App URL
+NEXT_PUBLIC_APP_URL=https://SEU_DOMINIO.com
+NEXT_PUBLIC_SITE_URL=https://SEU_DOMINIO.com
+
+# Email / Resend
+NEXT_PUBLIC_RESEND_FROM_EMAIL=no-reply@SEU_DOMINIO.com
+RESEND_API_KEY=SEU_RESEND_API_KEY
 ```
 
 ### Step 4: Build Application
