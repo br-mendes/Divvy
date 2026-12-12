@@ -7,13 +7,14 @@
     "dev": "next dev",
     "build": "next build",
     "verify": "node scripts/divvy-verify.mjs",
-    "ci": "npm run verify && npm run build",
+    "ci": "npm run verify && npm test && npm run typecheck && npm run build",
     "start": "next start",
-    "lint": "next lint"
+    "lint": "next lint",
+    "test": "node --test tests/*.test.mjs",
+    "typecheck": "tsc --noEmit --incremental false"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",
-    "@supabase/auth-helpers-nextjs": "^0.10.0",
     "@supabase/ssr": "^0.5.0",
     "@supabase/supabase-js": "^2.39.0",
     "@types/lodash": "^4.17.23",
