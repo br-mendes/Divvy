@@ -103,12 +103,12 @@ export default function HomePage() {
 
           <div className="grid sm:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8">
             {[
-              { icon: '', title: 'Registre Despesas', desc: 'Adicione gastos com categoria e descrição' },
-              { icon: '', title: 'Calcule Saldos', desc: 'Saiba automaticamente quem deve quem' },
-              { icon: '', title: 'Convide Membros', desc: 'Convide amigos usando o e-mail cadastrado' },
-              { icon: '', title: 'Visualize Gráficos', desc: 'Veja despesas em tempo real' },
-              { icon: '', title: 'Divida Flexível', desc: 'Divisão igualitária automática (Customizável em breve)' },
-              { icon: '', title: 'Marque Pagamentos', desc: 'Controle total do fluxo de caixa do grupo' },
+              { icon: "\ud83e\uddfe", title: 'Registre Despesas', desc: 'Adicione gastos com categoria e descrição' },
+              { icon: "\u2696\ufe0f", title: 'Calcule Saldos', desc: 'Saiba automaticamente quem deve quem' },
+              { icon: "\ud83d\udce8", title: 'Convide Membros', desc: 'Convide amigos usando o e-mail cadastrado' },
+              { icon: "\ud83d\udcca", title: 'Visualize Gráficos', desc: 'Veja despesas em tempo real' },
+              { icon: "\ud83e\uddee", title: 'Divida Flexível', desc: 'Divisão igualitária automática (Customizável em breve)' },
+              { icon: "\u2705", title: 'Marque Pagamentos', desc: 'Controle total do fluxo de caixa do grupo' },
             ].map((feature, idx) => (
               <div
                 key={idx}
