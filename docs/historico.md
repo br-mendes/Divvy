@@ -1,0 +1,84 @@
+# Divvy — Histórico de decisões e implementações
+
+**Última revisão em 12/12/2026.** A versão pública está em [7993b2d](https://github.com/br-mendes/Divvy/commit/7993b2d). A reestruturação segue no [PR 95](https://github.com/br-mendes/Divvy/pull/95), em rascunho. Bruno ainda precisa aprovar a publicação. A alteração de RLS já aplicada ao banco está identificada abaixo.
+
+Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
+
+## Ambientes e responsabilidades
+
+| Serviço | Uso no Divvy |
+|---|---|
+| [Site](https://divvyapp.online) | Domínio de produção. DNS administrado na Cloudflare. |
+| [GitHub](https://github.com/br-mendes/Divvy) | Código, testes, migrations e esta documentação. A branch padrão do GitHub ainda é `main`. |
+| [Vercel](https://vercel.com/brunos-projects-149e8d0e/divvy) | Projeto `divvy`. A branch de produção é `integrate/all-prs`. Confirmar o vínculo antes de cada publicação. |
+| Supabase | Projeto Divvy. Banco PostgreSQL, sessão, OAuth e Storage. |
+| GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
+
+Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 12/12/2026 — Recuperação de produção
+
+| Incidente ou decisão | Implementação e resultado |
+|---|---|
+| Projeto pausado | Reativação no plano gratuito. O painel voltou a indicar funcionamento normal. Não houve migração de dados nessa etapa. |
+| Retorno do login | URL padrão atualizada para `https://divvyapp.online`. O callback `/auth/callback` já estava permitido. Os provedores Google e e-mail estavam habilitados. |
+| Sessão perdida após o Google | [1607f61](https://github.com/br-mendes/Divvy/commit/1607f61) e [e537fb7](https://github.com/br-mendes/Divvy/commit/e537fb7) alinharam middleware e rota de sessão ao cliente SSR do Supabase e preservaram cookies no redirecionamento. |
+| Painel de grupos | [7993b2d](https://github.com/br-mendes/Divvy/commit/7993b2d) corrigiu a leitura dos campos `divvy_id` e `user_id` da tabela `divvy_members`. |
+| Validação | O login Google chegou ao painel, a sessão sobreviveu ao recarregamento e um grupo real abriu. O login por senha ainda não teve validação completa. |
+| Acesso às tabelas financeiras | Com aprovação de Bruno, ativamos RLS em `recurring_expenses`, `settlement_proposals`, `settlement_transactions` e `user_balances`. Sem políticas de liberação, os clientes comuns ficam bloqueados nessas quatro tabelas. Conferimos RLS ativo nas 25 tabelas públicas visíveis. A [migration de registro](../supabase/migrations/20261212151000_financial_rls.sql) está no PR. |
+
+A ativação de RLS não prova que todas as políticas isolam os grupos corretamente. A revisão dos indicadores do Supabase encontrou nove categorias de alerta e nenhuma crítica naquele momento. Revisar permissões de funções, acesso via GraphQL, políticas sobrepostas, índices e opções de autenticação disponíveis sem custo.
+
+## 12/12/2026 — Reestruturação em revisão
+
+Os itens abaixo aguardam homologação e aprovação. O código em `refactor/divvy-2` ainda não substituiu o aplicativo público.
+
+| Área | O que mudou | Evidência |
+|---|---|---|
+| Inventário | A base tinha 262 arquivos, 62 rotas de API, 30 páginas e 16 arquivos SQL. A leitura automática foi integral. A análise manual se concentrou nos fluxos prioritários. | Base `7993b2d` |
+| Sessão e manutenção | Destinos internos de login centralizados, respostas de sessão reduzidas, remoção de rotas e telas de diagnóstico, dependência antiga de autenticação retirada e testes de regressão adicionados. | [Primeiro conjunto validado](https://github.com/br-mendes/Divvy/commit/15b3167) |
+| Despesas e rateios | O formulário e as rotas por grupo passaram a calcular em centavos, distribuir sobras e recusar totais incorretos. A função `divvy_save_expense` grava despesa e parcelas na mesma transação. A edição exige a divisão completa. | [37f6622](https://github.com/br-mendes/Divvy/commit/37f6622) |
+| Interface | As telas de saldos, despesas e criação de despesa substituíram exemplos e salvamento simulado pela seleção de grupos reais. | [37f6622](https://github.com/br-mendes/Divvy/commit/37f6622) |
+| Saldos | Uso da data da despesa, do pagador e das parcelas reais. Não estimar uma divisão igual quando faltarem dados. O saldo apresentado considera despesas em BRL antes das liquidações. | [db3d7be](https://github.com/br-mendes/Divvy/commit/db3d7be) |
+| Recuperação | Scripts de cópia criptografada do esquema público e de objetos do Storage. Ensaio de restauração com dados sintéticos, rejeição de arquivo adulterado e proteção contra sobrescrita. | [Manual](operacao-financeira.md) |
+| Membros e perfis | `divvy_members` é a origem das novas gravações. A ponte mantém `divvymembers` compatível com leitores antigos. O papel de criador é `owner` na atual e `admin` na antiga. Cadastros usam `userprofiles` por UUID, preservando registros existentes. | [3441fac](https://github.com/br-mendes/Divvy/commit/3441fac) |
+| Convites | Link para compartilhamento manual, válido por sete dias e vinculado à conta convidada com e-mail confirmado. Reemissão substitui o link anterior. O aceite ocorre na mesma transação da entrada no grupo. Não há disparo automático de e-mail. | [3441fac](https://github.com/br-mendes/Divvy/commit/3441fac) |
+
+### Diagnóstico que orientou as decisões
+
+- Todos os grupos tinham criadores identificados. Os vínculos sem correspondência entre as duas tabelas eram de criadores. A diferença de papel corresponde à convenção de cada tabela.
+- Os perfis estavam em `userprofiles`. Não unir registros por e-mail nem remover `user_profiles` antes de mapear as dependências.
+- Os rateios conferiam com os totais em BRL. Os convites pendentes estavam vencidos. Refazer as verificações e o inventário do Storage antes de exportar.
+- O conector não apresentou migrations registradas na base. Os SQLs do repositório não bastam para reconstruir o ambiente real sem conferir esquema, funções, triggers, políticas, papéis e extensões.
+- A política de leitura de membros mostrava apenas o vínculo da conta conectada. A migration proposta permite consultar a lista do próprio grupo, mantém a compatibilidade com os leitores financeiros e interrompe a operação se o cenário de membros ou convites tiver mudado.
+
+### Testes já executados
+
+O [GitHub Actions do commit 3441fac](https://github.com/br-mendes/Divvy/actions/runs/49015094903) aprovou os 11 testes automatizados, a checagem de tipos, a compilação e o ensaio PostgreSQL. Em ambiente descartável, foram verificados o bloqueio de grupos distintos, os convites, a saída do membro, o impedimento de saída do criador, as datas fechadas, a reversão após falha de inserção e a recusa de migração com participante não revisado. O teste de Storage usou objetos simulados. O resultado vale para aquela revisão. Verificar a execução do último commit antes de aprovar.
+
+## Próximas entregas em ordem
+
+1. **Recuperação real.** Fazer backup criptografado em destino privado e confirmar a franquia gratuita. Incluir dados e esquema, dependências de Auth, Storage, permissões, funções e configurações. Restaurar em ambiente isolado e comparar contagens, hashes, vínculos e totais. Não há cópia real restaurada e aprovada até esta revisão.
+2. **Banco de homologação.** Atualizar a comparação com [reconcile_members.sql](../supabase/reconcile_members.sql). Conferir o registro de RLS. Ensaiar primeiro a migration financeira `20261212160000` e depois a ponte de membros `20261212163000`. Parar diante de divergências. Não executar em lote os SQLs históricos.
+3. **Acesso e finanças.** Validar com contas de teste de grupos diferentes, proprietário, participante, convidado, ex-membro e visitante. Cobrir senha, Google, sessão, recuperação de acesso, convites, anexos, exportação, pagamentos, estornos, envios repetidos e edições simultâneas. Conferir acesso aos dados antes e depois de sair.
+4. **Homologação da aplicação.** Confirmar ambiente de prévia isolado e gratuito. A tentativa anterior não publicou uma prévia. Não usar destino ambíguo. Conferir celular, acessibilidade, estados de erro e páginas com dados reais de teste.
+5. **Retorno e decisão.** Atualizar o PR 95, informar os resultados, riscos e reversão e aguardar a aprovação de Bruno para o commit identificado. Até a aprovação, manter o rascunho e não alterar a produção.
+6. **Publicação coordenada.** Com a aprovação, aplicar somente as mudanças de banco validadas, confirmar compatibilidade e integrar o PR em `integrate/all-prs`. Verificar o deploy da Vercel, testar o domínio oficial, registrar a versão e encerrar a branch temporária.
+7. **Limpeza e manutenção.** Seguir o [inventário de branches](inventario-branches-2026-12-12.md). Consolidar documentação antiga, revisar os workflows de integração em massa e do GitHub Pages e remover o que tiver sido substituído. Prosseguir com tipos do banco, desempenho, regras administrativas, privacidade e monitoramento gratuito.
+
+## 12/12/2026 — Política de versões
+
+Bruno definiu uma branch temporária por atualização, testes antes do retorno e aprovação explícita antes da integração. A próxima atualização começa a partir da produção validada. A anterior deve ser excluída assim que o trabalho estiver preservado e publicado. As decisões ficam neste arquivo e nos PRs, mesmo após a exclusão das branches. O [procedimento](fluxo-de-atualizacao.md) registra também o tratamento de alterações canceladas e da limpeza inicial. Essa decisão de processo não aprova o PR 95.
+
+## Modelo para a próxima entrada
+
+Copiar o bloco para uma nova seção datada. Preencher o que já for conhecido no PR. Acrescentar a confirmação da publicação como comentário no PR e consolidá-la neste arquivo na atualização seguinte, sem abrir um commit direto em produção.
+
+- Data, responsável, branch, PR e SHA avaliado
+- Problema, decisão e motivo
+- Arquivos, banco e integrações afetados
+- Testes, evidências, limitações e possíveis custos
+- Backup e procedimento de reversão
+- Decisão de Bruno, data e referência da aprovação
+- SHA publicado, deploy, validações no domínio e incidentes
+- Branch removida, pendências e próxima prioridade
