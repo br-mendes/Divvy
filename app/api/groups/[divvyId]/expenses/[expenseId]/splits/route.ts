@@ -1,3 +1,4 @@
+import { prepareSplits } from '@/lib/splits';
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -175,30 +176,10 @@ export async function POST(req: Request, ctx: { params: { divvyId: string; expen
     body = {};
   }
 
-  const mode = String(body?.mode ?? 'manual');
-  const amount = Number((exp.expense as any)?.amount ?? 0);
-  const totalCents = Math.round(amount * 100);
-
-  let payload: Array<{ userid: string; amount_cents: number }> = [];
-
-  if (mode === 'equal') {
-    const userIds = Array.isArray(body?.userIds) ? body.userIds.map((x: any) => String(x)) : [];
-    if (!userIds.length) return NextResponse.json({ ok: false, error: 'Missing userIds' }, { status: 400 });
-
-    const base = Math.floor(totalCents / userIds.length);
-    const rem = totalCents - base * userIds.length;
-    payload = userIds.map((uid: string, idx: number) => ({ userid: uid, amount_cents: base + (idx < rem ? 1 : 0) }));
-  } else {
-    const splits = Array.isArray(body?.splits) ? body.splits : [];
-    payload = splits.map((s: any) => ({ userid: String(s.userid), amount_cents: Number(s.amountCents ?? s.amount_cents ?? 0) }));
-  }
-
-  const invalid = payload.some((s) => !s.userid || !Number.isFinite(s.amount_cents) || s.amount_cents < 0);
-  if (invalid) return NextResponse.json({ ok: false, error: 'Invalid splits payload' }, { status: 400 });
-
-  const sum = payload.reduce((acc, s) => acc + s.amount_cents, 0);
-  if (sum !== totalCents) {
-    return NextResponse.json({ ok: false, error: 'Splits sum must equal expense total' }, { status: 400 });
+  const total = Number(exp.expense.amount);
+  const payload = prepareSplits(Math.round(total * 100), body);
+  if (!payload) {
+    return NextResponse.json({ ok: false, error: 'Divisão inválida. Confira os participantes e a soma dos valores.' }, { status: 400 });
   }
 
   const writeErr = await replaceSplits(supabase, src, expenseId, payload);
