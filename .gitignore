@@ -41,3 +41,5 @@ out
 *.bak.*
 __backups/
 _pages_legacy/
+
+*.tsbuildinfo
