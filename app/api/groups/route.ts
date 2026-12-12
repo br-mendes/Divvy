@@ -17,14 +17,14 @@ export async function GET() {
 
   const { data: memberships, error: memError } = await supabase
     .from('divvy_members')
-    .select('divvyid, role, createdat')
-    .eq('userid', user.id);
+    .select('divvy_id')
+    .eq('user_id', user.id);
 
   if (memError) {
     return NextResponse.json({ ok: false, code: 'DB_ERROR', message: memError.message }, { status: 500 });
   }
 
-  const ids = (memberships ?? []).map((m: any) => m.divvyid).filter(Boolean);
+  const ids = (memberships ?? []).map((m: any) => m.divvy_id).filter(Boolean);
   if (ids.length === 0) {
     return NextResponse.json({ ok: true, groups: [] });
   }
@@ -81,7 +81,7 @@ export async function POST(req: Request) {
     // Fallback direct insert.
     const { error: memError } = await supabase
       .from('divvy_members')
-      .insert({ divvyid: divvy.id, userid: user.id, role: 'admin' } as any);
+      .insert({ divvy_id: divvy.id, user_id: user.id, role: 'admin' } as any);
 
     if (memError) {
       return NextResponse.json({ ok: false, code: 'DB_ERROR', message: memError.message }, { status: 500 });
