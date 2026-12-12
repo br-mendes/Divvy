@@ -86,6 +86,9 @@ export interface Database {
       [_ in never]: never
     }
     Functions: {
+      divvy_invite: { Args: {p_group: string, p_email: string}, Returns: string }
+      divvy_redeem: { Args: {p_token: string}, Returns: string }
+      divvy_invite_name: { Args: {p_token: string}, Returns: string | null }
       divvy_save_expense: {
         Args: { p_group: string, p_expense: string | null, p_fields: Json, p_splits: Json }
         Returns: Json

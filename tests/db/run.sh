@@ -14,5 +14,8 @@ initdb -D "$dir/data" -U "$PGUSER" --no-locale -E UTF8 -A scram-sha-256 --pwfile
 pg_ctl -D "$dir/data" -l "$dir/log" -o "-p $PGPORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=''" start
 createdb divvy_test
 export PGDATABASE=divvy_test
-psql -X -v ON_ERROR_STOP=1 -f tests/db/fixture.sql -f supabase/migrations/20261212160000_atomic_expenses.sql -f tests/db/atomic.sql
+psql -X -v ON_ERROR_STOP=1 -f tests/db/fixture.sql -f supabase/migrations/20261212160000_atomic_expenses.sql
+bash tests/db/guard.sh
+psql -X -v ON_ERROR_STOP=1 \
+  -f supabase/migrations/20261212163000_membership_bridge.sql -f tests/db/members.sql -f tests/db/atomic.sql
 bash tests/db/recovery.sh

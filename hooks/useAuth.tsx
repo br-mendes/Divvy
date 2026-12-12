@@ -25,20 +25,21 @@ async function upsertUserProfile(user: User) {
   const fullName = user.user_metadata?.full_name || '';
   const displayName = fullName || (email ? email.split('@')[0] : 'Usuario');
 
-  // Canonical table: userprofiles (snake_case)
-  await supabase
+  if (!email) return;
+  const { error } = await supabase
     .from('userprofiles')
     .upsert(
       {
         id: user.id,
         email,
-        full_name: fullName,
-        display_name: displayName,
-        created_at: now,
-        updated_at: now,
+        fullname: fullName,
+        displayname: displayName,
+        createdat: now,
+        updatedat: now,
       } as any,
-      { onConflict: 'id' }
+      { onConflict: 'id', ignoreDuplicates: true }
     );
+  if (error) throw new Error('Falha ao iniciar o perfil.');
 }
 
 export function AuthProvider({ children }: { children: ReactNode }) {
@@ -71,10 +72,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       setSession(nextSession);
       setUser(nextSession?.user ?? null);
 
-      if (event === 'SIGNED_IN' && nextSession?.user) {
-        Promise.resolve(upsertUserProfile(nextSession.user)).catch((e) => {
-          console.error('Auto profile upsert error:', e);
-        });
+      if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && nextSession?.user) {
+        const currentUser = nextSession.user;
+        setTimeout(() => {
+          if (mounted) void upsertUserProfile(currentUser).catch(() => console.warn('Perfil indisponível.'));
+        }, 0);
       }
     });
 
@@ -97,7 +99,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     });
     if (error) throw error;
 
-    if (data.user) {
+    if (data.session && data.user) {
       await upsertUserProfile(data.user);
     }
   };

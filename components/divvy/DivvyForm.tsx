@@ -62,24 +62,13 @@ export default function DivvyForm({ onSuccess, initialData }: DivvyFormProps) {
         toast.success('Grupo atualizado!');
       } else {
         // 1. Criar o grupo
-        const { data: newDivvy, error: divvyError } = await supabase.from('divvies').insert({
+        const { error: divvyError } = await supabase.from('divvies').insert({
           ...payload,
           creatorid: user.id,
           isarchived: false
         }).select().single();
 
         if (divvyError) throw divvyError;
-
-        // 2. CRÍTICO: Adicionar o criador como membro
-        if (newDivvy) {
-          const { error: memberError } = await supabase.from('divvymembers').insert({
-            divvyid: newDivvy.id,
-            userid: user.id,
-            email: user.email,
-            role: 'admin'
-          });
-          if (memberError) console.error("Erro ao adicionar criador como membro:", memberError);
-        }
 
         toast.success('Grupo criado com sucesso!');
       }

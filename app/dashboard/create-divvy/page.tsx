@@ -48,7 +48,7 @@ function CreateDivvyPageContent() {
     <main className="max-w-xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Criar Divvy</h1>
-        <Link className="underline text-sm" href="/dashboard/divvies">Voltar</Link>
+        <Link className="underline text-sm" href="/dashboard">Voltar</Link>
       </div>
 
       <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4">
@@ -70,11 +70,11 @@ function CreateDivvyPageContent() {
             value={type}
             onChange={(e) => setType(e.target.value as any)}
           >
-            <option value="trip">trip</option>
-            <option value="group">group</option>
-            <option value="home">home</option>
+            <option value="trip">Viagem</option>
+            <option value="group">Grupo</option>
+            <option value="home">Casa</option>
           </select>
-          <p className="text-xs text-gray-500">Seu banco exige type NOT NULL; padrão: trip.</p>
+          <p className="text-xs text-gray-500">Escolha o tipo que melhor descreve o grupo.</p>
         </div>
 
         {error ? (
@@ -97,7 +97,7 @@ function CreateDivvyPageContent() {
       </form>
 
       <div className="text-xs text-gray-500">
-        Dica: depois de criar, o backend tenta criar membership via RPC <code>ensure_divvy_membership</code> (com fallback).
+        Você será o responsável pelo grupo e poderá convidar participantes.
       </div>
     </main>
   );

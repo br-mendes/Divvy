@@ -1,7 +1,7 @@
 import { NextResponse } from 'next/server';
 
 import { requireUser } from '@/app/api/_utils/supabase';
-import { MEMBERSHIP_SHAPES, getGroupRow, tryQuery } from '@/app/api/_utils/divvy';
+import { getGroupRow } from '@/app/api/_utils/divvy';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,22 +30,8 @@ export async function POST(req: Request) {
     }
   }
 
-  for (const s of MEMBERSHIP_SHAPES) {
-    // eslint-disable-next-line no-await-in-loop
-    const exists = await tryQuery(() => {
-      const query = supabase.from(s.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-    if (!exists.ok) continue;
-
-    const { error } = await supabase
-      .from(s.table)
-      .delete()
-      .eq(s.groupIdCol, divvyId)
-      .eq(s.userIdCol, user.id);
-
-    if (!error) return NextResponse.json({ ok: true, action: 'left', via: s.table });
-  }
-
-  return NextResponse.json({ ok: false, error: 'Membership table not found or blocked.' }, { status: 500 });
+  const { data, error } = await supabase.from('divvy_members').delete()
+    .eq('divvy_id', divvyId).eq('user_id', user.id).select('user_id').maybeSingle();
+  if (error || !data) return NextResponse.json({ ok: false, error: 'Não foi possível sair do grupo.' }, { status: 409 });
+  return NextResponse.json({ ok: true, action: 'left' });
 }

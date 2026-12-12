@@ -63,7 +63,6 @@ export default function InviteModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
           divvyId,
-          invitedByUserId: user.id,
           email
         })
       });
@@ -74,8 +73,8 @@ export default function InviteModal({
         throw new Error(data.error || 'Erro ao enviar convite');
       }
 
-      setInviteLink(data.inviteLink);
-      toast.success('Convite enviado com sucesso!');
+      setInviteLink(window.location.origin + data.inviteLink);
+      toast.success('Link criado. Compartilhe com a pessoa convidada.');
     } catch (err: any) {
       console.error(err);
       toast.error(err.message || 'Erro ao enviar convite');
@@ -131,7 +130,7 @@ export default function InviteModal({
               isLoading={loading}
               disabled={!email}
             >
-              Enviar convite
+              Gerar link
             </Button>
           </div>
         </form>
@@ -140,7 +139,7 @@ export default function InviteModal({
           <div className="flex flex-col items-center justify-center">
             <SuccessCheck />
             <p className="text-lg font-bold text-gray-900 dark:text-white mt-2">Convite Gerado!</p>
-            <p className="text-sm text-gray-500 text-center mb-4">Um email foi enviado para {email}.</p>
+            <p className="text-sm text-gray-500 text-center mb-4">Compartilhe o link com {email}. Ele vale por sete dias e exige a conta convidada.</p>
             
             {qrCodeUrl && (
                 <div className="p-3 bg-white rounded-xl border border-gray-200 shadow-sm mb-4">

@@ -109,7 +109,7 @@ type GroupShape = {
 };
 
 const GROUP_SHAPES: GroupShape[] = [
-  { table: 'divvies', select: 'id,name,type,creatorid,created_at', ownerCol: 'creatorid' },
+  { table: 'divvies', select: 'id,name,type,creatorid,description,isarchived,createdat', ownerCol: 'creatorid' },
   { table: 'divvies', select: 'id,name,type,owner_id,created_at', ownerCol: 'owner_id' },
   { table: 'divvies', select: 'id,name,type,creatorid,createdat', ownerCol: 'creatorid' },
   { table: 'groups', select: 'id,name,type,creatorid,created_at', ownerCol: 'creatorid' },

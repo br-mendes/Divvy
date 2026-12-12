@@ -59,3 +59,13 @@ O manifesto contém bucket, caminho, SHA-256, tamanho e tipo. Descriptografar ca
 ## Leitura dos saldos
 
 A aba Saldos exibe a posição de despesas em BRL antes das liquidações. A data de referência é a data da despesa. Pagamentos ficam em sua própria aba. Um rateio incompleto, uma moeda diferente, um participante ausente ou uma consulta truncada impedem o cálculo. Reconciliar os lançamentos em vez de substituir valores por uma divisão igual. Uma consulta sujeita a RLS pode não enxergar todas as despesas. Validar a visibilidade com contas de teste distintas antes da publicação.
+
+## Grupos e convites
+
+Aplicar em homologação, na ordem, as migrations 20261212160000_atomic_expenses.sql e 20261212163000_membership_bridge.sql. Não executar em lote as migrations históricas sem reconciliar a versão de cada objeto. Não disponibilizar a nova interface antes das funções correspondentes.
+
+A ponte de membros só aceita a configuração inicial com criadores, perfis existentes e nenhum convite ativo. Se houver dados novos, interromper e revisar. Não remover usuários para satisfazer a condição. Ela preenche vínculos ausentes por UUID do criador, conserva owner em divvy_members e admin em divvymembers e mantém a leitura financeira antiga por meio de um espelho. O vínculo atual passa a controlar entrada, saída e visibilidade do grupo. A tabela user_profiles permanece intacta. O cadastro de perfis da aplicação usa userprofiles e preserva registros existentes.
+
+Na homologação, validar a criação de grupo por conta nova e antiga, conferir o perfil e confirmar a presença do criador em ambas as tabelas. Gerar um convite para uma segunda conta de teste com e-mail confirmado. Compartilhar o link manualmente. Não há envio de e-mail. O convite vale sete dias, um novo link substitui o anterior e o aceite atualiza o convite e os vínculos na mesma transação. Verificar que apenas a conta convidada vê o nome do grupo e que a conta perde acesso após sair. Não registrar o link em tickets ou logs.
+
+A alteração restringe chamadas diretas e substitui duas rotinas de criação de vínculo por uma. Conferir integrações externas antes de liberar. Registrar em ambiente privado os grants, rotinas, gatilhos e registros anteriores, com restauração ensaiada. Após ativar a ponte, voltar apenas o frontend antigo pode interromper convites. Em caso de falha, suspender novas escritas e restaurar em conjunto a versão compatível da aplicação e as permissões e rotinas anteriores, preservando os vínculos legítimos criados desde a mudança.

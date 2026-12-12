@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import InviteModal from '@/components/invite/InviteModal';
 
 type GroupResponse = {
-  name?: string | null;
+  group?: { name?: string | null };
 };
 
 export function InvitesPanel({ divvyId }: { divvyId: string }) {
@@ -19,7 +19,7 @@ export function InvitesPanel({ divvyId }: { divvyId: string }) {
         const res = await fetch(`/api/groups/${divvyId}`);
         const data: GroupResponse = await res.json();
         if (isMounted && res.ok) {
-          setGroupName(data.name ?? 'grupo');
+          setGroupName(data.group?.name ?? 'grupo');
         }
       } catch (error) {
         if (isMounted) {
