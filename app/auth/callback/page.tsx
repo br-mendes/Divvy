@@ -1,4 +1,5 @@
 'use client';
+import { sanitizeNextPath } from '@/lib/getURL';
 
 import { useRouter } from 'next/navigation';
 import { useState, useEffect } from 'react';
@@ -36,9 +37,7 @@ export default function AuthCallbackPage() {
 
       const sp = new URLSearchParams(window.location.search);
       const nextParam = sp.get('next') || sp.get('redirect') || '/dashboard';
-      const next = decodeURIComponent(nextParam);
-
-      router.push(next.startsWith('/') ? next : '/dashboard');
+      router.replace(sanitizeNextPath(nextParam));
     };
 
     const handle = async () => {
@@ -61,7 +60,6 @@ export default function AuthCallbackPage() {
         const {
           data: { subscription },
         } = supabase.auth.onAuthStateChange(async (event: any, session: any) => {
-          console.log(' Auth state changed:', event, session?.user?.email);
 
           if ((event === 'SIGNED_IN' || event === 'INITIAL_SESSION') && session) {
             subscription.unsubscribe();
