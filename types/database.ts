@@ -106,7 +106,9 @@ type Projection<Row extends Record<string, unknown>> = {
 export type ExpenseDatabase = {
   public: {
     Tables: {
-      expenses: Projection<{id: string; amount: number; divvyid: string}>
+      divvy_members: Projection<{divvy_id: string; user_id: string; role: string}>
+      userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
+      expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null}>
       expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
     }
     Views: Record<never, never>

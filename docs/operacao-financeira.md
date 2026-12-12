@@ -55,3 +55,7 @@ node scripts/archive.mjs open /volume/privado/storage-v1/manifest.dvy /volume/pr
 ```
 
 O manifesto contém bucket, caminho, SHA-256, tamanho e tipo. Descriptografar cada arquivo por identificador para um destino privado novo e comparar o hash antes de qualquer reenvio. A ferramenta não recria buckets, regras de acesso ou usuários, nem reenvia arquivos. Ensaiar isso em ambiente privado e validar a leitura de anexos. Não excluir cópias antigas até concluir o ensaio.
+
+## Leitura dos saldos
+
+A aba Saldos exibe a posição de despesas em BRL antes das liquidações. A data de referência é a data da despesa. Pagamentos ficam em sua própria aba. Um rateio incompleto, uma moeda diferente, um participante ausente ou uma consulta truncada impedem o cálculo. Reconciliar os lançamentos em vez de substituir valores por uma divisão igual. Uma consulta sujeita a RLS pode não enxergar todas as despesas. Validar a visibilidade com contas de teste distintas antes da publicação.

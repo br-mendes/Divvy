@@ -52,3 +52,36 @@ export function byPercentage(total: number, shares: Record<string, string>): Spl
     userid: row.userid, amount_cents: row.amount_cents + Number(i < extra),
   })) });
 }
+
+type Charge = { id: string; paidbyuserid: string; amount: number; currency: string | null };
+type Allocation = { expenseid: string; participantuserid: string; amountowed: number };
+
+// Expense-only totals. Settlements are presented separately in Payments.
+export function expenseBalances(memberIds: string[], expenses: Charge[], splits: Allocation[]) {
+  const accounts = new Map(memberIds.map(id => [id, { paid: 0, owed: 0 }]));
+  const remaining = new Map<string, number>();
+  const pairs = new Set<string>();
+  for (const expense of expenses) {
+    const account = accounts.get(expense.paidbyuserid);
+    const amount = hundredths(expense.amount);
+    if (!account || !amount || remaining.has(expense.id) || expense.currency !== 'BRL') return null;
+    remaining.set(expense.id, amount);
+    account.paid += amount;
+    if (!Number.isSafeInteger(account.paid)) return null;
+  }
+  for (const row of splits) {
+    const open = remaining.get(row.expenseid);
+    const amount = hundredths(row.amountowed);
+    const account = accounts.get(row.participantuserid);
+    const pair = row.expenseid + '/' + row.participantuserid;
+    if (open === undefined || amount === null || !account || pairs.has(pair) || amount > open) return null;
+    pairs.add(pair);
+    remaining.set(row.expenseid, open - amount);
+    account.owed += amount;
+    if (!Number.isSafeInteger(account.owed)) return null;
+  }
+  if ([...remaining.values()].some(n => n !== 0)) return null;
+  return Array.from(accounts, ([userId, { paid, owed }]) => ({
+    userId, paid: paid / 100, owed: owed / 100, balance: (paid - owed) / 100,
+  }));
+}

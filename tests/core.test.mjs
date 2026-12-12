@@ -52,3 +52,17 @@ test('divisão manual ou percentual não aceita tolerância de centavos',()=>{
   assert.equal(byPercentage(300,{a:'50',b:'50.01'}),null);
   assert.equal(prepareSplits(1000,{splits:[{userid:'a',amount_cents:999}]}),null);
 });
+
+import { expenseBalances } from '../lib/splits.ts';
+const charge = { id:'e', paidbyuserid:'a', amount:10, currency:'BRL' };
+const part = { expenseid:'e', participantuserid:'b', amountowed:8.01 };
+test('saldo preserva divisão desigual e inclui terceiro sem participação com saldo zero',()=>{
+  const rows = expenseBalances(['a','b','c'],[charge],[part,{...part,participantuserid:'a',amountowed:1.99}]);
+  assert.deepEqual(rows.map(row => row.balance),[8.01,-8.01,0]);
+  assert.equal(rows.reduce((acc,row)=>acc+Math.round(row.balance*100),0),0);
+});
+test('não substitui rateio ausente ou incoerente por divisão igualitária',()=>{
+  for (const rows of [[], [part], [part,part], [{...part,amountowed:10,participantuserid:'c'}]])
+    assert.equal(expenseBalances(['a','b'],[charge],rows),null);
+  assert.equal(expenseBalances(['a','b'],[{...charge,currency:'USD'}],[{...part,amountowed:10}]),null);
+});
