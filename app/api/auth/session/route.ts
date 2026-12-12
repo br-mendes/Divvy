@@ -1,12 +1,12 @@
 import { NextRequest, NextResponse } from 'next/server';
-import { createRouteHandlerClient } from '@supabase/auth-helpers-nextjs';
+import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
-    const supabase = createRouteHandlerClient({ cookies });
+    const supabase = createSupabaseServerClient();
     const {
       data: { session },
       error,
@@ -35,7 +35,7 @@ export async function GET() {
 /**
  * POST /api/auth/session
  * Body: { access_token, refresh_token }
- * Objetivo: gravar cookies HttpOnly do Supabase no dominio,
+ * Objetivo: gravar cookies SSR do Supabase no dominio,
  * para que middleware (server) reconheca a sessao.
  */
 export async function POST(req: NextRequest) {
@@ -49,7 +49,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: 'MISSING_TOKENS' }, { status: 400 });
     }
 
-    const supabase = createRouteHandlerClient({ cookies });
+    const supabase = createSupabaseServerClient();
 
     const { data, error } = await supabase.auth.setSession({
       access_token,
@@ -60,9 +60,13 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
     }
 
+    if (!data.session) {
+      return NextResponse.json({ ok: false, error: 'NO_SESSION' }, { status: 401 });
+    }
+
     return NextResponse.json({
       ok: true,
-      authenticated: !!data.session,
+      authenticated: true,
       email: data.session?.user?.email ?? null,
     });
   } catch (error: any) {
