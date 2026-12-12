@@ -22,8 +22,13 @@ export function getURL() {
 
 export function sanitizeNextPath(nextPath?: string | null) {
   const raw = (nextPath ?? '').toString().trim();
-  if (!raw) return '/dashboard';
-  if (!raw.startsWith('/')) return '/dashboard';
-  if (raw.startsWith('//')) return '/dashboard';
-  return raw;
+  const fallback = '/dashboard';
+  if (!raw.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(raw)) return fallback;
+  try {
+    const url = new URL(raw, 'https://divvy.invalid');
+    if (url.origin !== 'https://divvy.invalid' || raw.startsWith('//') || url.pathname.startsWith('//')) return fallback;
+    return url.pathname + url.search + url.hash;
+  } catch {
+    return fallback;
+  }
 }
