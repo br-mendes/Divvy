@@ -43,3 +43,9 @@ __backups/
 _pages_legacy/
 
 *.tsbuildinfo
+
+# Private database archives and local keys
+*.dump
+*.dvy
+*.key
+*.pgpass

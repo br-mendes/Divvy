@@ -30,3 +30,25 @@ test('usa painel como destino padrão',()=>{
   for (const path of [null,'','https://example.org','//example.org','/\\example.org','/x/..//example.org'])
     assert.equal(sanitizeNextPath(path),'/dashboard');
 });
+
+import { hundredths, byPercentage } from '../lib/splits.ts';
+test('valores em reais e percentuais exigem precisão de centavos', () => {
+  assert.equal(hundredths('19,90'),1990);
+  assert.equal(hundredths(0.29),29);
+  for (const n of ['0.005',-1,Infinity,NaN,true,'','0x10','1e3','999999999999999.99'])
+    assert.equal(hundredths(n),null);
+});
+test('rateio proporcional usa os maiores restos sem perder centavos', () => {
+  for (let total=1;total<=1000;total++) {
+    const amounts=byPercentage(total,{a:'33.33',b:'33.33',c:'33.34'});
+    assert.equal(amounts.reduce((a,r)=>a+r.amount_cents,0),total);
+  }
+  assert.deepEqual(byPercentage(1,{b:'50',a:'50'}),[
+    {userid:'a',amount_cents:1},{userid:'b',amount_cents:0}
+  ]);
+});
+test('divisão manual ou percentual não aceita tolerância de centavos',()=>{
+  assert.equal(byPercentage(300,{a:'50',b:'49.99'}),null);
+  assert.equal(byPercentage(300,{a:'50',b:'50.01'}),null);
+  assert.equal(prepareSplits(1000,{splits:[{userid:'a',amount_cents:999}]}),null);
+});

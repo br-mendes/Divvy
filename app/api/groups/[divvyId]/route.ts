@@ -157,16 +157,11 @@ export async function GET(_req: Request, ctx: { params: { divvyId: string } }) {
         members: membersRes.ok ? membersRes.members : [],
         authMode: 'cookie',
         userId: user.id,
-        source: s.table,
-        debug: {
-          membersVia: membersRes.via,
-          membersError: membersRes.ok ? null : membersRes.error?.message,
-        },
       });
     }
 
     return NextResponse.json(
-      { ok: false, code: 'DB_ERROR', message: lastErr?.message ?? 'Failed to read group' },
+      { ok: false, code: 'DB_ERROR', message: 'Não foi possível ler o grupo.' },
       { status: 500 }
     );
   } catch (e: any) {
@@ -174,8 +169,7 @@ export async function GET(_req: Request, ctx: { params: { divvyId: string } }) {
       {
         ok: false,
         code: 'UNHANDLED_ERROR',
-        message: e?.message || 'Unhandled error',
-        stack: process.env.NODE_ENV === 'production' ? undefined : String(e?.stack || ''),
+        message: 'Não foi possível carregar o grupo.',
       },
       { status: 500 }
     );

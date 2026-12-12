@@ -24,3 +24,5 @@ jobs:
           cache: npm
       - run: npm ci --ignore-scripts
       - run: npm run ci
+      - name: Test transactional writes and encrypted recovery on disposable PostgreSQL
+        run: npm run test:db

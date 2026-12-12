@@ -1,0 +1,57 @@
+# Divvy | Recuperação e gravação de despesas
+
+## Estado e ordem de implantação
+
+Esta alteração depende da função SQL divvy_save_expense. Não publicar a aplicação antes de homologar a migration 20261212160000_atomic_expenses.sql. A função é SECURITY INVOKER, usa a identidade do Supabase e respeita as políticas do solicitante. O formulário e as rotas de gravação de despesas por grupo enviam todos os participantes, inclusive na edição. Integrações que faziam PUT parcial precisam enviar o rateio completo. A função serializa edições da mesma despesa e verifica bloqueios e períodos fechados. A última edição válida prevalece. Não há deduplicação automática de envios repetidos de criação.
+
+1. Criar cópias privadas e ensaiar a recuperação. O banco de produção e os arquivos não são usados na integração contínua.
+2. Executar supabase/reconcile_members.sql em modo leitura. Conferir diferenças com os responsáveis. O caminho de escrita exige vínculo em divvy_members, inclusive para quem criou o grupo. Não copiar permissões automaticamente de divvymembers. Conciliar perfis por UUID com o cadastro de Auth. Não usar o e-mail para unir contas.
+3. Em uma réplica isolada, aplicar a migration e conferir políticas e triggers com um membro, um administrador, um usuário removido e outro grupo. Confirmar visibilidade dos participantes pelo usuário que edita. Se a política impedir a leitura dos demais integrantes, a operação deve ser interrompida. Não trocar a função para SECURITY DEFINER como atalho.
+4. Testar nova despesa, edição, período fechado, pagamento, anexos e convite. Validar os totais antes e depois. Homologar login por senha e Google. A migration não altera registros antigos.
+5. Após homologação e cópia válida, aplicar a migration antes de publicar a aplicação. Se a aplicação regredir, retirar a versão publicada e preservar os registros. Não executar scripts de limpeza ou recriação do esquema para reverter o deploy.
+
+## Ensaio local
+
+Usar Node 24, Bash, OpenSSL e PostgreSQL 17 com binários de servidor e cliente no PATH. Rodar sem root. A porta local 55483 deve estar livre. O comando npm run test:db cria um cluster temporário com autenticação por senha, usa dados fictícios e o remove ao terminar. O teste força falha na inserção depois de remover as divisões, confere a reversão, verifica acesso entre grupos, rejeita totais inválidos e restaura um arquivo autenticado em outro banco. As políticas de teste não reproduzem integralmente a produção.
+
+```sh
+npm ci --ignore-scripts
+npm test
+npm run typecheck
+npm run test:db
+```
+
+## Cópias privadas
+
+Usar diretório local cifrado, fora do Git, e espaço temporário protegido. Separar a chave dos arquivos e manter uma segunda cópia da chave sob controle do proprietário. Não enviar chaves por mensagens nem expor credenciais de serviço no cliente. Uma chave perdida impede recuperar os arquivos. Criar a chave apenas uma vez em diretório novo.
+
+```sh
+umask 077
+export DIVVY_KEY_FILE="$HOME/.divvy-keys/backup-v1.key"
+mkdir -p "$HOME/.divvy-keys"
+(set -C; openssl rand 32 > "$DIVVY_KEY_FILE")
+```
+
+O formato usa AES-256-GCM com nonce aleatório de 12 bytes e tag de 16 bytes. Cada arquivo é autenticado separadamente. Nunca usar conteúdo em recuperação antes da conclusão da verificação. Usar caminhos novos para todas as saídas.
+
+### PostgreSQL
+
+Definir PGHOST, PGPORT, PGUSER, PGDATABASE, PGPASSFILE e PGSSLROOTCERT no ambiente privado. O script exige TLS com verificação do servidor para hosts externos. Utilizar acesso administrativo de backup com permissões adequadas e pg_dump compatível com a versão do servidor. Confirmar a franquia gratuita de tráfego antes de exportar.
+
+```sh
+bash scripts/db-backup.sh /volume/privado/public-v1.dvy
+bash scripts/db-restore-local.sh /volume/privado/public-v1.dvy divvy_rehearsal_v1
+```
+
+O primeiro comando cobre o esquema public e os dados das suas tabelas. Não inclui identidades de Auth, credenciais de provedores, arquivos de Storage, papéis globais ou outros esquemas. Não constitui cópia completa do projeto. O segundo comando usa exclusivamente 127.0.0.1, com credenciais locais, e cria um banco novo. Utilizar DIVVY_LOCAL_TEMPLATE para um template local preparado com extensões, papéis e dependências de Auth e Storage compatíveis. A restauração de teste ignora proprietários e ACLs. Uma falha pode deixar um banco vazio, sem substituir bancos existentes. Conferir contagens, chaves, totais e permissões na réplica.
+
+### Storage
+
+Definir DIVVY_STORAGE_URL e DIVVY_STORAGE_KEY apenas no processo administrativo confiável. Conferir o número atual de objetos por leitura de count(*) em storage.objects. Interromper gravações durante a cópia consistente. O utilitário lê cada arquivo em memória, lista pastas e páginas e recusa contagem divergente. Não habilita cobrança nem monitora a franquia do projeto. A ausência de manifest.dvy indica cópia incompleta.
+
+```sh
+node scripts/storage-snapshot.mjs /volume/privado/storage-v1 "$EXPECTED_OBJECTS"
+node scripts/archive.mjs open /volume/privado/storage-v1/manifest.dvy /volume/privado/inventario.json
+```
+
+O manifesto contém bucket, caminho, SHA-256, tamanho e tipo. Descriptografar cada arquivo por identificador para um destino privado novo e comparar o hash antes de qualquer reenvio. A ferramenta não recria buckets, regras de acesso ou usuários, nem reenvia arquivos. Ensaiar isso em ambiente privado e validar a leitura de anexos. Não excluir cópias antigas até concluir o ensaio.

@@ -11,7 +11,8 @@
     "start": "next start",
     "lint": "next lint",
     "test": "node --test tests/*.test.mjs",
-    "typecheck": "tsc --noEmit --incremental false"
+    "typecheck": "tsc --noEmit --incremental false",
+    "test:db": "bash tests/db/run.sh"
   },
   "dependencies": {
     "@google/genai": "^1.0.0",

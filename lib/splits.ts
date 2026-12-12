@@ -23,3 +23,32 @@ export function prepareSplits(total: number, input: unknown): Split[] | null {
   }
   return remaining === 0 ? result : null;
 }
+
+// Decimal amounts in reais, or percentages in hundredths of one percent.
+export function hundredths(value: unknown): number | null {
+  if (typeof value !== 'string' && typeof value !== 'number') return null;
+  const match = /^(\d+)(?:[.,](\d{1,2}))?$/.exec(String(value).trim());
+  if (!match) return null;
+  const amount = Number(match[1] + (match[2] ?? '').padEnd(2, '0'));
+  return Number.isSafeInteger(amount) ? amount : null;
+}
+
+export function byPercentage(total: number, shares: Record<string, string>): Split[] | null {
+  if (!Number.isSafeInteger(total) || total <= 0) return null;
+  const rows = [];
+  let sum = 0;
+  for (const [userid, text] of Object.entries(shares)) {
+    const weight = hundredths(text || '0');
+    if (weight === null || weight > 10000) return null;
+    if (!weight) continue;
+    sum += weight;
+    const product = BigInt(total) * BigInt(weight);
+    rows.push({ userid, amount_cents: Number(product / 10000n), remainder: Number(product % 10000n) });
+  }
+  if (sum !== 10000) return null;
+  const extra = total - rows.reduce((s, r) => s + r.amount_cents, 0);
+  rows.sort((a, b) => b.remainder - a.remainder || a.userid.localeCompare(b.userid, 'en'));
+  return prepareSplits(total, { splits: rows.map((row, i) => ({
+    userid: row.userid, amount_cents: row.amount_cents + Number(i < extra),
+  })) });
+}

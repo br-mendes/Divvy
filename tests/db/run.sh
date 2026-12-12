@@ -1,0 +1,18 @@
+#!/usr/bin/env bash
+# Disposable cluster. Do not use the database or credentials of the caller.
+set -euo pipefail
+umask 077
+cd "$(dirname "$0")/../.."
+unset PGHOSTADDR PGOPTIONS PGSERVICE PGSERVICEFILE PGPASSWORD PGSSLMODE
+if ! command -v initdb >/dev/null; then export PATH="$(pg_config --bindir):$PATH"; fi
+dir=$(mktemp -d)
+trap 'pg_ctl -D "$dir/data" -m fast stop >/dev/null 2>&1 || true; rm -rf "$dir"' EXIT
+export PGHOST=127.0.0.1 PGPORT=55483 PGUSER=divvy_local PGDATABASE=postgres PGPASSFILE="$dir/pgpass"
+openssl rand -hex 32 >"$dir/password"
+printf '127.0.0.1:%s:*:divvy_local:%s\n' "$PGPORT" "$(cat "$dir/password")" >"$PGPASSFILE"
+initdb -D "$dir/data" -U "$PGUSER" --no-locale -E UTF8 -A scram-sha-256 --pwfile="$dir/password" >/dev/null
+pg_ctl -D "$dir/data" -l "$dir/log" -o "-p $PGPORT -c listen_addresses=127.0.0.1 -c unix_socket_directories=''" start
+createdb divvy_test
+export PGDATABASE=divvy_test
+psql -X -v ON_ERROR_STOP=1 -f tests/db/fixture.sql -f supabase/migrations/20261212160000_atomic_expenses.sql -f tests/db/atomic.sql
+bash tests/db/recovery.sh

@@ -65,13 +65,20 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
   const [groupError, setGroupError] = React.useState<string | null>(null);
   const [group, setGroup] = React.useState<AnyObj | null>(null);
   const [members, setMembers] = React.useState<Member[]>([]);
-  const [groupRaw, setGroupRaw] = React.useState<any>(null);
 
+  const [expensesFailed, setExpensesFailed] = React.useState(false);
   const [expensesLoading, setExpensesLoading] = React.useState(false);
   const [expenses, setExpenses] = React.useState<Expense[]>([]);
-  const [expensesRaw, setExpensesRaw] = React.useState<any>(null);
 
   const [createOpen, setCreateOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    if (searchParams.get('new') !== '1' || !group || loadingGroup) return;
+    const params = new URLSearchParams(searchParams.toString());
+    params.delete('new');
+    if (!group.isarchived) setCreateOpen(true);
+    router.replace(`${pathname}?${params}`, { scroll: false });
+  }, [searchParams, group, loadingGroup, router, pathname]);
 
   function onTabChange(next: GroupTabKey) {
     const sp = new URLSearchParams(searchParams.toString());
@@ -91,7 +98,6 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
 
       if (!alive) return;
 
-      setGroupRaw({ status: res.status, ok: res.ok, body: json });
 
       if (!res.ok) {
         setGroupError(String(json?.message || json?.error || `Falha ao carregar grupo (HTTP ${res.status})`));
@@ -125,17 +131,18 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
 
     setExpensesLoading(true);
 
-    const res = await fetch(`/api/groups/${divvyId}/expenses?${q.toString()}`, { cache: 'no-store' });
-    const json = await res.json().catch(() => ({}));
-    setExpensesRaw({ status: res.status, ok: res.ok, body: json });
-
-    if (res.ok) {
-      setExpenses(Array.isArray(json?.expenses) ? (json.expenses as Expense[]) : []);
-    } else {
+    try {
+      const res = await fetch(`/api/groups/${divvyId}/expenses?${q.toString()}`, { cache: 'no-store' });
+      const json = await res.json();
+      if (!res.ok || !Array.isArray(json?.expenses)) throw Error('expenses');
+      setExpenses(json.expenses);
+      setExpensesFailed(false);
+    } catch {
+      setExpensesFailed(true);
       setExpenses([]);
+    } finally {
+      setExpensesLoading(false);
     }
-
-    setExpensesLoading(false);
   }
 
   React.useEffect(() => {
@@ -195,10 +202,6 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
         <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6">
           <div className="font-semibold text-red-800">Erro</div>
           <div className="text-sm text-red-700">{groupError}</div>
-          <details className="text-xs text-red-800">
-            <summary className="cursor-pointer">Debug</summary>
-            <pre className="mt-2 whitespace-pre-wrap break-words">{JSON.stringify(groupRaw, null, 2)}</pre>
-          </details>
         </div>
       ) : null}
 
@@ -215,6 +218,8 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
 
           {expensesLoading ? (
             <div className="text-sm text-gray-600">Carregando…</div>
+          ) : expensesFailed ? (
+            <div role="alert">Não foi possível carregar as despesas. Clique em Recarregar.</div>
           ) : expenses.length === 0 ? (
             <div className="text-sm text-gray-600">Nenhuma despesa no período.</div>
           ) : (
@@ -242,10 +247,6 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
             </div>
           )}
 
-          <details className="text-sm">
-            <summary className="cursor-pointer text-gray-700">Debug /api/groups/{divvyId}/expenses</summary>
-            <pre className="mt-2 whitespace-pre-wrap break-words text-xs text-gray-800">{JSON.stringify(expensesRaw, null, 2)}</pre>
-          </details>
         </section>
       ) : null}
 

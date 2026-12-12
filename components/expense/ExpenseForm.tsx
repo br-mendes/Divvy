@@ -1,6 +1,7 @@
 
+import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
 import React, { useState, useEffect } from 'react';
-import { supabase } from '../../lib/supabase';
+
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -34,6 +35,22 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
   const [loading, setLoading] = useState(false);
   const amountValue = amount ? parseInt(amount, 10) / 100 : 0;
 
+  const [ready, setReady] = useState(!initialData);
+  const allocation = React.useMemo(() => {
+    const cents = hundredths(amountValue);
+    if (!cents) return null;
+    if (splitType === 'percentage') {
+      return byPercentage(cents, Object.fromEntries(members.map(m => [m.userid, manualPercentages[m.userid] || '0'])));
+    }
+    if (splitType === 'equal') {
+      return prepareSplits(cents, { mode: 'equal', userIds: [...selectedParticipants] });
+    }
+    return prepareSplits(cents, { splits: members.map(m => ({
+      userid: m.userid, amount_cents: hundredths(manualAmounts[m.userid] || '0'),
+    })).filter(row => row.amount_cents !== 0) });
+  }, [amountValue, splitType, members, manualPercentages, selectedParticipants, manualAmounts]);
+  const preview = new Map(allocation?.map(r => [r.userid, r.amount_cents / 100]));
+
   // Load Initial Data for Editing
   useEffect(() => {
     if (initialData) {
@@ -43,56 +60,37 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
       setDate(initialData.date.split('T')[0]);
       setPayerId(initialData.paidbyuserid);
 
-      // Fetch Splits for this expense to populate form
-      const fetchSplits = async () => {
-        const { data: splits } = await supabase
-          .from('expensesplits')
-          .select('*')
-          .eq('expenseid', initialData.id);
-
-        if (splits && splits.length > 0) {
-          const totalMembers = members.length;
-          const participantIds = new Set<string>(splits.map((s: any) => s.participantuserid as string));
-          
-          setSelectedParticipants(participantIds);
-          
-          const amounts: Record<string, string> = {};
-          const percentages: Record<string, string> = {};
-          const totalAmount = initialData.amount;
-
-          splits.forEach((s: any) => {
-              amounts[s.participantuserid] = s.amountowed.toFixed(2);
-              percentages[s.participantuserid] = ((s.amountowed / totalAmount) * 100).toFixed(1);
-          });
-          
-          setManualAmounts(amounts);
-          setManualPercentages(percentages);
-          
-          // Simple Heuristic for type detection
-          const isAll = splits.length === totalMembers;
-          const firstAmount = splits[0].amountowed;
-          const isEqual = splits.every((s: any) => Math.abs(s.amountowed - firstAmount) < 0.05);
-
-          if (isAll && isEqual) {
-            setSplitType('equal');
-          } else {
-            setSplitType('exact');
-          }
+      let active = true;
+      setReady(false);
+      const load = async () => {
+        const response = await fetch(`/api/groups/${divvyId}/expenses/${initialData.id}/splits`, { cache: 'no-store' });
+        const json = await response.json();
+        if (!active) return;
+        const rows: {userid: string; amount_cents: number}[] = json.splits;
+        if (!response.ok || !Array.isArray(rows) || !rows.length ||
+            rows.some(row => !members.some(member => member.userid === row.userid))) {
+          throw new Error('Confira a divisão e os participantes antes de editar.');
         }
+        setSelectedParticipants(new Set(rows.map(row => row.userid)));
+        setManualAmounts(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents / 100).toFixed(2)])));
+        setManualPercentages(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents / initialData.amount).toFixed(2)])));
+        setSplitType('exact');
+        setReady(true);
       };
-      fetchSplits();
+      load().catch(() => { if (active) toast.error('Não foi possível recuperar a divisão original.'); });
+      return () => { active = false; };
     } else if (user && members.length > 0) {
       // Defaults for new expense
       const me = members.find(m => m.userid === user.id);
       setPayerId(me ? me.userid : members[0].userid);
       setSelectedParticipants(new Set(members.map(m => m.userid)));
     }
-  }, [initialData, user, members]);
+  }, [initialData, user, members, divvyId]);
 
   const getMemberName = (uid: string) => {
     const m = members.find(m => m.userid === uid);
     if (!m) return 'Membro';
-    return m.userprofiles?.displayname || m.userprofiles?.fullname || m.email.split('@')[0];
+    return m.userprofiles?.displayname || m.userprofiles?.fullname || m.email?.split('@')[0] || 'Membro';
   };
 
   const formatMoney = (val: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
@@ -109,38 +107,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
     setLoading(true);
 
     try {
-      // 1. Calculate Splits Logic (Client-Side Validation)
-      let splitsPayload: { participantuserid: string; amountowed: number; }[] = [];
-
-      if (splitType === 'equal') {
-          if (selectedParticipants.size === 0) throw new Error("Selecione pelo menos um participante.");
-          const splitVal = val / selectedParticipants.size;
-          splitsPayload = Array.from(selectedParticipants).map((uid: string) => ({ participantuserid: uid, amountowed: splitVal }));
-      } else if (splitType === 'exact') {
-          let sum = 0;
-          splitsPayload = members.map(m => {
-              const v = parseFloat(manualAmounts[m.userid] || '0');
-              if (v > 0) {
-                sum += v;
-                return { participantuserid: m.userid, amountowed: v };
-              }
-              return null;
-          }).filter((i): i is { participantuserid: string; amountowed: number } => i !== null);
-          
-          if (Math.abs(sum - val) > 0.05) throw new Error(`A soma (R$ ${sum.toFixed(2)}) deve ser igual ao total (R$ ${val.toFixed(2)}).`);
-      } else if (splitType === 'percentage') {
-          let totalPct = 0;
-          splitsPayload = members.map(m => {
-              const pct = parseFloat(manualPercentages[m.userid] || '0');
-              if (pct > 0) {
-                totalPct += pct;
-                return { participantuserid: m.userid, amountowed: (val * pct) / 100 };
-              }
-              return null;
-          }).filter((i): i is { participantuserid: string; amountowed: number } => i !== null);
-          
-          if (Math.abs(totalPct - 100) > 0.5) throw new Error("A soma das porcentagens deve ser 100%.");
-      }
+      if (!ready) throw new Error('Aguarde o carregamento do rateio.');
+      const splitsPayload = allocation;
+      if (!splitsPayload) throw new Error(splitType === 'percentage'
+        ? 'A soma das porcentagens deve ser 100%.'
+        : 'Confira os participantes e a soma exata dos valores.');
 
       // 2. Send to API (group-scoped)
       const endpoint = initialData
@@ -280,7 +251,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
                      {splitType === 'equal' && (
                          <span className="text-xs font-mono text-gray-500">
                              {selectedParticipants.has(m.userid)
-                                ? formatMoney(selectedParticipants.size ? amountValue / selectedParticipants.size : 0)
+                                ? formatMoney(preview.get(m.userid) ?? 0)
                                 : '-'}
                          </span>
                      )}
@@ -299,11 +270,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
                      {splitType === 'percentage' && (
                          <div className="flex items-center gap-2">
                              <span className="text-xs text-gray-400 font-mono">
-                                 {formatMoney((amountValue * (parseFloat(manualPercentages[m.userid] || '0'))) / 100)}
+                                 {preview.has(m.userid) ? formatMoney(preview.get(m.userid)!) : '—'}
                              </span>
                              <div className="relative">
                                 <input 
-                                    type="number" 
+                                    type="number" step="0.01" min="0" max="100"
                                     value={manualPercentages[m.userid] || ''} 
                                     onChange={e => setManualPercentages({ ...manualPercentages, [m.userid]: e.target.value })} 
                                     className="w-16 p-1 border rounded text-right text-sm pr-6 focus:ring-brand-500 focus:border-brand-500" 
@@ -320,7 +291,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
 
       <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-dark-700">
         <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>Cancelar</Button>
-        <Button type="submit" isLoading={loading}>
+        <Button type="submit" disabled={!ready} isLoading={loading}>
             {initialData ? 'Atualizar Despesa' : 'Salvar Despesa'}
         </Button>
       </div>

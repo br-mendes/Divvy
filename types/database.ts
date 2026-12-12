@@ -36,23 +36,23 @@ export interface Database {
         Row: {
           id: string
           divvy_id: string
-          member_id: string
+          user_id: string
           role: string
-          joined_at: string
+          created_at: string
         }
         Insert: {
           id?: string
           divvy_id: string
-          member_id: string
+          user_id: string
           role?: string
-          joined_at?: string
+          created_at?: string
         }
         Update: {
           id?: string
           divvy_id?: string
-          member_id?: string
+          user_id?: string
           role?: string
-          joined_at?: string
+          created_at?: string
         }
       }
       userprofiles: {
@@ -86,10 +86,30 @@ export interface Database {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      divvy_save_expense: {
+        Args: { p_group: string, p_expense: string | null, p_fields: Json, p_splits: Json }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never
     }
+  }
+}
+// Narrow projection for endpoints using the verified financial schema.
+type Projection<Row extends Record<string, unknown>> = {
+  Row: Row
+  Insert: never
+  Update: never
+  Relationships: []
+}
+export type ExpenseDatabase = {
+  public: {
+    Tables: {
+      expenses: Projection<{id: string; amount: number; divvyid: string}>
+      expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
+    }
+    Views: Record<never, never>
+    Functions: Database['public']['Functions']
   }
 }
