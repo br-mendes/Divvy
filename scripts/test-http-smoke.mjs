@@ -75,6 +75,15 @@ try {
   assert.equal(payments.status, process.env.DIVVY_SETTLEMENT_LEDGER_ENABLED === '1' ? 401 : 404);
   assert.equal((await payments.json()).ok, false);
 
+  const oldTestPage = await request('/test-email');
+  assert.equal(oldTestPage.status, 404, 'The public email test page was retired');
+  await oldTestPage.text();
+  for (const method of ['GET', 'POST']) {
+    const legacyEmail = await fetch(base + '/api/send-email', { method });
+    assert.equal(legacyEmail.status, 404, 'The legacy route must not claim to send email');
+    await legacyEmail.text();
+  }
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);

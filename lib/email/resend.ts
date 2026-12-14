@@ -1,3 +1,4 @@
+import 'server-only';
 import { Resend } from 'resend';
 
 function pickFirst(...values: Array<string | undefined | null>) {
@@ -45,12 +46,24 @@ export function getResendClient() {
   return new Resend(key);
 }
 
-// Backwards-compatible exports used across the codebase
-export const appUrl = getAppUrl();
-export const EMAIL_FROM = getFromEmail();
+// The provider acknowledging a message is not proof of delivery.
+export async function sendWithResend(message: {
+  to: string;
+  subject: string;
+  text: string;
+}): Promise<string> {
+  const client = getResendClient();
+  if (!client) throw new Error('Envio de e-mail não configurado.');
 
-// Named export used by some routes/libs: import { resend } from '@/lib/email/resend'
-export const resend = getResendClient();
-
-// Default export used by other call-sites
-export default resend;
+  let result: Awaited<ReturnType<typeof client.emails.send>>;
+  try {
+    result = await client.emails.send({ ...message, from: getFromEmail() });
+  } catch {
+    throw new Error('Não foi possível confirmar o envio do e-mail.');
+  }
+  if (result.error || !result.data?.id) {
+    // Provider errors may include private addresses or configuration.
+    throw new Error('Não foi possível confirmar o envio do e-mail.');
+  }
+  return result.data.id;
+}
