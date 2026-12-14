@@ -25,9 +25,10 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: npm run ci
       - run: node scripts/test-http-smoke.mjs
-      - name: Ensure enabled recurrence rejects anonymous access
+      - name: Ensure enabled financial features reject anonymous access
         env:
           DIVVY_RECURRING_ENABLED: '1'
+          DIVVY_SETTLEMENT_LEDGER_ENABLED: '1'
         run: node scripts/test-http-smoke.mjs
       - name: Test transactional writes and encrypted recovery on disposable PostgreSQL
         run: npm run test:db

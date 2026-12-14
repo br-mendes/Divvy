@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { expenseClient } from '@/lib/supabase/server';
 import { expenseBalancesCents } from '@/lib/splits';
+import { applyConfirmedPayments } from '@/lib/confirmedPayments';
 import { suggestSettlement } from '@/lib/settlement';
 import { failure } from '@/app/api/_utils/expenses';
 
@@ -51,10 +52,31 @@ export async function GET(req: Request, props: { params: Promise<{ divvyId: stri
   }
   const amounts = expenseBalancesCents(ids, expenses.data, splits);
   if (!amounts) return failure(409, 'Saldo indisponível. Confira a moeda, os membros e a soma de cada rateio.');
-  const settlement = suggestSettlement(amounts);
-  if (!settlement) return failure(409, 'Os créditos e débitos não fecham.');
-  const balances = amounts.map(row => ({
-    userId: row.userId, paid: row.paidCents / 100, owed: row.owedCents / 100, balance: row.balanceCents / 100,
+  const includesPayments = process.env.DIVVY_SETTLEMENT_LEDGER_ENABLED === '1' && !from && !to;
+  let summary: {userId:string;balanceCents:number;adjustmentCents:number}[] = amounts.map(row=>({
+    userId:row.userId,balanceCents:row.balanceCents,adjustmentCents:0,
+  }));
+  let pendingCount=0;
+  if (includesPayments) {
+    const [confirmed,pending]=await Promise.all([
+      db.from('divvy_settlement_payments').select('from_user_id,to_user_id,amount_cents',{count:'exact'})
+        .eq('group_id',divvyId).eq('status','confirmed'),
+      db.from('divvy_settlement_payments').select('id',{count:'exact',head:true})
+        .eq('group_id',divvyId).eq('status','pending'),
+    ]);
+    if (confirmed.error||confirmed.data.length!==confirmed.count||pending.error||pending.count===null) {
+      return failure(503,'Não foi possível considerar todos os acertos. Tente novamente.');
+    }
+    const adjusted=applyConfirmedPayments(amounts,confirmed.data);
+    if (!adjusted) return failure(409,'Não foi possível conciliar os acertos com os integrantes atuais do grupo.');
+    summary=adjusted;
+    pendingCount=pending.count;
+  }
+  const settlement=suggestSettlement(summary);
+  if (!settlement) return failure(409,'Os créditos e débitos não fecham.');
+  const balances=amounts.map((row,i)=>({
+    userId:row.userId,paid:row.paidCents/100,owed:row.owedCents/100,
+    balance:summary[i].balanceCents/100,confirmed_adjustment:summary[i].adjustmentCents/100,
   }));
   const names = new Map<string, string>();
   for (let offset = 0; offset < ids.length; offset += 50) {
@@ -68,12 +90,12 @@ export async function GET(req: Request, props: { params: Promise<{ divvyId: stri
   const member_balances = balances.map(row => ({
     user_id: row.userId, full_name: names.get(row.userId) || row.userId.slice(0, 8),
     email: '', role: roles.get(row.userId), total_paid: row.paid, total_owes: row.owed,
-    net_balance: row.balance, balance_amount: row.balance,
+    net_balance: row.balance, balance_amount: row.balance, confirmed_adjustment: row.confirmed_adjustment,
     color: row.balance > 0 ? 'green' : row.balance < 0 ? 'red' : 'gray',
   }));
   return NextResponse.json({
     ok: true, divvyId, balances, member_balances,
     total_expenses: expenses.data.length, calculation_date: new Date().toISOString(),
-    settlement: { basis: 'expenses_only', currency: 'BRL', transfers: settlement },
+    settlement: { basis: includesPayments ? 'confirmed_payments' : 'expenses_only', currency: 'BRL', transfers: settlement, pendingCount },
   }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

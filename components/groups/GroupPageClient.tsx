@@ -9,6 +9,7 @@ import { CategoriesPanel } from '@/components/groups/CategoriesPanel';
 import GroupTabs, { type GroupTabKey } from '@/components/groups/GroupTabs';
 import { InvitesPanel } from '@/components/groups/InvitesPanel';
 import { MembersPanel } from '@/components/groups/MembersPanel';
+import { SettlementPaymentsPanel } from '@/components/groups/SettlementPaymentsPanel';
 import { PaymentsPanel } from '@/components/groups/PaymentsPanel';
 import { PeriodPicker } from '@/components/groups/PeriodPicker';
 import { PeriodsPanel } from '@/components/groups/PeriodsPanel';
@@ -56,7 +57,7 @@ function pick(obj: AnyObj | null | undefined, ...keys: string[]) {
   return undefined;
 }
 
-export default function GroupPageClient({ divvyId, recurring = false }: { divvyId: string; recurring?: boolean }) {
+export default function GroupPageClient({ divvyId, recurring = false, settlementLedger = false }: { divvyId: string; recurring?: boolean; settlementLedger?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -270,7 +271,9 @@ export default function GroupPageClient({ divvyId, recurring = false }: { divvyI
 
       {tab === 'payments' ? (
         <section className="rounded-lg border border-gray-200 bg-white p-6">
-          <PaymentsPanel divvyId={divvyId} />
+          {settlementLedger
+            ? <SettlementPaymentsPanel key={divvyId} divvyId={divvyId} members={members} archived={Boolean(group?.isarchived)} />
+            : <PaymentsPanel divvyId={divvyId} />}
         </section>
       ) : null}
 

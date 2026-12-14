@@ -114,6 +114,14 @@ export type ExpenseDatabase = {
       userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
       expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null}>
       expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
+      divvy_settlement_payments: {
+        Row: { id: string; group_id: string; from_user_id: string; to_user_id: string; request_id: string;
+          amount_cents: number; paid_on: string; status: 'pending'|'confirmed'|'rejected'|'withdrawn';
+          created_at: string; decided_at: string | null; decided_by: string | null }
+        Insert: {group_id: string; to_user_id: string; request_id: string; amount_cents: number; paid_on: string}
+        Update: {status: 'confirmed'|'rejected'|'withdrawn'}
+        Relationships: []
+      }
       divvy_expense_schedules: {
         Row: { id: string; group_id: string; description: string; category: string;
           amount_cents: number; participant_ids: string[]; frequency: string; every: number; next_on: string; active: boolean }
