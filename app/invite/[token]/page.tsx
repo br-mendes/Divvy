@@ -1,122 +1,50 @@
 'use client';
-
+import Link from 'next/link';
 import { useEffect, useState } from 'react';
 
-type Invite = {
-  valid?: boolean;
-  invitedemail?: string;
-  role?: string;
-  status?: string;
-  expired?: boolean;
-  divvy?: {
-    name?: string;
-  };
-};
-
 export default function InvitePage({ params }: { params: { token: string } }) {
-  const token = params.token;
-
-  const [invite, setInvite] = useState<Invite | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [accepting, setAccepting] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  async function load() {
-    setLoading(true);
-    setError(null);
-
-    const res = await fetch(`/api/invites/${token}`);
-    const data = await res.json();
-
-    if (!res.ok) {
-      setError(data.error ?? 'Convite não encontrado');
-      setInvite(null);
-      setLoading(false);
-      return;
-    }
-
-    setInvite(data.invite);
-    setLoading(false);
-  }
-
+  const token = encodeURIComponent(params.token);
+  const [name, setName] = useState('');
+  const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const login = '/auth/login?redirect=' + encodeURIComponent('/invite/' + token);
   useEffect(() => {
-    load();
-  }, [token]);
+    const controller = new AbortController();
+    setName('');
+    setError('');
+    async function load() {
+      const res = await fetch('/api/invites/' + token, { cache: 'no-store', signal: controller.signal });
+      if (res.status === 401) return window.location.replace(login);
+      const json = await res.json();
+      if (!res.ok) throw Error(json.error);
+      if (!controller.signal.aborted) setName(json.invite.divvy.name);
+    }
+    load().catch(e => { if (!controller.signal.aborted) setError(e.message || 'Falha ao carregar o convite.'); });
+    return () => controller.abort();
+  }, [token, login]);
 
   async function accept() {
-    setAccepting(true);
-    const res = await fetch(`/api/invites/${token}/accept`, { method: 'POST' });
-    const data = await res.json();
-
-    if (res.status === 401) {
-      window.location.href = `/auth/login?redirect=${encodeURIComponent(`/invite/${token}`)}`;
-      return;
+    setBusy(true);
+    setError('');
+    try {
+      const res = await fetch('/api/invites/' + token + '/accept', { method: 'POST' });
+      if (res.status === 401) return window.location.replace(login);
+      const json = await res.json();
+      if (!res.ok) throw Error(json.error);
+      window.location.replace('/groups/' + encodeURIComponent(json.divvyId));
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Falha ao confirmar o convite.');
+      setBusy(false);
     }
-
-    if (!res.ok) {
-      alert(data.error ?? 'Erro ao aceitar convite');
-      setAccepting(false);
-      return;
-    }
-
-    window.location.href = `/groups/${data.divvyId}`;
   }
 
-  if (loading) {
-    return <div className="max-w-xl mx-auto p-6">Carregando convite...</div>;
-  }
-
-  if (error) {
-    return (
-      <div className="max-w-xl mx-auto p-6 space-y-3">
-        <h1 className="text-2xl font-bold">Convite</h1>
-        <div className="border rounded p-4">{error}</div>
-      </div>
-    );
-  }
-
-  const valid = invite?.valid;
-  const groupName = invite?.divvy?.name ?? 'Grupo';
-
-  return (
-    <div className="max-w-xl mx-auto p-6 space-y-4">
-      <h1 className="text-2xl font-bold">Convite para o Divvy</h1>
-
-      <div className="border rounded p-4 space-y-2">
-        <div>
-          <span className="opacity-70">Grupo:</span> <b>{groupName}</b>
-        </div>
-        <div>
-          <span className="opacity-70">Convidado:</span>{' '}
-          <b>{invite?.invitedemail}</b>
-        </div>
-        <div>
-          <span className="opacity-70">Função:</span> <b>{invite?.role}</b>
-        </div>
-        <div className="text-xs opacity-70">
-          Status: <b>{invite?.status}</b>
-          {invite?.expired ? ' • expirado' : ''}
-        </div>
-      </div>
-
-      {!valid ? (
-        <div className="border rounded p-4">
-          Este convite não está mais disponível (expirado, aceito ou revogado).
-        </div>
-      ) : (
-        <button
-          className="border rounded px-4 py-2"
-          onClick={accept}
-          disabled={accepting}
-        >
-          {accepting ? 'Aceitando...' : 'Aceitar convite'}
-        </button>
-      )}
-
-      <p className="text-sm opacity-70">
-        Se você não estiver logado, vamos pedir para entrar e voltar
-        automaticamente.
-      </p>
-    </div>
-  );
+  return <main className="mx-auto max-w-lg space-y-5 p-6">
+    <h1 className="text-2xl font-semibold">Convite para o grupo</h1>
+    {error && <p role="alert">{error}</p>}
+    {name ? <><p>{name}</p>
+      <button className="rounded-lg bg-teal-700 px-4 py-2 text-white" disabled={busy} onClick={accept}>
+        {busy ? 'Confirmando…' : 'Aceitar convite'}
+      </button></> : !error && <p role="status">Consultando convite…</p>}
+    <Link className="block underline" href="/dashboard">Meus grupos</Link>
+  </main>;
 }

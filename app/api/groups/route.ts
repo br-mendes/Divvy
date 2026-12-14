@@ -21,7 +21,7 @@ export async function GET() {
     .eq('user_id', user.id);
 
   if (memError) {
-    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: memError.message }, { status: 500 });
+    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: 'Não foi possível consultar os vínculos.' }, { status: 500 });
   }
 
   const ids = (memberships ?? []).map((m: any) => m.divvy_id).filter(Boolean);
@@ -36,7 +36,7 @@ export async function GET() {
     .order('createdat', { ascending: false });
 
   if (groupsError) {
-    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: groupsError.message }, { status: 500 });
+    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: 'Não foi possível consultar os grupos.' }, { status: 500 });
   }
 
   return NextResponse.json({ ok: true, groups: groups ?? [] });
@@ -62,31 +62,14 @@ export async function POST(req: Request) {
 
   const { data: divvy, error: divvyError } = await sb
     .from('divvies')
-    .insert({ name, type, creatorid: user.id })
+    .insert({ name, type, creatorid: user.id, description: typeof body?.description === 'string' ? body.description.trim() : null })
     .select('id,name,type,creatorid,createdat,isarchived,endedat,description')
     .maybeSingle();
 
   if (divvyError || !divvy) {
-    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: divvyError?.message || 'Failed to create group' }, { status: 500 });
+    return NextResponse.json({ ok: false, code: 'DB_ERROR', message: 'Não foi possível criar o grupo. Confira o cadastro e tente novamente.' }, { status: 500 });
   }
 
-  // Ensure membership via RPC.
-  const rpc = await sb.rpc('ensure_divvy_membership', {
-    p_divvy_id: divvy.id,
-    p_role: 'admin',
-    p_user_id: user.id,
-  } as any);
-
-  if (rpc.error) {
-    // Fallback direct insert.
-    const { error: memError } = await supabase
-      .from('divvy_members')
-      .insert({ divvy_id: divvy.id, user_id: user.id, role: 'admin' } as any);
-
-    if (memError) {
-      return NextResponse.json({ ok: false, code: 'DB_ERROR', message: memError.message }, { status: 500 });
-    }
-  }
-
-  return NextResponse.json({ ok: true, group: divvy });
+  // The database commits the group and both owner records together.
+  return NextResponse.json({ ok: true, group: divvy }, { status: 201 });
 }

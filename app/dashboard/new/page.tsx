@@ -8,7 +8,6 @@ import Input from '@/components/common/Input';
 import Button from '@/components/common/Button';
 import { toast } from 'react-hot-toast';
 import { useAuth } from '@/hooks/useAuth';
-import { supabase } from '@/lib/supabase';
 
 export const dynamic = 'force-dynamic';
 
@@ -30,27 +29,14 @@ function NewDivvyPageContent() {
     }
 
     try {
-      const { data, error } = await supabase
-        .from('divvies')
-        .insert({
-          name,
-          description,
-          creator_id: user?.id,
-        })
-        .select()
-        .single();
-
-      if (error) throw error;
-
-      if (data) {
-        await supabase.from('divvy_members').insert({
-          divvy_id: data.id,
-          user_id: user?.id,
-          role: 'admin',
-        });
-        toast.success('Grupo criado com sucesso!');
-        router.push(`/dashboard/divvies/${data.id}`);
-      }
+      const res = await fetch('/api/groups', {
+        method: 'POST', headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ name, description, type: 'group' }),
+      });
+      const result = await res.json();
+      if (!res.ok || !result.group?.id) throw Error('Grupo não criado.');
+      toast.success('Grupo criado com sucesso!');
+      router.push('/groups/' + result.group.id);
     } catch (err) {
       toast.error('Erro ao criar grupo.');
       console.error(err);

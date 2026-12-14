@@ -1,5 +1,6 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 
 type BalancesPanelProps = {
@@ -28,31 +29,48 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const [data, setData] = useState<BalancesResponse | null>(null);
   const [loading, setLoading] = useState(true);
 
+  const params = useSearchParams();
+  const from = params.get('from') || '';
+  const to = params.get('to') || '';
+  const [error, setError] = useState('');
   useEffect(() => {
+    let active = true;
+    setError('');
+    setLoading(true);
     if (!divvyId) return;
 
     async function load() {
-      const sp = new URLSearchParams(window.location.search);
-      const from = sp.get('from') || '';
-      const to = sp.get('to') || '';
       const q = new URLSearchParams();
       if (from) q.set('from', from);
       if (to) q.set('to', to);
 
       const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`);
       const payload = await res.json();
+      if (!active) return;
+      if (!res.ok || !Array.isArray(payload?.member_balances)) {
+        setError(payload?.message || 'Não foi possível consultar os saldos.');
+        setLoading(false);
+        return;
+      }
       const body = (payload?.data ?? payload) as BalancesResponse;
       setData(body);
       setLoading(false);
     }
 
-    load();
-  }, [divvyId]);
+    load().catch(() => {
+      if (active) {
+        setError('Falha ao consultar os saldos. Recarregue a página.');
+        setLoading(false);
+      }
+    });
+    return () => { active = false; };
+  }, [divvyId, from, to]);
 
   if (loading) {
     return <div>Carregando...</div>;
   }
 
+  if (error) return <p role="alert">{error}</p>;
   if (!data) {
     return <div className="text-sm text-gray-500">Carregando...</div>;
   }
@@ -75,7 +93,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   return (
     <div className="space-y-4">
       <div className="text-sm text-gray-500 mb-4">
-        {members.length} membros
+        {members.length} participantes · Saldos das despesas em reais, antes dos pagamentos.
       </div>
 
       <div className="space-y-2">
@@ -106,11 +124,11 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
                 }`}
               >
                 <div>
-                  {member.net_balance > 0 ? 'Lhe devem' : member.net_balance < 0 ? 'Você deve' : 'Ajustado'}
+                  {member.net_balance > 0 ? 'Crédito' : member.net_balance < 0 ? 'Débito' : 'Saldo zero'}
                 </div>
                 <div className="text-lg">R$ {Math.abs(member.net_balance).toFixed(2)}</div>
                 <div className="text-sm">Pagou: R$ {member.total_paid.toFixed(2)}</div>
-                <div className="text-sm">Deve: R$ {member.total_owes.toFixed(2)}</div>
+                <div className="text-sm">Parcela: R$ {member.total_owes.toFixed(2)}</div>
               </div>
             </div>
           </div>

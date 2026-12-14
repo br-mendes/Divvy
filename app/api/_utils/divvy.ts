@@ -26,9 +26,9 @@ export type GroupShape = {
 };
 
 export const GROUP_SHAPES: GroupShape[] = [
-  { table: 'divvies', idCol: 'id', ownerCol: 'creatorid', select: 'id,name,description,type,creatorid,created_at,createdat' },
+  { table: 'divvies', idCol: 'id', ownerCol: 'creatorid', select: 'id,name,description,type,creatorid,createdat' },
   { table: 'divvies', idCol: 'id', ownerCol: 'owner_id', select: 'id,name,description,type,owner_id,created_at,createdat' },
-  { table: 'groups', idCol: 'id', ownerCol: 'creatorid', select: 'id,name,description,type,creatorid,created_at,createdat' },
+  { table: 'groups', idCol: 'id', ownerCol: 'creatorid', select: 'id,name,description,type,creatorid,createdat' },
   { table: 'groups', idCol: 'id', ownerCol: 'owner_id', select: 'id,name,description,type,owner_id,created_at,createdat' },
 ];
 

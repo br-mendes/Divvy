@@ -1,26 +1,29 @@
-<div align="center">
-<img width="1200" height="475" alt="GHBanner" src="https://github.com/user-attachments/assets/0aa67016-6eaf-458a-adb2-6e31a0763ed6" />
-</div>
+# Divvy
 
-# Run and deploy your AI Studio app
+Aplicação de divisão de despesas por grupo com Next.js, Supabase e Vercel.
 
-This contains everything you need to run your app locally.
+## Documentação do projeto
 
-View your app in AI Studio: https://ai.studio/apps/drive/1w9MflVbKelJGrWsXLp6b3CDLBE3w1Smg
+- [Histórico de decisões, entregas e próximas prioridades](docs/historico.md)
+- [Fluxo de atualização, aprovação, publicação e limpeza](docs/fluxo-de-atualizacao.md)
+- [Inventário de branches antigas](docs/inventario-branches-2026-12-12.md)
+- [Banco de dados, recuperação, rateios e convites](docs/operacao-financeira.md)
 
-## Run Locally
+A produção da Vercel usa `integrate/all-prs`. Confira o destino dos PRs. Cada atualização passa por testes, retorno a Bruno e aprovação antes do merge.
 
-**Prerequisites:**  Node.js
+## Desenvolvimento local
 
+Use Node 24 e uma instância isolada do Supabase. Para os testes de banco, instale PostgreSQL, Bash e OpenSSL. Não versione os arquivos de ambiente.
 
-1. Install dependencies:
-   `npm install`
-2. Set required environment variables in `.env.local`:
+1. Instale as dependências com
+   `npm ci --ignore-scripts`
+2. Configure somente as variáveis das integrações utilizadas em `.env.local`:
+   - `NEXT_PUBLIC_APP_URL`
    - `GEMINI_API_KEY`
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
    - `RESEND_API_KEY`
    - `NEXT_PUBLIC_RESEND_FROM_EMAIL`
-3. Run the app:
+3. Inicie o aplicativo com
    `npm run dev`

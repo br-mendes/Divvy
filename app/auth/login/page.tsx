@@ -1,4 +1,5 @@
 'use client';
+import { sanitizeNextPath } from '@/lib/getURL';
 
 import { useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -24,7 +25,7 @@ export default function LoginPage() {
       toast.success('Login realizado com sucesso!');
       const sp = new URLSearchParams(window.location.search);
       const redirect = sp.get('redirect') || sp.get('next') || '/dashboard';
-      router.push(redirect.startsWith('/') ? redirect : '/dashboard');
+      router.replace(sanitizeNextPath(redirect));
     } catch (err: any) {
       console.error('Login error:', err);
       toast.error(err?.message || 'Erro ao fazer login. Verifique suas credenciais.');
@@ -35,11 +36,9 @@ export default function LoginPage() {
 
   async function handleGoogleLogin() {
     setGoogleLoading(true);
-    console.log('🚀 Google OAuth: Starting login process');
     try {
       const sp = new URLSearchParams(window.location.search);
       const next = sp.get('redirect') || sp.get('next') || '/dashboard';
-      console.log('🔀 Google OAuth: Will redirect to:', next);
       await signInWithGoogle(next);
       // Don't set loading to false here - let the callback handle it
     } catch (err: any) {

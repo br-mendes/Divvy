@@ -1,34 +1,17 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { cookies } from 'next/headers';
 
 export const dynamic = 'force-dynamic';
 
 export async function GET() {
   try {
     const supabase = createSupabaseServerClient();
-    const {
-      data: { session },
-      error,
-    } = await supabase.auth.getSession();
-
-    if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-    }
-
-    const cookieNames = cookies()
-      .getAll()
-      .map((c) => c.name);
-    const sbCookies = cookieNames.filter((n) => n.startsWith('sb-') || n.includes('supabase'));
-
-    return NextResponse.json({
-      ok: true,
-      authenticated: !!session,
-      email: session?.user?.email ?? null,
-      sbCookies,
+    const { data: { user }, error } = await supabase.auth.getUser();
+    return NextResponse.json({ ok: true, authenticated: !error && !!user }, {
+      headers: { 'Cache-Control': 'private, no-store' },
     });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error?.message ?? 'UNKNOWN' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: 'SESSION_UNAVAILABLE' }, { status: 503 });
   }
 }
 
@@ -40,12 +23,16 @@ export async function GET() {
  */
 export async function POST(req: NextRequest) {
   try {
+    if (req.headers.get('origin') !== req.nextUrl.origin ||
+        req.headers.get('content-type')?.split(';')[0].trim() !== 'application/json') {
+      return NextResponse.json({ ok: false, error: 'INVALID_REQUEST' }, { status: 403 });
+    }
     const body = await req.json().catch(() => null);
 
     const access_token = body?.access_token;
     const refresh_token = body?.refresh_token;
 
-    if (!access_token || !refresh_token) {
+    if (typeof access_token !== 'string' || !access_token || typeof refresh_token !== 'string' || !refresh_token) {
       return NextResponse.json({ ok: false, error: 'MISSING_TOKENS' }, { status: 400 });
     }
 
@@ -57,7 +44,7 @@ export async function POST(req: NextRequest) {
     });
 
     if (error) {
-      return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+      return NextResponse.json({ ok: false, error: 'INVALID_SESSION' }, { status: 401 });
     }
 
     if (!data.session) {
@@ -67,9 +54,8 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({
       ok: true,
       authenticated: true,
-      email: data.session?.user?.email ?? null,
     });
-  } catch (error: any) {
-    return NextResponse.json({ ok: false, error: error?.message ?? 'UNKNOWN' }, { status: 500 });
+  } catch {
+    return NextResponse.json({ ok: false, error: 'SESSION_UNAVAILABLE' }, { status: 500 });
   }
 }

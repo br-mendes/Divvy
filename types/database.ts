@@ -36,23 +36,23 @@ export interface Database {
         Row: {
           id: string
           divvy_id: string
-          member_id: string
+          user_id: string
           role: string
-          joined_at: string
+          created_at: string
         }
         Insert: {
           id?: string
           divvy_id: string
-          member_id: string
+          user_id: string
           role?: string
-          joined_at?: string
+          created_at?: string
         }
         Update: {
           id?: string
           divvy_id?: string
-          member_id?: string
+          user_id?: string
           role?: string
-          joined_at?: string
+          created_at?: string
         }
       }
       userprofiles: {
@@ -86,10 +86,35 @@ export interface Database {
       [_ in never]: never
     }
     Functions: {
-      [_ in never]: never
+      divvy_invite: { Args: {p_group: string, p_email: string}, Returns: string }
+      divvy_redeem: { Args: {p_token: string}, Returns: string }
+      divvy_invite_name: { Args: {p_token: string}, Returns: string | null }
+      divvy_save_expense: {
+        Args: { p_group: string, p_expense: string | null, p_fields: Json, p_splits: Json }
+        Returns: Json
+      }
     }
     Enums: {
       [_ in never]: never
     }
+  }
+}
+// Narrow projection for endpoints using the verified financial schema.
+type Projection<Row extends Record<string, unknown>> = {
+  Row: Row
+  Insert: never
+  Update: never
+  Relationships: []
+}
+export type ExpenseDatabase = {
+  public: {
+    Tables: {
+      divvy_members: Projection<{divvy_id: string; user_id: string; role: string}>
+      userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
+      expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null}>
+      expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
+    }
+    Views: Record<never, never>
+    Functions: Database['public']['Functions']
   }
 }
