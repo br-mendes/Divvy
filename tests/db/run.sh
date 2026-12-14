@@ -19,3 +19,5 @@ bash tests/db/guard.sh
 psql -X -v ON_ERROR_STOP=1 \
   -f supabase/migrations/20261212163000_membership_bridge.sql -f tests/db/members.sql -f tests/db/atomic.sql
 bash tests/db/recovery.sh
+
+bash tests/db/retire-broadcastmessages.sh

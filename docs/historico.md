@@ -86,3 +86,19 @@ Copiar o bloco para uma nova seção datada. Preencher o que já for conhecido n
 ## 13/12/2026 — Revisão das dependências
 
 Removidos `axios`, `html2pdf.js`, `uuid` e `@types/uuid`, sem referências no código. O lockfile foi atualizado sem alterar a implementação dos fluxos. A revisão de dependências ainda não encerra os alertas do Next.js. A homologação continua bloqueada até separar a prévia do banco de produção.
+
+## 14/12/2026 — Primeiro lote de limpeza do esquema
+
+`broadcastmessages` é a primeira candidata: a leitura contou zero linhas, nenhuma
+dependência de funções, views, chaves estrangeiras de outras tabelas, triggers
+não internos ou publicações, e nenhuma referência no repositório. Existem
+políticas de acesso: isso não comprova que integrações externas abandonaram a
+tabela. `user_profiles` e `divvymembers` continuam em uso; não remover. Nenhuma
+coluna foi classificada para descarte neste lote.
+
+O [script manual](../supabase/maintenance/retire-broadcastmessages.sql) fica fora
+das migrações automáticas. Antes de executá-lo em produção, validar consumidores
+externos, salvar e ensaiar a restauração do DDL da tabela, com grants e políticas,
+e aprovar a revisão testada. O script aborta diante de dados, dependências
+detectadas ou espera excessiva; não usa `CASCADE`. A suíte descartável cobre
+tabela preenchida, dependência por view/função, remoção vazia e reexecução.
