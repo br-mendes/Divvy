@@ -43,7 +43,7 @@ bash scripts/db-backup.sh /volume/privado/public-v1.dvy
 bash scripts/db-restore-local.sh /volume/privado/public-v1.dvy divvy_rehearsal_v1
 ```
 
-O primeiro comando cobre o esquema public e os dados das suas tabelas. Não inclui identidades de Auth, credenciais de provedores, arquivos de Storage, papéis globais ou outros esquemas. Não constitui cópia completa do projeto. O segundo comando usa exclusivamente 127.0.0.1, com credenciais locais, e cria um banco novo. Utilizar DIVVY_LOCAL_TEMPLATE para um template local preparado com extensões, papéis e dependências de Auth e Storage compatíveis. A restauração de teste ignora proprietários e ACLs. Uma falha pode deixar um banco vazio, sem substituir bancos existentes. Conferir contagens, chaves, totais e permissões na réplica.
+O primeiro comando cobre o esquema public, os dados de suas tabelas e o esquema privado de rotinas de recorrência, quando instalado. Não inclui identidades de Auth, credenciais de provedores, arquivos de Storage, papéis globais ou outros esquemas. Não constitui cópia completa do projeto. O segundo comando usa exclusivamente 127.0.0.1, com credenciais locais, e cria um banco novo. Utilizar DIVVY_LOCAL_TEMPLATE para um template local preparado com extensões, papéis e dependências de Auth e Storage compatíveis. A restauração de teste ignora proprietários e ACLs. Uma falha pode deixar um banco vazio, sem substituir bancos existentes. Conferir contagens, chaves, totais e permissões na réplica.
 
 ### Storage
 
