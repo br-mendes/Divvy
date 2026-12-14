@@ -86,3 +86,21 @@ e remove somente a coluna legada e a tabela antiga, sem CASCADE. Qualquer
 erro reverte as duas alterações. A [reversão](../supabase/maintenance/restore-legacy-recurrence.sql)
 recria a estrutura vazia, a coluna opcional e suas restrições, índices e
 permissões. Não altera os registros de despesas nem as regras atuais.
+
+## Tratamento de transações antigas
+
+As quatro rotas antigas em /api/payments gravavam em transactions (ou
+tentavam payment_transactions, que não existe no ambiente consultado).
+O componente BalanceView não tem importadores na versão ativa. A
+aplicação atual registra acertos confirmados em
+/api/groups/:id/settlements/payments. A API separada
+/api/groups/:id/payments não faz parte desta mudança.
+
+No live de homologação, transactions está vazia; não foi identificada
+FK de entrada nem rotina que a referencie. Não houve chamadas REST
+diretas à tabela na janela de 24 horas consultada. Isso não prova
+ausência de consumidores externos. Esta etapa aposenta as quatro
+rotas e o componente, mas preserva a tabela: uma retirada futura
+exige nova inspeção e aprovação separada. Um consumidor das rotas
+antigas receberá HTTP 404 e deve usar o fluxo revisado de acertos;
+não há conversão automática de solicitações.

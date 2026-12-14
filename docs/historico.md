@@ -301,3 +301,16 @@ tabelas financeiras ativas permaneceram. O lote seguinte prepara a retirada
 de recurring_expenses e da coluna expenses.recurring_expense_id, sem alterar
 o fluxo atual. Ver [escopo e reversão](inventario-banco-legado.md#lote-de-recorrência-retirada-proposta).
 A remoção não foi aplicada ao banco live.
+
+## 14/12/2026 — API antiga de pagamentos em revisão
+
+O [PR #109](https://github.com/br-mendes/Divvy/pull/109) chegou aos dois
+domínios na versão 2a9ba9e. A tabela de recorrência antiga e sua coluna
+na tabela de despesas foram removidas. O catálogo confirmou as
+estruturas ativas preservadas.
+
+A revisão seguinte remove quatro rotas antigas de escrita (criar pendência,
+marcar como enviado, confirmar e rejeitar) e o componente sem importadores
+que ainda referenciava a API. A tabela transactions segue no banco.
+O registro de acertos confirmados e a API separada de pagamentos de grupo
+não mudam. Ver [inventário](inventario-banco-legado.md#tratamento-de-transações-antigas).
