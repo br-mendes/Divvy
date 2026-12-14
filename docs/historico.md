@@ -292,3 +292,12 @@ O próximo lote prepara somente a retirada de public.user_balances, vazia e
 sem consumo no código atual. A execução manual e a reversão do esquema estão
 no [inventário](inventario-banco-legado.md#lote-de-saldos-retirada-proposta).
 Nenhum dado é apagado; a retirada fica pendente de aprovação da revisão testada.
+
+## 14/12/2026 — Recorrência legada em revisão
+
+A versão 13ef2c9 ([PR #108](https://github.com/br-mendes/Divvy/pull/108))
+chegou aos dois domínios. A remoção de user_balances foi conferida e as
+tabelas financeiras ativas permaneceram. O lote seguinte prepara a retirada
+de recurring_expenses e da coluna expenses.recurring_expense_id, sem alterar
+o fluxo atual. Ver [escopo e reversão](inventario-banco-legado.md#lote-de-recorrência-retirada-proposta).
+A remoção não foi aplicada ao banco live.

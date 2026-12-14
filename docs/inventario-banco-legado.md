@@ -7,8 +7,8 @@ remoções. Tabela vazia não significa tabela obsoleta. Nenhum dado de usuário
 | Objeto | Achado | Decisão |
 |---|---|---|
 | `settlement_proposals` e `settlement_transactions` | Vazias, sem consumidores encontrados no código atual, sem views, publicações ou triggers da aplicação. A segunda referencia a primeira. O fluxo atual usa `divvy_settlement_payments`. | Retiradas no [PR #107](https://github.com/br-mendes/Divvy/pull/107), sem `CASCADE`, com reversão do esquema. |
-| `recurring_expenses` | Vazia, mas despesas ainda têm a FK `expenses_recurring_expense_id_fkey`. A recorrência nova usa `divvy_expense_schedules`. | Preservar até revisar a coluna antiga, seus consumidores e o histórico das despesas. |
-| `user_balances` | Vazia e sem consumidor identificado no código atual. | Candidata deste lote. Retirada manual separada, após aprovação e nova checagem. |
+| `recurring_expenses` | Vazia, mas despesas ainda têm a FK `expenses_recurring_expense_id_fkey`. A recorrência nova usa `divvy_expense_schedules`. | Candidata atual junto da coluna legada, após validação e aprovação. |
+| `user_balances` | Vazia e sem consumidor identificado no código atual. | Retirada no [PR #108](https://github.com/br-mendes/Divvy/pull/108); tabelas financeiras ativas preservadas. |
 | `user_profiles` | Vazia, mas referenciada por outras tabelas e usada como fallback em APIs. | Preservar. Resolver a compatibilidade antes de discutir remoção. |
 | `divvymembers` | Tem dados e rotinas, além de leituras em grupo e despesas. | Preservar. Não confundir com `divvy_members`. |
 | `transactions` | Vazia nesta leitura, mas APIs de pagamentos e código de saldos ainda fazem referência ao modelo. | Preservar até aposentar ou migrar os fluxos legados. |
@@ -47,9 +47,9 @@ Testes descartáveis: dados em qualquer tabela bloqueiam a retirada;
 consumidor externo aborta a operação inteira; par vazio pode ser removido
 e restaurado, preservando a tabela atual de acertos.
 
-## Lote de saldos: retirada proposta
+## Lote de saldos: retirada concluída
 
-A tabela legada public.user_balances está vazia. O código ativo calcula os
+A tabela legada public.user_balances estava vazia e foi removida no PR #108. O código ativo calcula os
 saldos a partir dos lançamentos e não usa essa tabela. A verificação no
 catálogo encontrou duas chaves estrangeiras de saída (para user_profiles
 e divvies), nenhuma de entrada e nenhuma rotina consumidora. Nas 24 horas
@@ -68,3 +68,21 @@ originais e RLS sem políticas, sem sobrescrever tabela existente.
 Após executar, confirmar a ausência de user_balances e a presença de
 despesas, recorrências, grupos, perfis legados e acertos atuais.
 Nenhum outro objeto está incluído.
+
+## Lote de recorrência: retirada proposta
+
+No live de homologação, a tabela antiga recurring_expenses está vazia e
+nenhuma despesa preenche a coluna recurring_expense_id. A FK entre elas
+é o único objeto dependente da coluna encontrado. A recorrência do Divvy
+usa divvy_expense_schedules. Não foram observadas referências no código
+ativo ou em rotinas do banco, nem requisições explícitas às estruturas
+legadas nos logs REST das 24 horas consultadas. Isso não exclui clientes
+externos, em especial consultas que pedem todas as colunas.
+
+Após aprovação e verificação do deploy, a
+[retirada manual](../supabase/maintenance/retire-legacy-recurrence.sql)
+bloqueia ambas as relações por tempo limitado, verifica dados e dependências
+e remove somente a coluna legada e a tabela antiga, sem CASCADE. Qualquer
+erro reverte as duas alterações. A [reversão](../supabase/maintenance/restore-legacy-recurrence.sql)
+recria a estrutura vazia, a coluna opcional e suas restrições, índices e
+permissões. Não altera os registros de despesas nem as regras atuais.

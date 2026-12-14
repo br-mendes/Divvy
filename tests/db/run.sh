@@ -30,3 +30,5 @@ bash tests/db/retire-broadcastmessages.sh
 bash tests/db/retire-legacy-settlements.sh
 
 bash tests/db/retire-user-balances.sh
+
+bash tests/db/retire-legacy-recurrence.sh
