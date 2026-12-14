@@ -221,3 +221,17 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - Auditoria de produção: 10 → 6 alertas (3 moderados, 3 altos, nenhum
   crítico). Os seis restantes ficam para revisão separada. Sem mudança de
   banco, plano ou configuração; para reverter, restaurar o deploy anterior.
+
+## 14/12/2026 — Revisão das dependências restantes
+
+- O PR #102 foi publicado no merge `fe90bbed`; a tela e a rota antiga de
+  teste responderam 404 nos dois domínios, sem alteração no cadastro.
+- Removido o SDK `@google/genai`, que não era referenciado pelo aplicativo.
+  A remoção retira a cadeia não usada de `gaxios`, `rimraf`, `glob`,
+  `minimatch` e `brace-expansion` das dependências de execução.
+- Atualizado `source-map-js` dentro da faixa compatível do PostCSS.
+  A alteração não muda funcionalidades, banco, variáveis da hospedagem
+  ou custos. Para reverter, restaurar o deploy anterior.
+- `npm audit --omit=dev`: seis alertas antes e zero depois nesta rodada.
+  A auditoria completa ainda registra 13 alertas em dependências de
+  desenvolvimento; a modernização dessas ferramentas fica separada.
