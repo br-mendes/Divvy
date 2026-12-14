@@ -2,6 +2,8 @@
 
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { SettlementProposal } from './SettlementProposal';
+import type { SettlementTransfer } from '@/lib/settlement';
 
 type BalancesPanelProps = {
   divvyId: string;
@@ -21,6 +23,7 @@ type BalancesResponse = {
   }>;
   total_expenses?: number;
   calculation_date?: string;
+  settlement?: {basis:'expenses_only';currency:'BRL';transfers:SettlementTransfer[]};
 
   balances?: Array<{ userId: string; paid: number; owed: number; balance: number }>;
 };
@@ -33,6 +36,8 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const from = params.get('from') || '';
   const to = params.get('to') || '';
   const [error, setError] = useState('');
+  const [loadedKey, setLoadedKey] = useState('');
+  const key = [divvyId,from,to].join('|');
   useEffect(() => {
     let active = true;
     setError('');
@@ -47,6 +52,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`);
       const payload = await res.json();
       if (!active) return;
+      setLoadedKey(key);
       if (!res.ok || !Array.isArray(payload?.member_balances)) {
         setError(payload?.message || 'Não foi possível consultar os saldos.');
         setLoading(false);
@@ -59,14 +65,15 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
 
     load().catch(() => {
       if (active) {
+        setLoadedKey(key);
         setError('Falha ao consultar os saldos. Recarregue a página.');
         setLoading(false);
       }
     });
     return () => { active = false; };
-  }, [divvyId, from, to]);
+  }, [divvyId, from, to, key]);
 
-  if (loading) {
+  if (loading || loadedKey !== key) {
     return <div>Carregando...</div>;
   }
 
@@ -95,6 +102,11 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       <div className="text-sm text-gray-500 mb-4">
         {members.length} participantes · Saldos das despesas em reais, antes dos pagamentos.
       </div>
+
+      {data.settlement?.basis === 'expenses_only' && data.settlement.currency === 'BRL' && (
+        <SettlementProposal key={key} transfers={data.settlement.transfers} members={members}
+          from={from} to={to} calculatedAt={data.calculation_date} />
+      )}
 
       <div className="space-y-2">
         {members.map((member) => (
