@@ -31,3 +31,23 @@ must_refuse 'Obsolete table still has database consumers'
 retire
 test "$("${sql[@]}" -Atc "select to_regclass('public.broadcastmessages') is null")" = t
 retire
+
+# Restore the inspected shape and policies using a fictitious administrator.
+"${sql[@]}" -c 'alter table public.userprofiles add column is_super_admin boolean default false'
+"${sql[@]}" -c "create function auth.jwt() returns jsonb language sql as \$\$ select coalesce(nullif(current_setting('request.jwt.claims', true), '')::jsonb, '{}'::jsonb) \$\$"
+restore() {
+  "${sql[@]}" -v broadcast_admin_email=admin@example.test -f supabase/maintenance/restore-broadcastmessages.sql
+}
+restore
+test "$("${sql[@]}" -Atc 'select count(*) from public.broadcastmessages')" = 0
+test "$("${sql[@]}" -Atc "select relrowsecurity from pg_class where oid='public.broadcastmessages'::regclass")" = t
+test "$("${sql[@]}" -Atc "select count(*) from pg_policies where schemaname='public' and tablename='broadcastmessages'")" = 6
+test "$("${sql[@]}" -Atc "select count(*) from pg_constraint where conrelid='public.broadcastmessages'::regclass and contype in ('p','c')")" = 2
+test "$("${sql[@]}" -Atc "select has_table_privilege('anon','public.broadcastmessages','MAINTAIN')")" = t
+test "$("${sql[@]}" -Atc "select count(*) from public.broadcastmessages")" = 0
+if restore >/dev/null 2>&1; then
+  echo 'Restore must not overwrite an existing table' >&2
+  exit 1
+fi
+retire
+test "$("${sql[@]}" -Atc "select to_regclass('public.broadcastmessages') is null")" = t

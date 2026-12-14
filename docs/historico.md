@@ -248,3 +248,18 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
   reportados pelo npm nesta rodada; auditoria de execução segue em zero.
 - Sem mudança no banco, custos ou configuração hospedada. Reversão
   pelo deploy anterior ou por reversão do PR.
+
+## 14/12/2026 — Retirada do broadcast antigo
+
+- O PR #104 foi publicado no merge `e478d48`; login, cadastro e CSS
+  carregaram nos dois domínios.
+- As três rotas de broadcast eram simulações: não liam, agendavam nem
+  excluíam mensagens. Retirada a aba administrativa que as consumia.
+  Usuários, grupos, chamados e notificações não foram alterados.
+- A tabela `public.broadcastmessages` tinha zero linhas e nenhuma view,
+  referência externa por chave estrangeira, rotina consumidora, trigger
+  de aplicação ou publicação. Não houve requisição REST identificada na
+  janela consultada. Logs não provam que nenhum cliente externo exista.
+- Remoção exclusiva dessa tabela, somente após aprovação, com nova
+  checagem no banco real e execução manual do script já testado.
+  Nenhuma outra tabela ou coluna integra este lote.
