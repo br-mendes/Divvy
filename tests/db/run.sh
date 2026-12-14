@@ -28,3 +28,5 @@ bash tests/db/recovery.sh
 bash tests/db/retire-broadcastmessages.sh
 
 bash tests/db/retire-legacy-settlements.sh
+
+bash tests/db/retire-user-balances.sh

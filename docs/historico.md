@@ -282,3 +282,13 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - A execução no banco live depende de aprovação da revisão e de nova
   checagem das pré-condições. Sem custo adicional ou alteração em dados
   financeiros. Veja o [roteiro](inventario-banco-legado.md#lote-de-liquidação-proposta-de-retirada).
+
+## 14/12/2026 — Limpeza dos saldos legados em revisão
+
+O [PR #107](https://github.com/br-mendes/Divvy/pull/107) chegou aos dois domínios
+na revisão 2a7dd1a. A ausência das duas tabelas vazias antigas de liquidação
+foi confirmada no catálogo. Despesas, recorrências e acertos atuais permaneceram.
+O próximo lote prepara somente a retirada de public.user_balances, vazia e
+sem consumo no código atual. A execução manual e a reversão do esquema estão
+no [inventário](inventario-banco-legado.md#lote-de-saldos-retirada-proposta).
+Nenhum dado é apagado; a retirada fica pendente de aprovação da revisão testada.
