@@ -2,6 +2,7 @@ import { NextResponse } from 'next/server';
 import { failure } from '@/app/api/_utils/expenses';
 import { calendarDate, todayInBrasilia, uuid } from '@/lib/recurrence';
 import { hundredths } from '@/lib/splits';
+import { historyAfter, makeHistoryCursor, parseHistoryFilter } from '@/lib/settlementHistory';
 import { expenseClient } from '@/lib/supabase/server';
 
 type Context = { params: Promise<{divvyId:string}> };
@@ -29,13 +30,23 @@ async function payload(req: Request): Promise<Record<string,unknown>|null> {
   const b=await req.json().catch(()=>null);
   return b&&typeof b==='object'&&!Array.isArray(b)?b:null;
 }
-export async function GET(_: Request, ctx: Context) {
+export async function GET(req: Request, ctx: Context) {
   const c=await context(ctx);
   if (c.response) return c.response;
-  const {data,error}=await c.db.from('divvy_settlement_payments').select(fields)
-    .eq('group_id',c.divvyId).order('created_at',{ascending:false}).order('id').range(0,100);
+  const filter=parseHistoryFilter(new URL(req.url).searchParams);
+  if (!filter) return failure(400,'Filtro ou página do histórico inválido.');
+  const size=25;
+  let query=c.db.from('divvy_settlement_payments').select(fields)
+    .eq('group_id',c.divvyId).order('created_at',{ascending:false}).order('id',{ascending:true}).limit(size+1);
+  if (filter.view==='awaiting_me') query=query.eq('status','pending').eq('to_user_id',c.userId);
+  else if (filter.view!=='all') query=query.eq('status',filter.view);
+  if (filter.cursor) query=query.or(historyAfter(filter.cursor));
+  const {data,error}=await query;
   if (error) return problem(error.code);
-  return NextResponse.json({records:data.slice(0,100),truncated:data.length>100,currentUser:c.userId,today:todayInBrasilia()},noStore);
+  const records=data.slice(0,size);
+  const nextCursor=data.length>size?makeHistoryCursor(records[records.length-1]):null;
+  if (data.length>size&&!nextCursor) return failure(503,'Não foi possível preparar a próxima página.');
+  return NextResponse.json({records,nextCursor,currentUser:c.userId,today:todayInBrasilia()},noStore);
 }
 export async function POST(req: Request, ctx: Context) {
   const c=await context(ctx);

@@ -194,3 +194,15 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
    separar as correções do Resend das demais e ensaiar os envios com um
    transporte simulado. Validar destinatário, retorno de erro e ausência de
    envios reais. Não mudar senhas, provedores, planos ou regras de autenticação.
+
+## 14/12/2026 — Histórico de acertos por página
+
+- O PR 100 publicou o CSV no merge `94bb2ff`, sem migração. Os dois
+  domínios entregaram login e bloquearam a exportação anônima.
+- A lista de acertos passa a buscar 25 registros por página. O filtro
+  “Aguardando minha confirmação” consulta todas as pendências do usuário
+  atual no grupo, inclusive as que não aparecem na primeira página geral.
+- A ordenação por registro e ID reaproveita os índices existentes
+  (`divvy_settlement_history_idx` e `divvy_settlement_status_idx`). Não muda
+  o banco, valores, saldos, autorização, decisões ou a ativação do recurso.
+  Para reverter, restaurar a versão anterior do aplicativo sem tocar no banco.
