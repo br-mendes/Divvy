@@ -21,12 +21,12 @@ async function pick(supabase: any) {
   return null;
 }
 
-export async function GET(_req: Request, ctx: { params: { divvyId: string; paymentId: string } }) {
+export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string; paymentId: string }> }) {
   const auth = await requireUser();
   if (auth.error) return auth.error;
 
   const { supabase, user } = auth;
-  const { divvyId, paymentId } = ctx.params;
+  const { divvyId, paymentId } = (await ctx.params);
 
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
@@ -46,12 +46,12 @@ export async function GET(_req: Request, ctx: { params: { divvyId: string; payme
   return NextResponse.json({ ok: true, payment: data });
 }
 
-export async function DELETE(_req: Request, ctx: { params: { divvyId: string; paymentId: string } }) {
+export async function DELETE(_req: Request, ctx: { params: Promise<{ divvyId: string; paymentId: string }> }) {
   const auth = await requireUser();
   if (auth.error) return auth.error;
 
   const { supabase, user } = auth;
-  const { divvyId, paymentId } = ctx.params;
+  const { divvyId, paymentId } = (await ctx.params);
 
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;

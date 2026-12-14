@@ -5,8 +5,14 @@ import { failure } from '@/app/api/_utils/expenses';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET(req: Request, { params: { divvyId } }: { params: { divvyId: string } }) {
-  const db = expenseClient();
+export async function GET(req: Request, props: { params: Promise<{ divvyId: string }> }) {
+  const params = await props.params;
+
+  const {
+    divvyId
+  } = params;
+
+  const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre novamente.');
   const members = await db.from('divvy_members').select('user_id,role', { count: 'exact' })

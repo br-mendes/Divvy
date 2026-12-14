@@ -9,15 +9,15 @@ function jsonError(status: number, code: string, message: string, extra?: any) {
 
 export async function GET(
   _req: Request,
-  ctx: { params: { divvyId: string; expenseId: string; attachmentId: string } }
+  ctx: { params: Promise<{ divvyId: string; expenseId: string; attachmentId: string }> }
 ) {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
     return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
   }
 
-  const { divvyId, expenseId, attachmentId } = ctx.params;
+  const { divvyId, expenseId, attachmentId } = (await ctx.params);
   if (!divvyId || !expenseId || !attachmentId) {
     return jsonError(400, 'BAD_REQUEST', 'Missing params');
   }

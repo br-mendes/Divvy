@@ -7,7 +7,7 @@ export const uuid = (value: unknown): value is string =>
 
 export async function invitation(token: unknown, accept: boolean) {
   if (!uuid(token)) return failure(400, 'Link de convite inválido.');
-  const db = expenseClient();
+  const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre com o e-mail convidado.');
   const { data, error } = await db.rpc(accept ? 'divvy_redeem' : 'divvy_invite_name', { p_token: token });

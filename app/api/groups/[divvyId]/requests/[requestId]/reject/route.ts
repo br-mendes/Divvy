@@ -23,12 +23,12 @@ async function pick(supabase: any) {
   return null;
 }
 
-export async function POST(_req: Request, ctx: { params: { divvyId: string; requestId: string } }) {
+export async function POST(_req: Request, ctx: { params: Promise<{ divvyId: string; requestId: string }> }) {
   const auth = await requireUser();
   if (auth.error) return auth.error;
 
   const { supabase, user } = auth;
-  const { divvyId, requestId } = ctx.params;
+  const { divvyId, requestId } = (await ctx.params);
 
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;

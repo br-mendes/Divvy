@@ -8,7 +8,7 @@ function jsonError(status: number, code: string, message: string, extra?: any) {
 }
 
 export async function GET() {
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
     return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');

@@ -1,7 +1,7 @@
 import { createServerSupabase } from '@/lib/supabase/server';
 
 export async function isDateLocked(divvyId: string, dateISO: string): Promise<boolean> {
-  const supabase = createServerSupabase();
+  const supabase = await createServerSupabase();
   if (!supabase) {
     throw new Error('Supabase client not initialized');
   }

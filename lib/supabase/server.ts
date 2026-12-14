@@ -12,11 +12,11 @@ function mustEnv(name: string) {
   return v;
 }
 
-export function createSupabaseServerClient() {
+export async function createSupabaseServerClient() {
   const url = mustEnv('NEXT_PUBLIC_SUPABASE_URL');
   const anonKey = mustEnv('NEXT_PUBLIC_SUPABASE_ANON_KEY');
 
-  const cookieStore = cookies();
+  const cookieStore = await cookies();
 
   return createServerClient<Database>(url, anonKey, {
     cookies: {
@@ -61,8 +61,8 @@ export const createServerSupabase = createSupabaseServerClient;
 
 // The legacy SSR adapter exposes the old supabase-js generics. Scope the
 // projection to finance reads and the new RPC, using the same cookie client.
-export function expenseClient() {
-  return createSupabaseServerClient() as unknown as import('@supabase/supabase-js').SupabaseClient<
+export async function expenseClient() {
+  return (await createSupabaseServerClient()) as unknown as import('@supabase/supabase-js').SupabaseClient<
     import('@/types/database').ExpenseDatabase
   >;
 }

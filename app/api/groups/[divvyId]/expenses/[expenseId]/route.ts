@@ -10,15 +10,15 @@ async function getUser2(supabase: any) {
   return data.user;
 }
 
-export async function GET(_: Request, ctx: { params: { divvyId: string; expenseId: string } }) {
-  const supabase = createSupabaseServerClient();
+export async function GET(_: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
+  const supabase = await createSupabaseServerClient();
   const user = await getUser2(supabase);
 
   if (!user) {
     return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "You must be logged in" }, { status: 401 });
   }
 
-  const { divvyId, expenseId } = ctx.params;
+  const { divvyId, expenseId } = (await ctx.params);
 
   // tenta ler o expense com colunas que existirem
   const attempts = [
@@ -48,15 +48,15 @@ export async function GET(_: Request, ctx: { params: { divvyId: string; expenseI
   );
 }
 
-export async function DELETE(_: Request, ctx: { params: { divvyId: string; expenseId: string } }) {
-  const supabase = createSupabaseServerClient();
+export async function DELETE(_: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
+  const supabase = await createSupabaseServerClient();
   const user = await getUser2(supabase);
 
   if (!user) {
     return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "You must be logged in" }, { status: 401 });
   }
 
-  const { divvyId, expenseId } = ctx.params;
+  const { divvyId, expenseId } = (await ctx.params);
 
   const { data, error } = await supabase.from("expenses").delete().eq("id", expenseId)
     .eq("divvyid", divvyId).eq("locked", false).select("id").maybeSingle();
@@ -71,6 +71,6 @@ export async function DELETE(_: Request, ctx: { params: { divvyId: string; expen
   return NextResponse2.json({ ok: true });
 }
 
-export async function PUT(req: Request, ctx: { params: { divvyId: string; expenseId: string } }) {
-  return writeExpense(req, ctx.params.divvyId, ctx.params.expenseId);
+export async function PUT(req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
+  return writeExpense(req, (await ctx.params).divvyId, (await ctx.params).expenseId);
 }

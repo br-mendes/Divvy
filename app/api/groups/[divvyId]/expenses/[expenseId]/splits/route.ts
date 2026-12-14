@@ -4,10 +4,17 @@ import { failure, writeExpense } from '@/app/api/_utils/expenses';
 import { hundredths } from '@/lib/splits';
 
 export const dynamic = 'force-dynamic';
-type Context = { params: { divvyId: string; expenseId: string } };
+type Context = { params: Promise<{ divvyId: string; expenseId: string }> };
 
-export async function GET(_: Request, { params: { divvyId, expenseId } }: Context) {
-  const db = expenseClient();
+export async function GET(_: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    divvyId,
+    expenseId
+  } = params;
+
+  const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre novamente.');
   const expense = await db.from('expenses').select('id').eq('id', expenseId).eq('divvyid', divvyId).maybeSingle();
@@ -20,6 +27,13 @@ export async function GET(_: Request, { params: { divvyId, expenseId } }: Contex
   return NextResponse.json({ ok: true, divvyId, expenseId, splits });
 }
 
-export async function POST(req: Request, { params: { divvyId, expenseId } }: Context) {
+export async function POST(req: Request, props: Context) {
+  const params = await props.params;
+
+  const {
+    divvyId,
+    expenseId
+  } = params;
+
   return writeExpense(req, divvyId, expenseId, true);
 }

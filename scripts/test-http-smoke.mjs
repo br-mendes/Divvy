@@ -1,0 +1,68 @@
+// Exercise the production build with no real database or credentials.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { setTimeout as delay } from 'node:timers/promises';
+
+const port = 38191;
+const base = `http://127.0.0.1:${port}`;
+const server = spawn(process.execPath, [
+  'node_modules/next/dist/bin/next', 'start', '--hostname', '127.0.0.1', '--port', String(port),
+], {
+  stdio: ['ignore', 'inherit', 'inherit'],
+  env: {
+    ...process.env,
+    NEXT_PUBLIC_SUPABASE_URL: 'http://127.0.0.1:54321',
+    NEXT_PUBLIC_SUPABASE_ANON_KEY: 'local-build-only',
+    NEXT_PUBLIC_APP_URL: base,
+  },
+});
+const stopped = new Promise((resolve) => server.once('exit', resolve));
+const request = (path) => fetch(base + path, { redirect: 'manual', signal: AbortSignal.timeout(5000) });
+
+try {
+  let ready = false;
+  for (let attempt = 0; attempt < 100 && server.exitCode === null; attempt++) {
+    const response = await request('/auth/login').catch(() => null);
+    if (response) {
+      assert.equal(response.status, 200, 'Login must render');
+      await response.text();
+      ready = true;
+      break;
+    }
+    await delay(100);
+  }
+  assert(ready, 'The built server did not start');
+
+  for (const path of ['/dashboard?tab=balances', '/groups/local-test', '/admin']) {
+    const response = await request(path);
+    assert.equal(response.status, 307);
+    const target = new URL(response.headers.get('location'), base);
+    assert.equal(target.pathname, '/auth/login');
+    assert.equal(target.searchParams.get('redirect'), path);
+    await response.text();
+  }
+
+  const legacyLogin = await request('/login?redirect=%2Fdashboard%3Ftab%3Dbalances');
+  assert.equal(legacyLogin.status, 307);
+  const legacyTarget = new URL(legacyLogin.headers.get('location'), base);
+  assert.equal(legacyTarget.pathname, '/auth/login');
+  assert.equal(legacyTarget.searchParams.get('redirect'), '/dashboard?tab=balances');
+  await legacyLogin.text();
+
+  for (const path of ['/api/groups', '/api/groups/local-test/expenses', '/api/groups/local-test/balances']) {
+    const response = await request(path);
+    assert.equal(response.status, 401, `${path} must reject anonymous access`);
+    const result = await response.json();
+    assert.equal(result.ok, false);
+    if (!path.endsWith('/balances')) assert.equal(result.code, 'UNAUTHENTICATED');
+  }
+
+  const session = await request('/api/auth/session');
+  assert.equal(session.status, 200);
+  assert.match(session.headers.get('cache-control') ?? '', /no-store/);
+  assert.deepEqual(await session.json(), { ok: true, authenticated: false });
+  console.log('HTTP smoke: login, redirects, session and anonymous data isolation passed');
+} finally {
+  server.kill();
+  await stopped;
+}
