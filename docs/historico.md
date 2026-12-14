@@ -82,3 +82,7 @@ Copiar o bloco para uma nova seção datada. Preencher o que já for conhecido n
 - Decisão de Bruno, data e referência da aprovação
 - SHA publicado, deploy, validações no domínio e incidentes
 - Branch removida, pendências e próxima prioridade
+
+## 13/12/2026 — Revisão das dependências
+
+Removidos `axios`, `html2pdf.js`, `uuid` e `@types/uuid`, sem referências no código. O lockfile foi atualizado sem alterar a implementação dos fluxos. A revisão de dependências ainda não encerra os alertas do Next.js. A homologação continua bloqueada até separar a prévia do banco de produção.
