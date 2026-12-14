@@ -1,9 +1,16 @@
 import { NextResponse } from 'next/server';
 import { expenseClient } from '@/lib/supabase/server';
-import { expenseBalances } from '@/lib/splits';
+import { expenseBalancesCents } from '@/lib/splits';
+import { suggestSettlement } from '@/lib/settlement';
 import { failure } from '@/app/api/_utils/expenses';
 
 export const dynamic = 'force-dynamic';
+
+function validDate(value: string) {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const d = new Date(value + 'T00:00:00Z');
+  return Number.isFinite(d.getTime()) && d.toISOString().slice(0,10) === value;
+}
 
 export async function GET(req: Request, props: { params: Promise<{ divvyId: string }> }) {
   const params = await props.params;
@@ -23,7 +30,7 @@ export async function GET(req: Request, props: { params: Promise<{ divvyId: stri
   const filter = new URL(req.url).searchParams;
   const from = filter.get('from');
   const to = filter.get('to');
-  if ([from, to].some(d => d && (!/^\d{4}-\d\d-\d\d$/.test(d) || !Number.isFinite(Date.parse(d)))) ||
+  if ([from, to].some(d => d && !validDate(d)) ||
       (from && to && from > to)) return failure(400, 'Período inválido.');
 
   let query = db.from('expenses').select('id,amount,paidbyuserid,currency', { count: 'exact' })
@@ -42,8 +49,13 @@ export async function GET(req: Request, props: { params: Promise<{ divvyId: stri
     if (result.error || result.data.length !== result.count) return failure(503, 'Não foi possível ler todos os rateios.');
     splits.push(...result.data);
   }
-  const balances = expenseBalances(ids, expenses.data, splits);
-  if (!balances) return failure(409, 'Saldo indisponível. Confira a moeda, os membros e a soma de cada rateio.');
+  const amounts = expenseBalancesCents(ids, expenses.data, splits);
+  if (!amounts) return failure(409, 'Saldo indisponível. Confira a moeda, os membros e a soma de cada rateio.');
+  const settlement = suggestSettlement(amounts);
+  if (!settlement) return failure(409, 'Os créditos e débitos não fecham.');
+  const balances = amounts.map(row => ({
+    userId: row.userId, paid: row.paidCents / 100, owed: row.owedCents / 100, balance: row.balanceCents / 100,
+  }));
   const names = new Map<string, string>();
   for (let offset = 0; offset < ids.length; offset += 50) {
     const profiles = await db.from('userprofiles').select('id,fullname,displayname').in('id', ids.slice(offset, offset + 50));
@@ -62,5 +74,6 @@ export async function GET(req: Request, props: { params: Promise<{ divvyId: stri
   return NextResponse.json({
     ok: true, divvyId, balances, member_balances,
     total_expenses: expenses.data.length, calculation_date: new Date().toISOString(),
-  });
+    settlement: { basis: 'expenses_only', currency: 'BRL', transfers: settlement },
+  }, { headers: { 'Cache-Control': 'private, no-store' } });
 }

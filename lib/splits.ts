@@ -57,8 +57,9 @@ type Charge = { id: string; paidbyuserid: string; amount: number; currency: stri
 type Allocation = { expenseid: string; participantuserid: string; amountowed: number };
 
 // Expense-only totals. Settlements are presented separately in Payments.
-export function expenseBalances(memberIds: string[], expenses: Charge[], splits: Allocation[]) {
+export function expenseBalancesCents(memberIds: string[], expenses: Charge[], splits: Allocation[]) {
   const accounts = new Map(memberIds.map(id => [id, { paid: 0, owed: 0 }]));
+  if (accounts.size !== memberIds.length) return null;
   const remaining = new Map<string, number>();
   const pairs = new Set<string>();
   for (const expense of expenses) {
@@ -82,6 +83,12 @@ export function expenseBalances(memberIds: string[], expenses: Charge[], splits:
   }
   if ([...remaining.values()].some(n => n !== 0)) return null;
   return Array.from(accounts, ([userId, { paid, owed }]) => ({
-    userId, paid: paid / 100, owed: owed / 100, balance: (paid - owed) / 100,
+    userId, paidCents: paid, owedCents: owed, balanceCents: paid - owed,
   }));
+}
+
+export function expenseBalances(memberIds: string[], expenses: Charge[], splits: Allocation[]) {
+  return expenseBalancesCents(memberIds, expenses, splits)?.map(({userId, paidCents, owedCents, balanceCents}) => ({
+    userId, paid: paidCents / 100, owed: owedCents / 100, balance: balanceCents / 100,
+  })) ?? null;
 }

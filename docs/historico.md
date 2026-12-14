@@ -156,3 +156,10 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
   permanece desabilitada até homologação em ambiente isolado e aprovação de publicação.
 - Liquidações permanecem fora desta entrega. A sequência de migração, validação e reversão está no
   [manual de operação](operacao-financeira.md#despesas-recorrentes).
+
+## 14/12/2026 — Sugestão de liquidação em revisão
+
+- A primeira proposta opera em Saldos, a partir dos saldos de despesas em BRL e do período selecionado. Calcula quem pagaria a quem, em centavos, sem gravar nem enviar pagamentos.
+- O saldo continua sendo anterior aos pagamentos e a interface avisa disso, inclusive no texto copiado. Não promete o menor número de transferências possível.
+- A API usa a mesma sessão, autorização de grupo e checagem de rateios do saldo. Não usa uma chave administrativa, não reabre as tabelas legadas e não precisa de migração.
+- Aceite, confirmação ou registro de pagamentos não fazem parte desta alteração. Os experimentos em `main` permanecem preservados.
