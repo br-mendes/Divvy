@@ -22,7 +22,7 @@ test "$(psql -X -Atc "select not has_function_privilege('authenticated','public.
 psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261212160000_atomic_expenses.sql
 bash tests/db/guard.sh
 psql -X -v ON_ERROR_STOP=1 \
-  -f supabase/migrations/20261212163000_membership_bridge.sql -f tests/db/members.sql -f tests/db/atomic.sql -f tests/db/recurring.sql
+  -f supabase/migrations/20261212163000_membership_bridge.sql -f tests/db/members.sql -f tests/db/atomic.sql -f tests/db/recurring.sql -f tests/db/payments.sql
 bash tests/db/recovery.sh
 
 bash tests/db/retire-broadcastmessages.sh

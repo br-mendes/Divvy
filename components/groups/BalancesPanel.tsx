@@ -19,11 +19,12 @@ type BalancesResponse = {
     total_owes: number;
     net_balance: number;
     balance_amount: number;
+    confirmed_adjustment?: number;
     color: string;
   }>;
   total_expenses?: number;
   calculation_date?: string;
-  settlement?: {basis:'expenses_only';currency:'BRL';transfers:SettlementTransfer[]};
+  settlement?: {basis:'expenses_only'|'confirmed_payments';currency:'BRL';transfers:SettlementTransfer[];pendingCount?:number};
 
   balances?: Array<{ userId: string; paid: number; owed: number; balance: number }>;
 };
@@ -93,6 +94,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       total_owes: b.owed,
       net_balance: b.balance,
       balance_amount: b.balance,
+      confirmed_adjustment: 0,
       color: b.balance > 0 ? 'green' : b.balance < 0 ? 'red' : 'gray',
     })) ??
     [];
@@ -100,12 +102,14 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   return (
     <div className="space-y-4">
       <div className="text-sm text-gray-500 mb-4">
-        {members.length} participantes · Saldos das despesas em reais, antes dos pagamentos.
+        {members.length} participantes · {data.settlement?.basis==='confirmed_payments'
+          ? 'Saldo geral em reais, após os acertos confirmados.'
+          : 'Saldos das despesas em reais, sem descontar pagamentos.'}
       </div>
 
-      {data.settlement?.basis === 'expenses_only' && data.settlement.currency === 'BRL' && (
+      {data.settlement?.currency === 'BRL' && (
         <SettlementProposal key={key} transfers={data.settlement.transfers} members={members}
-          from={from} to={to} calculatedAt={data.calculation_date} />
+          from={from} to={to} calculatedAt={data.calculation_date} basis={data.settlement.basis} pendingCount={data.settlement.pendingCount} />
       )}
 
       <div className="space-y-2">
@@ -141,6 +145,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
                 <div className="text-lg">R$ {Math.abs(member.net_balance).toFixed(2)}</div>
                 <div className="text-sm">Pagou: R$ {member.total_paid.toFixed(2)}</div>
                 <div className="text-sm">Parcela: R$ {member.total_owes.toFixed(2)}</div>
+                {!!member.confirmed_adjustment&&<div className="text-sm">Acertos no saldo: {member.confirmed_adjustment>0?'+':'−'}R$ {Math.abs(member.confirmed_adjustment).toFixed(2)}</div>}
               </div>
             </div>
           </div>

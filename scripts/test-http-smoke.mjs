@@ -61,6 +61,10 @@ try {
   assert.equal(recurring.status, process.env.DIVVY_RECURRING_ENABLED === '1' ? 401 : 404);
   assert.equal((await recurring.json()).ok, false);
 
+  const payments = await request('/api/groups/12345678-1234-1234-1234-123456789abc/settlements/payments');
+  assert.equal(payments.status, process.env.DIVVY_SETTLEMENT_LEDGER_ENABLED === '1' ? 401 : 404);
+  assert.equal((await payments.json()).ok, false);
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);

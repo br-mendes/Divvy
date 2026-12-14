@@ -1,0 +1,123 @@
+'use client';
+
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { settlementMoney } from '@/lib/settlement';
+
+type State='pending'|'confirmed'|'rejected'|'withdrawn';
+type Member={userid:string;email:string|null};
+type Report={id:string;from_user_id:string;to_user_id:string;amount_cents:number;paid_on:string;status:State};
+type Listing={records:Report[];truncated:boolean;currentUser:string;today:string};
+const statusLabel:Record<State,string>={pending:'Aguardando confirmação',confirmed:'Confirmado',rejected:'Recusado',withdrawn:'Cancelado por quem pagou'};
+const dateLabel=(s:string)=>s.split('-').reverse().join('/');
+const button='rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 disabled:opacity-50';
+const field='w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
+
+export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:string;members:Member[];archived:boolean}) {
+  const endpoint='/api/groups/'+divvyId+'/settlements/payments';
+  const [data,setData]=useState<Listing|null>(null);
+  const [error,setError]=useState('');
+  const [notice,setNotice]=useState('');
+  const [busy,setBusy]=useState(false);
+  const [refresh,setRefresh]=useState(0);
+  const [showForm,setShowForm]=useState(false);
+  const request=useRef<{fingerprint:string;id:string}|null>(null);
+  const locked=useRef(false);
+  const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
+  const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
+  const recipients=members.filter(m=>m.userid!==data?.currentUser);
+
+  useEffect(()=> {
+    const controller=new AbortController();
+    fetch(endpoint,{cache:'no-store',signal:controller.signal}).then(async r=>{
+      const json=await r.json();
+      if(controller.signal.aborted)return;
+      if(!r.ok)throw new Error(json.message||'Não foi possível carregar os acertos.');
+      setData(json as Listing);
+    }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Falha ao consultar acertos.');});
+    return ()=>controller.abort();
+  },[endpoint,refresh]);
+
+  async function act(method:'POST'|'PATCH',payload:object,success:string) {
+    if(locked.current||archived)return false;
+    locked.current=true;
+    setBusy(true);setError('');setNotice('');
+    try{
+      const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const json=await r.json();
+      if(!r.ok)throw new Error(json.message||'Não foi possível concluir a operação.');
+      setNotice(success);
+      return true;
+    } catch(e) {
+      setError(e instanceof Error?e.message:'Falha ao registrar acerto.');
+      return false;
+    } finally {
+      locked.current=false;
+      setBusy(false);
+      setRefresh(n=>n+1);
+    }
+  }
+
+  async function report(e:FormEvent<HTMLFormElement>){
+    e.preventDefault();
+    const f=new FormData(e.currentTarget);
+    const values={recipient:f.get('recipient'),amount:f.get('amount'),paidOn:f.get('paidOn')};
+    const fingerprint=JSON.stringify(values);
+    if(request.current?.fingerprint!==fingerprint)request.current={fingerprint,id:crypto.randomUUID()};
+    if(await act('POST',{...values,requestId:request.current.id},'Acerto informado. Aguardando quem recebeu.')){
+      request.current=null;
+      setShowForm(false);
+    }
+  }
+  function decision(id:string,status:Exclude<State,'pending'>){
+    void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'));
+  }
+
+  return <section className="space-y-4 text-gray-900" aria-labelledby="settlement-payments-title">
+    <div>
+      <h2 id="settlement-payments-title" className="text-lg font-semibold">Acertos do grupo</h2>
+      <p className="text-sm text-gray-700">Registre um pagamento que já fez fora do Divvy. Só quem recebeu pode confirmar; nenhuma transferência é enviada pelo aplicativo.</p>
+    </div>
+    {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
+    {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+    {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
+    {!data&&!error&&<p role="status">Carregando acertos…</p>}
+    {error&&<button type="button" className={button} onClick={()=>{setError('');setRefresh(n=>n+1);}}>Atualizar histórico</button>}
+    {!!data&&!archived&&recipients.length>0&&(
+      <button className={button} type="button" aria-expanded={showForm} disabled={busy}
+        onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
+    )}
+    {!!data&&showForm&&!archived&&(
+      <form onSubmit={report} className="rounded-lg border border-gray-200 p-4">
+        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+          <legend className="font-semibold">Pagamento já feito</legend>
+          <label className="sm:col-span-2">Quem recebeu
+            <select name="recipient" className={field} required defaultValue="">
+              <option value="" disabled>Selecione um integrante</option>
+              {recipients.map(m=><option key={m.userid} value={m.userid}>{name(m.userid)}</option>)}
+            </select>
+          </label>
+          <label>Valor em reais<input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 59,90" required /></label>
+          <label>Data do pagamento<input className={field} type="date" name="paidOn" defaultValue={data.today} max={data.today} min="2000-01-01" required /></label>
+          <button type="submit" className={button}>Informar acerto</button>
+        </fieldset>
+      </form>
+    )}
+    {!!data&&data.records.length===0&&<p className="text-sm text-gray-700">Nenhum acerto registrado neste grupo.</p>}
+    {data?.truncated&&<p className="text-sm text-gray-700">Exibindo os 100 acertos mais recentes.</p>}
+    {data?.records.map(record=>(
+      <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
+        <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
+        <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
+        {!archived&&record.status==='pending'&&record.to_user_id===data.currentUser&&(
+          <div className="flex flex-wrap gap-2">
+            <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'confirmed')}>Confirmar recebimento</button>
+            <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'rejected')}>Recusar</button>
+          </div>
+        )}
+        {!archived&&record.status==='pending'&&record.from_user_id===data.currentUser&&(
+          <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'withdrawn')}>Cancelar registro</button>
+        )}
+      </article>
+    ))}
+  </section>;
+}

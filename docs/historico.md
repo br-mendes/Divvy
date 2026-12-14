@@ -163,3 +163,10 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - O saldo continua sendo anterior aos pagamentos e a interface avisa disso, inclusive no texto copiado. Não promete o menor número de transferências possível.
 - A API usa a mesma sessão, autorização de grupo e checagem de rateios do saldo. Não usa uma chave administrativa, não reabre as tabelas legadas e não precisa de migração.
 - Aceite, confirmação ou registro de pagamentos não fazem parte desta alteração. Os experimentos em `main` permanecem preservados.
+
+## 14/12/2026 — Acertos confirmados em revisão
+
+- Em Pagamentos, quem transferiu dinheiro fora do Divvy informa valor, data e destinatário. Somente quem recebeu confirma ou recusa; quem informou pode cancelar enquanto pendente. O Divvy não movimenta dinheiro.
+- No saldo geral, sem filtro de período, somente acertos confirmados reduzem a dívida de quem pagou e o crédito de quem recebeu. Filtros por data continuam calculando somente as despesas do período, sem atribuir acertos antigos ao recorte errado.
+- Registro aditivo em `divvy_settlement_payments`, separado das tabelas antigas. A tentativa repetida não duplica o lançamento e as decisões ficam registradas. Não há alteração em despesas existente nem importação do legado.
+- Ativação condicionada à migração testada e à publicação do SHA aprovado. `DIVVY_SETTLEMENT_LEDGER_ENABLED` fica desligada por padrão. A reversão é desabilitar a variável e preservar os registros.

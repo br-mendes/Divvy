@@ -106,3 +106,18 @@ criador, grupo e estado. Não inclua `divvy_recurrence_private` nos esquemas exp
 
 Referências: [RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security)
 e [funções do Supabase](https://supabase.com/docs/guides/database/functions).
+
+## Acertos confirmados
+
+A migração `20261214155638_divvy_settlement_payments.sql` requer `divvy_in_group` da
+ponte de membros. A tabela nova tem regras por grupo e não modifica o histórico de
+despesas. Homologue reportar, confirmar, recusar, cancelar e repetir o mesmo pedido
+com contas distintas. Confirme também que outro grupo não vê registros e que não há
+alteração financeira antes da confirmação do destinatário.
+
+Com o código publicado e a migração aplicada no ambiente acordado, habilite somente
+a variável de servidor `DIVVY_SETTLEMENT_LEDGER_ENABLED=1` nesse ambiente e faça novo
+deploy. Para voltar, desligue a variável e publique novamente sem eliminar os
+registros. Uma consulta parcial, acerto de ex-integrante ou moeda incompatível
+impede a sugestão em vez de omitir parte da dívida. Saldos por datas mostram despesas
+sem descontar acertos, e o saldo geral desconta somente os confirmados.
