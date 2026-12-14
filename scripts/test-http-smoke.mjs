@@ -95,6 +95,16 @@ try {
     await legacyEmail.text();
   }
 
+  for (const [method, path] of [
+    ['GET', '/api/admin/broadcasts/list'],
+    ['POST', '/api/admin/broadcast'],
+    ['DELETE', '/api/admin/broadcasts/removed'],
+  ]) {
+    const response = await fetch(base + path, { method, redirect: 'manual' });
+    assert.equal(response.status, 404, 'Retired broadcast routes must not claim success');
+    await response.text();
+  }
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);

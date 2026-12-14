@@ -6,16 +6,14 @@ import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
-import { Modal } from '@/components/ui/Modal';
 import toast from 'react-hot-toast';
 import {
-  ShieldCheck, Users, Megaphone, Activity, MessageSquare,
+  ShieldCheck, Users, Activity, MessageSquare,
   Search, Trash2, LayoutDashboard, Mail,
   Layers, Ban, Lock, Loader2, Calendar, Clock, Check,
 } from 'lucide-react';
-import { BroadcastMessage } from '@/types';
 
-type AdminTab = 'overview' | 'users' | 'groups' | 'tickets' | 'broadcast';
+type AdminTab = 'overview' | 'users' | 'groups' | 'tickets';
 
 export default function AdminPage() {
   const { user, session, loading } = useAuth();
@@ -29,19 +27,10 @@ export default function AdminPage() {
   const [usersList, setUsersList] = useState<any[]>([]);
   const [groupsList, setGroupsList] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
-  const [broadcastsList, setBroadcastsList] = useState<BroadcastMessage[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
   const [userSearch, setUserSearch] = useState('');
   const [groupSearch, setGroupSearch] = useState('');
-
-  const [broadcastModal, setBroadcastModal] = useState(false);
-  const [title, setTitle] = useState('');
-  const [body, setBody] = useState('');
-  const [target, setTarget] = useState<'all' | 'active' | 'inactive30'>('all');
-  const [startsAt, setStartsAt] = useState('');
-  const [endsAt, setEndsAt] = useState('');
-  const [sending, setSending] = useState(false);
 
   const getHeaders = useCallback(() => {
     return {
@@ -75,10 +64,6 @@ export default function AdminPage() {
 
         if (error) throw error;
         setTickets(data || []);
-      } else if (tab === 'broadcast') {
-        const res = await fetch('/api/admin/broadcasts/list', { headers: getHeaders() });
-        if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar mensagens');
-        setBroadcastsList(await res.json());
       }
     } catch (e: any) {
       console.error(e);
@@ -132,61 +117,6 @@ export default function AdminPage() {
       fetchData(activeTab);
     }
   }, [activeTab, isAdmin, checkingPermission, fetchData]);
-
-  const handleBroadcast = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setSending(true);
-    try {
-      const payload = {
-        title,
-        body,
-        target,
-        starts_at: startsAt || new Date().toISOString(),
-        ends_at: endsAt || null,
-      };
-
-      const res = await fetch('/api/admin/broadcast', {
-        method: 'POST',
-        headers: getHeaders(),
-        body: JSON.stringify(payload),
-      });
-
-      if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || 'Erro ao enviar broadcast');
-      }
-
-      toast.success('Mensagem programada/enviada com sucesso!');
-      setBroadcastModal(false);
-      setTitle('');
-      setBody('');
-      setStartsAt('');
-      setEndsAt('');
-      fetchData('broadcast');
-    } catch (e: any) {
-      toast.error('Erro: ' + e.message);
-    } finally {
-      setSending(false);
-    }
-  };
-
-  const handleDeleteBroadcast = async (id: string) => {
-    if (!confirm('Tem certeza que deseja excluir esta mensagem? Ela deixará de aparecer para todos os usuários imediatamente.')) return;
-
-    try {
-      const res = await fetch(`/api/admin/broadcasts/${id}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-      });
-
-      if (!res.ok) throw new Error('Erro ao excluir');
-
-      toast.success('Mensagem excluída.');
-      setBroadcastsList(broadcastsList.filter(b => b.id !== id));
-    } catch (e: any) {
-      toast.error(e.message);
-    }
-  };
 
   const handleResolveTicket = async (id: string) => {
     if (!confirm('Marcar este ticket como resolvido e excluir?')) return;
@@ -255,16 +185,6 @@ export default function AdminPage() {
     (g.name || '').toLowerCase().includes(groupSearch.toLowerCase()),
   );
 
-  const getBroadcastStatus = (b: BroadcastMessage) => {
-    const now = new Date();
-    const start = b.starts_at ? new Date(b.starts_at) : new Date(b.createdat);
-    const end = b.ends_at ? new Date(b.ends_at) : null;
-
-    if (end && now > end) return { label: 'Expirado', color: 'bg-red-100 text-red-700' };
-    if (now < start) return { label: 'Agendado', color: 'bg-yellow-100 text-yellow-700' };
-    return { label: 'Ativo', color: 'bg-green-100 text-green-700' };
-  };
-
   if (loading || checkingPermission) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 dark:bg-dark-950 text-gray-500 gap-4">
@@ -302,7 +222,6 @@ export default function AdminPage() {
               { id: 'users', label: 'Usuários', icon: Users },
               { id: 'groups', label: 'Grupos', icon: Layers },
               { id: 'tickets', label: 'Tickets', icon: MessageSquare, count: tickets.length },
-              { id: 'broadcast', label: 'Broadcast', icon: Megaphone },
             ].map((tab) => (
               <button
                 key={tab.id}
@@ -532,82 +451,10 @@ export default function AdminPage() {
               </div>
             )}
 
-            {activeTab === 'broadcast' && (
-              <div className="space-y-6">
-                <div className="flex items-center justify-between">
-                  <h2 className="text-lg font-bold text-gray-900 dark:text-white">Mensagens Broadcast</h2>
-                  <Button onClick={() => setBroadcastModal(true)} className="flex items-center gap-2">
-                    <Megaphone size={16} /> Nova Mensagem
-                  </Button>
-                </div>
-
-                <div className="grid gap-4">
-                  {loadingData ? (
-                    <div className="text-center text-gray-400 py-10">Carregando...</div>
-                  ) : broadcastsList.length === 0 ? (
-                    <div className="text-center text-gray-400 py-10">Nenhuma mensagem encontrada.</div>
-                  ) : (
-                    broadcastsList.map(broadcast => {
-                      const status = getBroadcastStatus(broadcast);
-                      return (
-                        <div key={broadcast.id} className="bg-white dark:bg-dark-900 p-6 rounded-2xl border border-gray-100 dark:border-dark-800">
-                          <div className="flex items-start justify-between gap-4">
-                            <div>
-                              <h3 className="font-bold text-gray-900 dark:text-white">{broadcast.title}</h3>
-                              <p className="text-sm text-gray-600 dark:text-gray-400 mt-1">{broadcast.body}</p>
-                              <div className="flex items-center gap-3 text-xs text-gray-400 mt-4">
-                                <span className={`px-2 py-1 rounded-full ${status.color}`}>{status.label}</span>
-                                <span>Target: {broadcast.target}</span>
-                                <span>Início: {new Date(broadcast.starts_at || broadcast.createdat).toLocaleString('pt-BR')}</span>
-                              </div>
-                            </div>
-                            <button
-                              onClick={() => handleDeleteBroadcast(broadcast.id)}
-                              className="p-2 rounded-lg bg-red-50 text-red-600"
-                              title="Excluir mensagem"
-                            >
-                              <Trash2 size={16} />
-                            </button>
-                          </div>
-                        </div>
-                      );
-                    })
-                  )}
-                </div>
-              </div>
-            )}
           </div>
         </div>
       </div>
 
-      <Modal isOpen={broadcastModal} onClose={() => setBroadcastModal(false)} title="Nova Mensagem Broadcast">
-        <form onSubmit={handleBroadcast} className="space-y-4">
-          <Input label="Título" value={title} onChange={(e) => setTitle(e.target.value)} required />
-          <Input label="Mensagem" value={body} onChange={(e) => setBody(e.target.value)} required />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <Input label="Início" type="datetime-local" value={startsAt} onChange={(e) => setStartsAt(e.target.value)} />
-            <Input label="Fim" type="datetime-local" value={endsAt} onChange={(e) => setEndsAt(e.target.value)} />
-          </div>
-
-          <div className="space-y-2">
-            <label className="text-sm font-medium text-gray-700 dark:text-gray-300">Público</label>
-            <select
-              value={target}
-              onChange={(e) => setTarget(e.target.value as 'all' | 'active' | 'inactive30')}
-              className="w-full px-4 py-2 rounded-lg border border-gray-200 dark:border-dark-700 bg-white dark:bg-dark-900"
-            >
-              <option value="all">Todos</option>
-              <option value="active">Usuários ativos</option>
-              <option value="inactive30">Inativos há 30 dias</option>
-            </select>
-          </div>
-
-          <Button type="submit" fullWidth isLoading={sending}>
-            Enviar Broadcast
-          </Button>
-        </form>
-      </Modal>
     </>
   );
 }

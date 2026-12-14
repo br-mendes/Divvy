@@ -121,3 +121,27 @@ deploy. Para voltar, desligue a variável e publique novamente sem eliminar os
 registros. Uma consulta parcial, acerto de ex-integrante ou moeda incompatível
 impede a sugestão em vez de omitir parte da dívida. Saldos por datas mostram despesas
 sem descontar acertos, e o saldo geral desconta somente os confirmados.
+
+## Retirada do broadcast antigo
+
+Publicar primeiro a revisão aprovada que remove a aba e as rotas de
+simulação. Conferir login e acesso protegido nos dois domínios e que as
+rotas antigas não respondem com sucesso. Confirmar novamente a contagem
+exata, dependências e atividade recente no banco live de homologação.
+Apenas quando nenhum consumidor ou dado novo for identificado, executar
+[`retire-broadcastmessages.sql`](../supabase/maintenance/retire-broadcastmessages.sql)
+com a conexão administrativa correta. Não executar a cadeia de migrações
+para fazer esta limpeza. O script usa uma transação, bloqueio com prazo
+curto e `DROP TABLE … RESTRICT`; deve abortar se a tabela ganhou dados
+ou dependentes, ou se houver espera excessiva. Validar a ausência da
+tabela e repetir as verificações sem gravar dados no live.
+
+Se necessário, a reversão da tabela **vazia** é
+[`restore-broadcastmessages.sql`](../supabase/maintenance/restore-broadcastmessages.sql),
+com `psql -X -v ON_ERROR_STOP=1 -v broadcast_admin_email=ENDEREÇO_CONFIRMADO`
+e a conexão do proprietário original. Validar a identidade administrativa
+previamente; o script usa a variável como literal SQL e restaura a chave,
+a restrição, os grants e as seis políticas anteriores. Se outro objeto de
+mesmo nome existir, não sobrescrever. Não há dados a restaurar quando as
+pré-condições de retirada são satisfeitas. No site, voltar ao deploy anterior
+é independente da recuperação da tabela.

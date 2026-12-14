@@ -110,16 +110,6 @@ export interface Transaction {
   updatedat: string;
 }
 
-export interface BroadcastMessage {
-  id: string;
-  title: string;
-  body: string;
-  target: 'all' | 'inactive30' | 'active';
-  createdat: string;
-  starts_at?: string;
-  ends_at?: string;
-}
-
 export interface SupportTicket {
   id: string;
   name?: string;
