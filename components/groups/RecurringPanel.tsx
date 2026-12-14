@@ -1,0 +1,138 @@
+'use client';
+
+import { useEffect, useState, type FormEvent } from 'react';
+import { frequencies, recurringCategories } from '@/lib/recurrence';
+
+type Member = { userid: string; email: string | null };
+type Schedule = {
+  id: string; description: string; amount_cents: number;
+  category: string; participant_ids: string[]; frequency: keyof typeof frequencies; every: number;
+  next_on: string; active: boolean;
+};
+const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+const display = (date: string) => date.split('-').reverse().join('/');
+const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
+const button = 'rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
+
+export function RecurringPanel({ divvyId, members, archived }: {
+  divvyId: string; members: Member[]; archived: boolean;
+}) {
+  const endpoint = '/api/groups/' + divvyId + '/expenses/recurring';
+  const [schedules, setSchedules] = useState<Schedule[] | null>(null);
+  const [today, setToday] = useState('');
+  const [truncated, setTruncated] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [refresh, setRefresh] = useState(0);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async r => {
+      const data = await r.json();
+      if (controller.signal.aborted) return;
+      if (!r.ok) throw new Error(data.message || 'Não foi possível carregar a lista.');
+      setSchedules(data.schedules);
+      setToday(data.today);
+      setTruncated(data.truncated);
+    }).catch(e => {
+      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Não foi possível carregar a lista.');
+    });
+    return () => controller.abort();
+  }, [endpoint, refresh]);
+
+  async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, success: string) {
+    if (busy || archived) return false;
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const response = await fetch(endpoint, {
+        method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.message || 'Não foi possível concluir a operação.');
+      setNotice(success);
+      return true;
+    } catch (e) {
+      setError(e instanceof Error ? e.message : 'Não foi possível concluir a operação.');
+      return false;
+    } finally {
+      setRefresh(value => value + 1);
+      setBusy(false);
+    }
+  }
+  async function create(e: FormEvent<HTMLFormElement>) {
+    e.preventDefault();
+    const form = e.currentTarget;
+    const data = new FormData(form);
+    const ok = await act('POST', {
+      action: 'create', description: data.get('description'), amount: data.get('amount'),
+      startOn: data.get('startOn'), frequency: data.get('frequency'), every: data.get('every'),
+      category: data.get('category'), participants: data.getAll('participants'),
+    }, 'Recorrência cadastrada.');
+    if (ok) form.reset();
+  }
+  return (
+    <section aria-labelledby="recurring-title" className="space-y-5">
+      <div>
+        <h2 id="recurring-title" className="text-lg font-semibold">Despesas recorrentes</h2>
+        <p className="text-sm text-gray-600">
+          Cada regra pertence a quem a cadastrou. Confirme o lançamento quando vencer; o rateio é igual entre os participantes escolhidos.
+        </p>
+      </div>
+      {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
+      {!schedules && !error && <p role="status">Carregando recorrências…</p>}
+      {error && <button type="button" className={button} onClick={() => { setError(''); setRefresh(v => v + 1); }}>Atualizar lista</button>}
+      {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
+      {today && !archived && (
+        <form onSubmit={create} className="rounded-lg border border-gray-200 p-4">
+          <fieldset disabled={busy} className="space-y-3">
+            <legend className="font-semibold">Nova recorrência</legend>
+            <div className="grid gap-3 sm:grid-cols-2">
+              <label>Descrição<input className={field} name="description" maxLength={200} required /></label>
+              <label>Valor em reais<input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 59,90" required /></label>
+              <label>Categoria
+                <select className={field} name="category" defaultValue="other">
+                  {Object.entries(recurringCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+                </select>
+              </label>
+              <label>Primeiro vencimento<input className={field} type="date" name="startOn" min={today} defaultValue={today} required /></label>
+              <label>Repetir a cada<input className={field} type="number" name="every" min={1} max={52} defaultValue={1} required /></label>
+              <label>Frequência<select className={field} name="frequency" defaultValue="monthly">
+                {Object.entries(frequencies).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
+              </select></label>
+            </div>
+            <fieldset className="space-y-1">
+              <legend className="font-medium">Participantes do rateio</legend>
+              {members.map((member, i) => <label key={member.userid} className="flex gap-2 break-all">
+                <input type="checkbox" name="participants" value={member.userid} />
+                {member.email || 'Integrante ' + (i + 1)}
+              </label>)}
+            </fieldset>
+            {members.length === 0 && <p className="text-sm">Não há participantes disponíveis.</p>}
+            <button type="submit" disabled={members.length === 0} className={button + ' bg-black text-white'}>Cadastrar</button>
+          </fieldset>
+        </form>
+      )}
+      {!!schedules && schedules.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
+      {truncated && <p className="text-sm">Exibindo as primeiras 100 recorrências.</p>}
+      {schedules?.map(s => (
+        <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
+          <h3 className="font-semibold break-words">{s.description} · {money.format(s.amount_cents / 100)}</h3>
+          <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {s.active ? 'Ativa' : 'Pausada'}</p>
+          <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
+          <div className="flex flex-wrap gap-2">
+            {s.active && <button type="button" className={button} disabled={archived || busy || !today || s.next_on > today}
+              onClick={() => void act('POST', { action: 'generate', id: s.id, due: s.next_on },
+                'Despesa lançada. O próximo vencimento foi atualizado.')}>Lançar vencimento</button>}
+            <button type="button" className={button} disabled={archived || busy}
+              onClick={() => void act('PATCH', { id: s.id, active: !s.active },
+                s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
+          </div>
+        </article>
+      ))}
+    </section>
+  );
+}

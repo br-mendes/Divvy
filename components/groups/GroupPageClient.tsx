@@ -13,6 +13,7 @@ import { PaymentsPanel } from '@/components/groups/PaymentsPanel';
 import { PeriodPicker } from '@/components/groups/PeriodPicker';
 import { PeriodsPanel } from '@/components/groups/PeriodsPanel';
 import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
+import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { Modal } from '@/components/ui/Modal';
@@ -39,9 +40,10 @@ type Expense = {
   locked: boolean;
 };
 
-function getTab(sp: URLSearchParams): GroupTabKey {
+function getTab(sp: URLSearchParams, recurring: boolean): GroupTabKey {
   const raw = sp.get('tab') || 'expenses';
   const allowed: GroupTabKey[] = ['expenses', 'categories', 'balances', 'payments', 'members', 'invites', 'requests', 'periods'];
+  if (recurring) allowed.push('recurring');
   return (allowed.includes(raw as any) ? raw : 'expenses') as GroupTabKey;
 }
 
@@ -54,12 +56,12 @@ function pick(obj: AnyObj | null | undefined, ...keys: string[]) {
   return undefined;
 }
 
-export default function GroupPageClient({ divvyId }: { divvyId: string }) {
+export default function GroupPageClient({ divvyId, recurring = false }: { divvyId: string; recurring?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const tab = React.useMemo(() => getTab(new URLSearchParams(searchParams.toString())), [searchParams]);
+  const tab = React.useMemo(() => getTab(new URLSearchParams(searchParams.toString()), recurring), [searchParams, recurring]);
 
   const [loadingGroup, setLoadingGroup] = React.useState(true);
   const [groupError, setGroupError] = React.useState<string | null>(null);
@@ -205,7 +207,7 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
         </div>
       ) : null}
 
-      <GroupTabs value={tab} onChange={onTabChange} />
+      <GroupTabs value={tab} onChange={onTabChange} recurring={recurring} />
 
       {tab === 'expenses' ? (
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-6">
@@ -248,6 +250,10 @@ export default function GroupPageClient({ divvyId }: { divvyId: string }) {
           )}
 
         </section>
+      ) : null}
+
+      {tab === 'recurring' && recurring ? (
+        <div className="mt-4"><RecurringPanel key={divvyId} divvyId={divvyId} members={members} archived={Boolean(group?.isarchived)} /></div>
       ) : null}
 
       {tab === 'categories' ? (
