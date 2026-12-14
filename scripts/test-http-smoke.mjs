@@ -25,7 +25,18 @@ try {
     const response = await request('/auth/login').catch(() => null);
     if (response) {
       assert.equal(response.status, 200, 'Login must render');
-      await response.text();
+      const html = await response.text();
+      const stylePaths = [...new Set([...html.matchAll(/href="(\/_next\/static\/[^"]+\.css)"/g)]
+        .map(match => match[1]))];
+      assert(stylePaths.length > 0, 'Login must link to compiled styles');
+      const styles = await Promise.all(stylePaths.map(async path => {
+        const stylesheet = await request(path);
+        assert.equal(stylesheet.status, 200, 'Compiled styles must load');
+        assert.match(stylesheet.headers.get('content-type') ?? '', /text\/css/i);
+        return stylesheet.text();
+      }));
+      assert(styles.some(css => css.includes('.flex') && css.includes('.min-h-screen')),
+        'Tailwind utilities must survive compilation');
       ready = true;
       break;
     }
