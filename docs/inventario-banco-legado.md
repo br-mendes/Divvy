@@ -6,9 +6,9 @@ remoções. Tabela vazia não significa tabela obsoleta. Nenhum dado de usuário
 
 | Objeto | Achado | Decisão |
 |---|---|---|
-| `settlement_proposals` e `settlement_transactions` | Vazias, sem consumidores encontrados no código atual, sem views, publicações ou triggers da aplicação. A segunda referencia a primeira. O fluxo atual usa `divvy_settlement_payments`. | Próximo lote candidato: testar remoção conjunta, começando pela dependente, sem `CASCADE`, com reversão do esquema. |
+| `settlement_proposals` e `settlement_transactions` | Vazias, sem consumidores encontrados no código atual, sem views, publicações ou triggers da aplicação. A segunda referencia a primeira. O fluxo atual usa `divvy_settlement_payments`. | Retiradas no [PR #107](https://github.com/br-mendes/Divvy/pull/107), sem `CASCADE`, com reversão do esquema. |
 | `recurring_expenses` | Vazia, mas despesas ainda têm a FK `expenses_recurring_expense_id_fkey`. A recorrência nova usa `divvy_expense_schedules`. | Preservar até revisar a coluna antiga, seus consumidores e o histórico das despesas. |
-| `user_balances` | Vazia e sem consumidor identificado no código atual. | Segunda candidata, separada do lote de acertos. Validar derivações e clientes externos. |
+| `user_balances` | Vazia e sem consumidor identificado no código atual. | Candidata deste lote. Retirada manual separada, após aprovação e nova checagem. |
 | `user_profiles` | Vazia, mas referenciada por outras tabelas e usada como fallback em APIs. | Preservar. Resolver a compatibilidade antes de discutir remoção. |
 | `divvymembers` | Tem dados e rotinas, além de leituras em grupo e despesas. | Preservar. Não confundir com `divvy_members`. |
 | `transactions` | Vazia nesta leitura, mas APIs de pagamentos e código de saldos ainda fazem referência ao modelo. | Preservar até aposentar ou migrar os fluxos legados. |
@@ -21,7 +21,7 @@ ausência de clientes. Verificar dependências novamente sob bloqueio e
 abortar se aparecerem dados ou dependências não previstas. Nenhuma
 coluna foi aprovada para retirada neste inventário.
 
-## Lote de liquidação: proposta de retirada
+## Lote de liquidação: retirada concluída
 
 O lote contém apenas `public.settlement_transactions` e
 `public.settlement_proposals`. Não altera `divvy_settlement_payments`,
@@ -46,3 +46,25 @@ a tabela antiga de recorrências, despesas ou os outros objetos do inventário.
 Testes descartáveis: dados em qualquer tabela bloqueiam a retirada;
 consumidor externo aborta a operação inteira; par vazio pode ser removido
 e restaurado, preservando a tabela atual de acertos.
+
+## Lote de saldos: retirada proposta
+
+A tabela legada public.user_balances está vazia. O código ativo calcula os
+saldos a partir dos lançamentos e não usa essa tabela. A verificação no
+catálogo encontrou duas chaves estrangeiras de saída (para user_profiles
+e divvies), nenhuma de entrada e nenhuma rotina consumidora. Nas 24 horas
+consultadas não houve chamadas REST para a tabela, o que não exclui todo
+consumo externo. O [PR #107](https://github.com/br-mendes/Divvy/pull/107)
+retirou somente as duas tabelas antigas de liquidação; a tabela atual
+divvy_settlement_payments permaneceu intacta.
+
+Depois da aprovação da revisão e da confirmação do deploy, verificar
+novamente o banco live de homologação e executar somente a
+[retirada manual](../supabase/maintenance/retire-user-balances.sql).
+A transação bloqueia a tabela antes de conferir linhas, esquema e
+dependências. Não usa CASCADE. O [script inverso](../supabase/maintenance/restore-user-balances.sql)
+recria só o esquema vazio, com duas FKs, quatro índices, permissões
+originais e RLS sem políticas, sem sobrescrever tabela existente.
+Após executar, confirmar a ausência de user_balances e a presença de
+despesas, recorrências, grupos, perfis legados e acertos atuais.
+Nenhum outro objeto está incluído.
