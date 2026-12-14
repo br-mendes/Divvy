@@ -206,3 +206,18 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
   (`divvy_settlement_history_idx` e `divvy_settlement_status_idx`). Não muda
   o banco, valores, saldos, autorização, decisões ou a ativação do recurso.
   Para reverter, restaurar a versão anterior do aplicativo sem tocar no banco.
+
+## 14/12/2026 — Atualização do envio de e-mails
+
+- O histórico de acertos do PR #101 foi publicado no merge `ae6b1ee` e
+  conferido nos dois domínios, sem migração.
+- O SDK Resend passa de 3.5.0 para 6.44.0. A rotina interna de solicitação
+  exige confirmação de aceite do provedor, não confunde a resposta com
+  entrega e não expõe detalhes privados em erros. Destinatários recebem
+  mensagens individuais; o transporte é simulado nos testes.
+- A rota pública antiga devolvia sucesso sem enviar e a tela de testes
+  não era usada pelos fluxos do app. Ambas foram retiradas. O cadastro do
+  Supabase permanece inalterado, sem novas notificações no site.
+- Auditoria de produção: 10 → 6 alertas (3 moderados, 3 altos, nenhum
+  crítico). Os seis restantes ficam para revisão separada. Sem mudança de
+  banco, plano ou configuração; para reverter, restaurar o deploy anterior.

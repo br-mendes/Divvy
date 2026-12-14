@@ -1,4 +1,4 @@
-import { resend, EMAIL_FROM, appUrl } from '@/lib/email/resend';
+import { getAppUrl, sendWithResend } from '@/lib/email/resend';
 
 export async function sendRemovalRequestEmail(args: {
   to: string[];
@@ -9,12 +9,8 @@ export async function sendRemovalRequestEmail(args: {
 }) {
   const { to, groupName, requesterEmail, targetEmail, groupId } = args;
 
-  if (!resend) {
-    throw new Error('Email service not configured');
-  }
-
   const subject = `Divvy: aprovação para remover membro em "${groupName}"`;
-  const link = `${appUrl}/groups/${groupId}?tab=requests`;
+  const link = `${getAppUrl().replace(/\/$/, '')}/groups/${groupId}?tab=requests`;
 
   const text =
 `Olá!
@@ -25,10 +21,11 @@ Abra para aprovar/rejeitar:
 ${link}
 `;
 
-  await resend.emails.send({
-    from: EMAIL_FROM,
-    to,
-    subject,
-    text,
-  });
+  const recipients = [...new Set(to.map(address => address.trim()).filter(Boolean))];
+  if (!recipients.length) throw new Error('Nenhum destinatário de e-mail informado.');
+
+  // Do not expose the list of recipients to other group members.
+  for (const address of recipients) {
+    await sendWithResend({ to: address, subject, text });
+  }
 }
