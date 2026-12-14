@@ -272,3 +272,13 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
   candidatas de objetos ainda consumidos. Nenhuma tabela é removida
   nesta revisão. O próximo lote candidato são as duas tabelas antigas
   de liquidação; a inspeção confirmou uma chave estrangeira entre elas.
+
+## 14/12/2026 — Preparação da retirada das liquidações legadas
+
+- PR #106 integrado no merge `994f1dd`, sem alteração no banco.
+- A retirada das duas tabelas antigas foi isolada em scripts manuais,
+  com validação de dados e dependências, reversão da estrutura e testes
+  descartáveis. O histórico de acertos atual não é parte da retirada.
+- A execução no banco live depende de aprovação da revisão e de nova
+  checagem das pré-condições. Sem custo adicional ou alteração em dados
+  financeiros. Veja o [roteiro](inventario-banco-legado.md#lote-de-liquidação-proposta-de-retirada).

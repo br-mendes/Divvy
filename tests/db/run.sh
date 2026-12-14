@@ -26,3 +26,5 @@ psql -X -v ON_ERROR_STOP=1 \
 bash tests/db/recovery.sh
 
 bash tests/db/retire-broadcastmessages.sh
+
+bash tests/db/retire-legacy-settlements.sh

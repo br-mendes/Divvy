@@ -20,3 +20,29 @@ integrações e logs na janela disponível; a ausência de log não prova
 ausência de clientes. Verificar dependências novamente sob bloqueio e
 abortar se aparecerem dados ou dependências não previstas. Nenhuma
 coluna foi aprovada para retirada neste inventário.
+
+## Lote de liquidação: proposta de retirada
+
+O lote contém apenas `public.settlement_transactions` e
+`public.settlement_proposals`. Não altera `divvy_settlement_payments`,
+a tabela antiga de recorrências, despesas ou os outros objetos do inventário.
+
+1. Após aprovação da revisão, confirmar a versão do site nos dois domínios,
+   rodar novamente a inspeção e verificar possíveis clientes externos.
+2. Executar o [script manual de retirada](../supabase/maintenance/retire-legacy-settlements.sql)
+   no banco live de homologação, fora da cadeia de migrações. Ele exige o
+   par completo, bloqueia gravações durante a checagem, recusa dados,
+   mudanças observadas de esquema e dependências inesperadas. Remove a
+   tabela dependente primeiro, sem `CASCADE`. Se falhar, nenhuma das
+   duas é removida.
+3. Conferir no catálogo a ausência das duas e a presença da tabela atual de
+   acertos. Verificar login e rota de acertos sem sessão. Não registrar uma
+   transação no live para testar.
+4. Se for preciso reverter, usar o [script de restauração](../supabase/maintenance/restore-legacy-settlements.sql)
+   com o proprietário original. Recria apenas o esquema vazio, com sete
+   chaves estrangeiras, índices e proteção por linha. Nunca sobrescreve
+   uma tabela existente. A reversão do deploy é independente.
+
+Testes descartáveis: dados em qualquer tabela bloqueiam a retirada;
+consumidor externo aborta a operação inteira; par vazio pode ser removido
+e restaurado, preservando a tabela atual de acertos.
