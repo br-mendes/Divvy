@@ -62,6 +62,12 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
+  const exportParams = new URLSearchParams();
+  for (const key of ['from', 'to']) {
+    for (const value of searchParams.getAll(key)) exportParams.append(key, value);
+  }
+  const exportHref = `/api/groups/${divvyId}/expenses/export.csv${exportParams.size ? '?' + exportParams : ''}`;
+
   const tab = React.useMemo(() => getTab(new URLSearchParams(searchParams.toString()), recurring), [searchParams, recurring]);
 
   const [loadingGroup, setLoadingGroup] = React.useState(true);
@@ -74,6 +80,36 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const [expenses, setExpenses] = React.useState<Expense[]>([]);
 
   const [createOpen, setCreateOpen] = React.useState(false);
+  const [exportBusy, setExportBusy] = React.useState(false);
+  const [exportError, setExportError] = React.useState('');
+
+  async function downloadCsv() {
+    setExportBusy(true);
+    setExportError('');
+    try {
+      const response = await fetch(exportHref, { cache: 'no-store' });
+      if (!response.ok) {
+        const info = await response.json().catch(() => null);
+        throw new Error(typeof info?.message === 'string' ? info.message : 'Não foi possível exportar as despesas.');
+      }
+      if (!response.headers.get('content-type')?.includes('text/csv')) {
+        throw new Error('O servidor não retornou o arquivo CSV.');
+      }
+      const url = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = `divvy-despesas-${divvyId}.csv`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+    } catch (error) {
+      setExportError(error instanceof TypeError ? 'Falha de conexão ao exportar. Tente novamente.' :
+        error instanceof Error ? error.message : 'Não foi possível exportar as despesas.');
+    } finally {
+      setExportBusy(false);
+    }
+  }
 
   React.useEffect(() => {
     if (searchParams.get('new') !== '1' || !group || loadingGroup) return;
@@ -181,12 +217,14 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         </div>
 
         <div className="flex gap-2">
-          <Link
-            href={`/api/groups/${divvyId}/expenses/export.csv`}
-            className="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-2 text-sm hover:bg-gray-50"
+          <button
+            type="button"
+            onClick={downloadCsv}
+            disabled={exportBusy || loadingGroup || !group}
+            className="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-3 py-2 text-sm hover:bg-gray-50 disabled:opacity-50"
           >
-            Exportar CSV
-          </Link>
+            {exportBusy ? 'Exportando…' : 'Exportar CSV'}
+          </button>
           <button
             className="inline-flex items-center justify-center rounded-md bg-black px-3 py-2 text-sm text-white hover:opacity-90"
             type="button"
@@ -197,6 +235,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         </div>
       </header>
 
+      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
       <PeriodPicker />
 
       {loadingGroup ? (

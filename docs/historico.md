@@ -170,3 +170,27 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - No saldo geral, sem filtro de período, somente acertos confirmados reduzem a dívida de quem pagou e o crédito de quem recebeu. Filtros por data continuam calculando somente as despesas do período, sem atribuir acertos antigos ao recorte errado.
 - Registro aditivo em `divvy_settlement_payments`, separado das tabelas antigas. A tentativa repetida não duplica o lançamento e as decisões ficam registradas. Não há alteração em despesas existente nem importação do legado.
 - Ativação condicionada à migração testada e à publicação do SHA aprovado. `DIVVY_SETTLEMENT_LEDGER_ENABLED` fica desligada por padrão. A reversão é desabilitar a variável e preservar os registros.
+
+## 14/12/2026 — Exportação de despesas e próximos lotes
+
+- O PR #99 entrou no ar no merge `790cf7a`; a migração `20261214172124`
+  instalou o registro de acertos. Login e acesso anônimo às rotas financeiras
+  foram conferidos nos dois domínios, sem lançar pagamentos no ambiente live.
+- O botão Exportar CSV antes chamava uma rota provisória que não produzia
+  arquivo. O novo download usa a sessão do membro e os filtros do período,
+  mantém valores na moeda registrada e não inclui e-mails nem rateios.
+  Arquivos acima de 5.000 linhas de dados ou 4 MiB pedem um recorte menor.
+- Este lote não muda banco, dependências, franquias nem os cálculos. Para
+  reverter, usar o deploy anterior ou reverter o PR sem alterar dados.
+
+### Lotes seguintes preparados
+
+1. **Histórico de acertos.** Hoje o painel mostra só os 100 registros recentes.
+   Paginar por data de registro e ID, filtrar por situação e destacar as
+   confirmações que aguardam a pessoa conectada, mesmo se forem antigas.
+   Validar que consultar ou filtrar a lista não altera saldos nem as regras
+   de confirmação; testar dois grupos, registros simultâneos e lista vazia.
+2. **Segurança da cadeia de e-mail.** Medir os avisos no lockfile em uso,
+   separar as correções do Resend das demais e ensaiar os envios com um
+   transporte simulado. Validar destinatário, retorno de erro e ausência de
+   envios reais. Não mudar senhas, provedores, planos ou regras de autenticação.

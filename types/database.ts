@@ -112,7 +112,7 @@ export type ExpenseDatabase = {
     Tables: {
       divvy_members: Projection<{divvy_id: string; user_id: string; role: string}>
       userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
-      expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null}>
+      expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null; description: string | null; category: string | null; locked: boolean | null}>
       expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
       divvy_settlement_payments: {
         Row: { id: string; group_id: string; from_user_id: string; to_user_id: string; request_id: string;

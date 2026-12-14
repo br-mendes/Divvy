@@ -57,6 +57,16 @@ try {
     if (!path.endsWith('/balances')) assert.equal(result.code, 'UNAUTHENTICATED');
   }
 
+  const exportUrl = '/api/groups/12345678-1234-1234-1234-123456789abc/expenses/export.csv';
+  const csv = await request(exportUrl);
+  assert.equal(csv.status, 401);
+  assert.match(csv.headers.get('cache-control') ?? '', /private, no-store/);
+  assert.equal(csv.headers.has('content-disposition'), false);
+  assert.equal((await csv.json()).ok, false);
+  const nonGet = await fetch(base + exportUrl, {method:'POST'});
+  assert.equal(nonGet.status, 405);
+  await nonGet.text();
+
   const recurring = await request('/api/groups/12345678-1234-1234-1234-123456789abc/expenses/recurring');
   assert.equal(recurring.status, process.env.DIVVY_RECURRING_ENABLED === '1' ? 401 : 404);
   assert.equal((await recurring.json()).ok, false);
