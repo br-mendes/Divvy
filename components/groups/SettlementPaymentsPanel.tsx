@@ -2,11 +2,12 @@
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { settlementMoney } from '@/lib/settlement';
+import { historyViews, type HistoryView } from '@/lib/settlementHistory';
 
 type State='pending'|'confirmed'|'rejected'|'withdrawn';
 type Member={userid:string;email:string|null};
 type Report={id:string;from_user_id:string;to_user_id:string;amount_cents:number;paid_on:string;status:State};
-type Listing={records:Report[];truncated:boolean;currentUser:string;today:string};
+type Listing={records:Report[];nextCursor:string|null;currentUser:string;today:string};
 const statusLabel:Record<State,string>={pending:'Aguardando confirmação',confirmed:'Confirmado',rejected:'Recusado',withdrawn:'Cancelado por quem pagou'};
 const dateLabel=(s:string)=>s.split('-').reverse().join('/');
 const button='rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 disabled:opacity-50';
@@ -16,6 +17,10 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
   const [data,setData]=useState<Listing|null>(null);
   const [error,setError]=useState('');
+  const [historyError,setHistoryError]=useState('');
+  const [loading,setLoading]=useState(true);
+  const [view,setView]=useState<HistoryView>('all');
+  const [pages,setPages]=useState<(string|null)[]>([null]);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -28,14 +33,19 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
 
   useEffect(()=> {
     const controller=new AbortController();
-    fetch(endpoint,{cache:'no-store',signal:controller.signal}).then(async r=>{
+    setLoading(true);setHistoryError('');
+    const params=new URLSearchParams({view});
+    const after=pages[pages.length-1];
+    if(after)params.set('after',after);
+    fetch(endpoint+'?'+params,{cache:'no-store',signal:controller.signal}).then(async r=>{
       const json=await r.json();
       if(controller.signal.aborted)return;
-      if(!r.ok)throw new Error(json.message||'Não foi possível carregar os acertos.');
+      if(!r.ok||!Array.isArray(json.records))throw new Error(json.message||'Não foi possível carregar os acertos.');
       setData(json as Listing);
-    }).catch(e=>{if(!controller.signal.aborted)setError(e instanceof Error?e.message:'Falha ao consultar acertos.');});
+    }).catch(e=>{if(!controller.signal.aborted)setHistoryError(e instanceof Error?e.message:'Falha ao consultar acertos.');})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[endpoint,refresh]);
+  },[endpoint,refresh,view,pages]);
 
   async function act(method:'POST'|'PATCH',payload:object,success:string) {
     if(locked.current||archived)return false;
@@ -53,6 +63,7 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     } finally {
       locked.current=false;
       setBusy(false);
+      setLoading(true);
       setRefresh(n=>n+1);
     }
   }
@@ -80,8 +91,8 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
-    {!data&&!error&&<p role="status">Carregando acertos…</p>}
-    {error&&<button type="button" className={button} onClick={()=>{setError('');setRefresh(n=>n+1);}}>Atualizar histórico</button>}
+    {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
+    {historyError&&<button type="button" className={button} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
     {!!data&&!archived&&recipients.length>0&&(
       <button className={button} type="button" aria-expanded={showForm} disabled={busy}
         onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
@@ -102,9 +113,18 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
         </fieldset>
       </form>
     )}
-    {!!data&&data.records.length===0&&<p className="text-sm text-gray-700">Nenhum acerto registrado neste grupo.</p>}
-    {data?.truncated&&<p className="text-sm text-gray-700">Exibindo os 100 acertos mais recentes.</p>}
-    {data?.records.map(record=>(
+    <div>
+      <label className="block max-w-xs text-sm font-medium" htmlFor="settlement-history-view">Mostrar no histórico</label>
+      <select id="settlement-history-view" className={field+' max-w-xs'} value={view} disabled={busy}
+        onChange={event=>{setLoading(true);setHistoryError('');setView(event.currentTarget.value as HistoryView);setPages([null]);}}>
+        {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>
+    </div>
+    {loading&&<p role="status">Carregando acertos…</p>}
+    {!loading&&!historyError&&data?.records.length===0&&<p className="text-sm text-gray-700">
+      {view==='awaiting_me'?'Nenhum acerto aguarda sua confirmação.':view==='all'&&pages.length===1?'Nenhum acerto registrado neste grupo.':'Nenhum acerto nesta página para o filtro selecionado.'}
+    </p>}
+    {!loading&&!historyError&&data?.records.map(record=>(
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
@@ -119,5 +139,12 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
         )}
       </article>
     ))}
+    <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
+      <button type="button" className={button} disabled={loading||busy||pages.length===1}
+        onClick={()=>{setLoading(true);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
+      <span className="text-sm">Página {pages.length}</span>
+      <button type="button" className={button} disabled={loading||busy||!!historyError||!data?.nextCursor}
+        onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setPages(p=>[...p,cursor]);}}}>Mais antigos</button>
+    </nav>
   </section>;
 }
