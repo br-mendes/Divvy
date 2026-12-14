@@ -4,6 +4,7 @@ import * as React from 'react';
 
 export type GroupTabKey =
   | 'expenses'
+  | 'recurring'
   | 'categories'
   | 'balances'
   | 'payments'
@@ -16,6 +17,7 @@ type TabDef = { key: GroupTabKey; label: string };
 
 const TABS: TabDef[] = [
   { key: 'expenses', label: 'Despesas' },
+  { key: 'recurring', label: 'Recorrentes' },
   { key: 'categories', label: 'Categorias' },
   { key: 'balances', label: 'Saldos' },
   { key: 'payments', label: 'Pagamentos' },
@@ -29,13 +31,14 @@ type Props = {
   value: GroupTabKey;
   onChange: (key: GroupTabKey) => void;
   className?: string;
+  recurring?: boolean;
 };
 
-export function GroupTabs({ value, onChange, className }: Props) {
+export function GroupTabs({ value, onChange, className, recurring = false }: Props) {
   return (
     <div className={className ?? ''}>
       <div className="flex flex-wrap gap-2 border-b border-gray-200 pb-2">
-        {TABS.map((t) => {
+        {TABS.filter(t => recurring || t.key !== 'recurring').map((t) => {
           const active = value === t.key;
           return (
             <button

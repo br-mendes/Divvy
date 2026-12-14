@@ -145,3 +145,14 @@ Auditoria de dependências de produção com `npm audit --omit=dev`:
 no novo lockfile. Os alertas restantes seguem abertos, principalmente na
 cadeia de dependências do envio de e-mail. A atualização do Resend é
 separada para validar entrega sem disparar e-mails reais nesta rodada.
+
+## 14/12/2026 — Despesas recorrentes em revisão
+
+- Ponto de partida: produção em `7e9773a` (#96). Os experimentos antigos de recorrência e
+  liquidação continuam preservados em `main`; não mesclar #55 ou #93 em bloco.
+- A proposta reaproveita a ideia de recorrência, não a rota antiga. Mantém regras de uso
+  individual por grupo, participantes fixos, valor em centavos e lançamento manual sem duplicidade.
+- O registro novo usa o modelo atual de despesas e não altera a tabela legada. Esta revisão
+  permanece desabilitada até homologação em ambiente isolado e aprovação de publicação.
+- Liquidações permanecem fora desta entrega. A sequência de migração, validação e reversão está no
+  [manual de operação](operacao-financeira.md#despesas-recorrentes).

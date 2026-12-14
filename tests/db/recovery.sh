@@ -16,6 +16,9 @@ export DIVVY_LOCAL_TEMPLATE=divvy_mock_template
 bash scripts/db-restore-local.sh "$dir/snapshot" divvy_rehearsal_test
 after=$(psql -XAt -d divvy_rehearsal_test -v ON_ERROR_STOP=1 -c "$check")
 [[ "$before" == "$after" ]]
+# The recurrence trigger requires its private implementation after restoring public.
+[[ $(psql -XAt -d divvy_rehearsal_test -v ON_ERROR_STOP=1 -c   "select divvy_recurrence_private.next_date('2025-01-31','2025-02-28','monthly',1)") == '2025-03-31' ]]
+[[ $(psql -XAt -d divvy_rehearsal_test -v ON_ERROR_STOP=1 -c   "select count(*) from pg_trigger where tgrelid='public.divvy_expense_schedules'::regclass and tgname='recurring_initial_date'") == 1 ]]
 if bash scripts/db-restore-local.sh "$dir/snapshot" divvy_rehearsal_test 2>/dev/null; then exit 1; fi
 printf x >> "$dir/snapshot"
 if bash scripts/db-restore-local.sh "$dir/snapshot" divvy_rehearsal_corrupt 2>/dev/null; then exit 1; fi

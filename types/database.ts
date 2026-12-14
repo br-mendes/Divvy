@@ -89,6 +89,7 @@ export interface Database {
       divvy_invite: { Args: {p_group: string, p_email: string}, Returns: string }
       divvy_redeem: { Args: {p_token: string}, Returns: string }
       divvy_invite_name: { Args: {p_token: string}, Returns: string | null }
+      divvy_run_expense_schedule: { Args: {p_group: string; p_schedule: string; p_due: string}, Returns: Json }
       divvy_save_expense: {
         Args: { p_group: string, p_expense: string | null, p_fields: Json, p_splits: Json }
         Returns: Json
@@ -113,6 +114,14 @@ export type ExpenseDatabase = {
       userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
       expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null}>
       expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>
+      divvy_expense_schedules: {
+        Row: { id: string; group_id: string; description: string; category: string;
+          amount_cents: number; participant_ids: string[]; frequency: string; every: number; next_on: string; active: boolean }
+        Insert: { group_id: string; description: string; category: string; amount_cents: number;
+          participant_ids: string[]; frequency: string; every: number; start_on: string }
+        Update: { active: boolean }
+        Relationships: []
+      }
     }
     Views: Record<never, never>
     Functions: Database['public']['Functions']

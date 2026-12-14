@@ -43,7 +43,7 @@ bash scripts/db-backup.sh /volume/privado/public-v1.dvy
 bash scripts/db-restore-local.sh /volume/privado/public-v1.dvy divvy_rehearsal_v1
 ```
 
-O primeiro comando cobre o esquema public e os dados das suas tabelas. Não inclui identidades de Auth, credenciais de provedores, arquivos de Storage, papéis globais ou outros esquemas. Não constitui cópia completa do projeto. O segundo comando usa exclusivamente 127.0.0.1, com credenciais locais, e cria um banco novo. Utilizar DIVVY_LOCAL_TEMPLATE para um template local preparado com extensões, papéis e dependências de Auth e Storage compatíveis. A restauração de teste ignora proprietários e ACLs. Uma falha pode deixar um banco vazio, sem substituir bancos existentes. Conferir contagens, chaves, totais e permissões na réplica.
+O primeiro comando cobre o esquema public, os dados de suas tabelas e o esquema privado de rotinas de recorrência, quando instalado. Não inclui identidades de Auth, credenciais de provedores, arquivos de Storage, papéis globais ou outros esquemas. Não constitui cópia completa do projeto. O segundo comando usa exclusivamente 127.0.0.1, com credenciais locais, e cria um banco novo. Utilizar DIVVY_LOCAL_TEMPLATE para um template local preparado com extensões, papéis e dependências de Auth e Storage compatíveis. A restauração de teste ignora proprietários e ACLs. Uma falha pode deixar um banco vazio, sem substituir bancos existentes. Conferir contagens, chaves, totais e permissões na réplica.
 
 ### Storage
 
@@ -69,3 +69,40 @@ A ponte de membros só aceita a configuração inicial com criadores, perfis exi
 Na homologação, validar a criação de grupo por conta nova e antiga, conferir o perfil e confirmar a presença do criador em ambas as tabelas. Gerar um convite para uma segunda conta de teste com e-mail confirmado. Compartilhar o link manualmente. Não há envio de e-mail. O convite vale sete dias, um novo link substitui o anterior e o aceite atualiza o convite e os vínculos na mesma transação. Verificar que apenas a conta convidada vê o nome do grupo e que a conta perde acesso após sair. Não registrar o link em tickets ou logs.
 
 A alteração restringe chamadas diretas e substitui duas rotinas de criação de vínculo por uma. Conferir integrações externas antes de liberar. Registrar em ambiente privado os grants, rotinas, gatilhos e registros anteriores, com restauração ensaiada. Após ativar a ponte, voltar apenas o frontend antigo pode interromper convites. Em caso de falha, suspender novas escritas e restaurar em conjunto a versão compatível da aplicação e as permissões e rotinas anteriores, preservando os vínculos legítimos criados desde a mudança.
+
+## Despesas recorrentes
+
+A guia Recorrentes permite cadastrar uma regra própria por grupo, selecionar participantes,
+pausar/reativar e confirmar a ocorrência vencida mais antiga. A pessoa da sessão é a pagadora;
+os centavos remanescentes são distribuídos por ordem estável do UUID. Em frequência mensal ou
+anual, o dia inicial continua sendo a referência: dias que não existem são limitados ao último
+dia do mês, sem mudar o dia dos ciclos seguintes. Vencimentos usam o calendário de Brasília.
+
+A confirmação é manual e gera uma ocorrência de cada vez. Não há cron, cobrança externa,
+propostas de liquidação, importação da tabela legada ou edição retroativa de uma regra. Para
+mudar os valores, pause a regra e crie outra. A regra pausa sem apagar lançamentos. Um período
+fechado ou participante removido impede o lançamento; a data não avança nessa situação.
+
+A migration `20261214150256_divvy_recurrence.sql` é aditiva e pressupõe que as rotinas de
+despesas atômicas e a ponte de membros já estejam instaladas. O bloqueio por regra e a validação
+da data esperada impedem duplicidade por cliques concorrentes ou repetição de uma requisição.
+O avanço da ocorrência e a gravação dos centavos usam a mesma transação SQL. A função exposta
+usa as permissões do usuário; o helper privado só gerencia o vencimento e verifica vínculo,
+criador, grupo e estado. Não inclua `divvy_recurrence_private` nos esquemas expostos do Data API.
+
+1. Aplicar a migration **apenas em uma réplica isolada**. Confirmar que a função principal e
+   a tabela estão expostas com os grants previstos, sem expor o schema privado. Verificar
+   permissões com dois membros do mesmo grupo e com outro grupo.
+2. Na aplicação isolada, definir `DIVVY_RECURRING_ENABLED=1`. É uma variável de servidor e
+   deve permanecer desativada em previews que usam o mesmo Supabase de produção.
+3. Confirmar cadastro, listagem privada, pausa, vencimento, acesso negado, não duplicação,
+   rateio, fim de mês e atualização da guia Despesas e dos saldos. Conferir períodos fechados.
+4. Somente após homologação e aprovação da revisão, registrar cópia restaurável e aplicar
+   a migration antes de habilitar a variável no ambiente correto. Nenhum serviço pago é necessário.
+5. Em caso de problema, desabilitar a variável e redeployar; se também for preciso suspender
+   chamadas diretas ao banco, revogar a execução de `divvy_run_expense_schedule(uuid,uuid,date)`
+   e a escrita na tabela nova após revisão. Preservar regras e despesas já geradas; não apagar
+   objetos ou dados para reverter o deploy.
+
+Referências: [RLS do Supabase](https://supabase.com/docs/guides/database/postgres/row-level-security)
+e [funções do Supabase](https://supabase.com/docs/guides/database/functions).

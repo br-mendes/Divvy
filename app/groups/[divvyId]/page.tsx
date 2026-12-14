@@ -4,5 +4,5 @@ export const dynamic = 'force-dynamic';
 
 export default async function GroupPage(props: { params: Promise<{ divvyId: string }> }) {
   const params = await props.params;
-  return <GroupPageClient divvyId={params.divvyId} />;
+  return <GroupPageClient divvyId={params.divvyId} recurring={process.env.DIVVY_RECURRING_ENABLED === '1'} />;
 }
