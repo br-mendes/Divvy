@@ -1,34 +1,72 @@
-import { NextResponse } from 'next/server';
+import { expenseCsvHeader, expenseCsvLine, exportPeriod } from '@/lib/expenseCsv';
+import { uuid } from '@/lib/recurrence';
+import { expenseClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
+const noStore = { 'Cache-Control': 'private, no-store', 'X-Content-Type-Options': 'nosniff' };
+const selection = 'id,date,description,category,amount,currency,locked';
+const maxRows = 5000;
+const maxBytes = 4 * 1024 * 1024;
+const pageSize = 200;
 
-/**
- * STUB AUTOMÁTICO PARA DESTRAVAR BUILD
- * - Evita qualquer throw em tempo de import durante 
-ext build
- * - Se faltar SUPABASE_SERVICE_ROLE_KEY, retorna 500 dentro do handler
- * - Usa req.url para pathname (evita problemas de backslash no Windows)
- */
-
-function missingEnv(pathname: string) {
-  return NextResponse.json(
-    { ok: false, code: 'MISSING_ENV', message: 'Missing env SUPABASE_SERVICE_ROLE_KEY', pathname },
-    { status: 500 }
-  );
+function failure(status: number, message: string) {
+  return Response.json({ ok: false, message }, { status, headers: noStore });
 }
 
-function ok(pathname: string, method: string) {
-  return NextResponse.json({ ok: true, pathname, method, note: 'stub' });
-}
+export async function GET(req: Request, { params }: { params: Promise<{ divvyId: string }> }) {
+  const db = await expenseClient();
+  const { data: { user } } = await db.auth.getUser();
+  if (!user) return failure(401, 'Entre novamente para exportar as despesas.');
+  const { divvyId } = await params;
+  if (!uuid(divvyId)) return failure(400, 'Grupo inválido.');
+  const membership = await db.from('divvy_members').select('user_id')
+    .eq('divvy_id', divvyId).eq('user_id', user.id).maybeSingle();
+  if (membership.error) return failure(503, 'Não foi possível verificar o acesso ao grupo.');
+  if (!membership.data) return failure(403, 'Acesso restrito aos integrantes do grupo.');
 
-function gate(req: Request, method: string) {
-  const pathname = new URL(req.url).pathname;
-  if (!process.env.SUPABASE_SERVICE_ROLE_KEY) return missingEnv(pathname);
-  return ok(pathname, method);
-}
+  const period = exportPeriod(new URL(req.url).searchParams);
+  if (!period) return failure(400, 'Período inválido. Confira as datas de início e fim.');
+  const countQuery = () => {
+    let q = db.from('expenses').select('id', { count: 'exact', head: true }).eq('divvyid', divvyId);
+    if (period.from) q = q.gte('date', period.from);
+    if (period.to) q = q.lte('date', period.to);
+    return q;
+  };
+  const { count, error } = await countQuery();
+  const incomplete = () => failure(503, 'Não foi possível exportar todas as despesas. Tente novamente.');
+  const tooLarge = () => failure(413, 'Este período tem muitas despesas. Selecione um período menor e tente novamente.');
+  if (error || count === null) return incomplete();
+  if (count > maxRows) return tooLarge();
+  const output: { id: string; date: string | null; csv: string }[] = [];
+  let cursor: string | null = null;
+  let bytes = Buffer.byteLength(expenseCsvHeader);
+  while (output.length < count) {
+    let query = db.from('expenses').select(selection)
+      .eq('divvyid', divvyId).order('id').limit(pageSize);
+    if (cursor) query = query.gt('id', cursor);
+    if (period.from) query = query.gte('date', period.from);
+    if (period.to) query = query.lte('date', period.to);
+    const page = await query;
+    if (page.error || !page.data.length || output.length + page.data.length > count) return incomplete();
+    for (const row of page.data) {
+      if (cursor && row.id <= cursor) return incomplete();
+      cursor = row.id;
+      let csv: string;
+      try { csv = expenseCsvLine(row); } catch { return incomplete(); }
+      bytes += Buffer.byteLength(csv);
+      if (bytes > maxBytes) return tooLarge();
+      output.push({ id: row.id, date: row.date, csv });
+    }
+  }
+  const finalCount = await countQuery();
+  if (finalCount.error || finalCount.count !== count) return incomplete();
 
-export async function GET(req: Request)    { return gate(req, 'GET'); }
-export async function POST(req: Request)   { return gate(req, 'POST'); }
-export async function PUT(req: Request)    { return gate(req, 'PUT'); }
-export async function PATCH(req: Request)  { return gate(req, 'PATCH'); }
-export async function DELETE(req: Request) { return gate(req, 'DELETE'); }
+  output.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? '') || a.id.localeCompare(b.id));
+  return new Response(expenseCsvHeader + output.map(row => row.csv).join(''), {
+    headers: {
+      ...noStore,
+      'Content-Type': 'text/csv; charset=utf-8',
+      'Content-Disposition': `attachment; filename="divvy-despesas-${divvyId.toLowerCase()}.csv"`,
+    },
+  });
+}
