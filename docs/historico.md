@@ -263,3 +263,12 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - Remoção exclusiva dessa tabela, somente após aprovação, com nova
   checagem no banco real e execução manual do script já testado.
   Nenhuma outra tabela ou coluna integra este lote.
+
+## 14/12/2026 — Inventário do banco legado
+
+- PR #105 publicado no merge `7f01f883`; a tabela vazia de avisos
+  foi removida e o fluxo financeiro foi preservado.
+- O [inventário do banco legado](inventario-banco-legado.md) separa
+  candidatas de objetos ainda consumidos. Nenhuma tabela é removida
+  nesta revisão. O próximo lote candidato são as duas tabelas antigas
+  de liquidação; a inspeção confirmou uma chave estrangeira entre elas.
