@@ -235,3 +235,16 @@ separada para validar entrega sem disparar e-mails reais nesta rodada.
 - `npm audit --omit=dev`: seis alertas antes e zero depois nesta rodada.
   A auditoria completa ainda registra 13 alertas em dependências de
   desenvolvimento; a modernização dessas ferramentas fica separada.
+
+## 14/12/2026 — Auditoria das ferramentas de desenvolvimento
+
+- O PR #103 foi publicado no merge `1336b975`; os dois domínios
+  passaram nas checagens pós-publicação, sem migração.
+- Retirado o ESLint 8 sem configuração ou execução no CI; a checagem de
+  tipos, testes e build continua. Atualizados PostCSS, Autoprefixer,
+  Tailwind e dependências indiretas sem trocar suas versões principais.
+- A checagem HTTP também confirma que o CSS compilado carrega e preserva
+  utilitários do Tailwind. Auditoria completa: de 13 para zero alertas
+  reportados pelo npm nesta rodada; auditoria de execução segue em zero.
+- Sem mudança no banco, custos ou configuração hospedada. Reversão
+  pelo deploy anterior ou por reversão do PR.
