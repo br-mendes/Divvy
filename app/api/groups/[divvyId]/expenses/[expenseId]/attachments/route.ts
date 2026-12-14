@@ -23,15 +23,15 @@ function mapRow(r: any) {
   };
 }
 
-export async function GET(_req: Request, ctx: { params: { divvyId: string; expenseId: string } }) {
-  const supabase = createSupabaseServerClient();
+export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
+  const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
     return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
   }
 
-  const divvyId = ctx.params.divvyId;
-  const expenseId = ctx.params.expenseId;
+  const divvyId = (await ctx.params).divvyId;
+  const expenseId = (await ctx.params).expenseId;
   if (!divvyId || !expenseId) {
     return jsonError(400, 'BAD_REQUEST', 'Missing divvyId/expenseId');
   }
@@ -50,15 +50,15 @@ export async function GET(_req: Request, ctx: { params: { divvyId: string; expen
   return NextResponse.json({ ok: true, attachments: (data ?? []).map(mapRow) });
 }
 
-export async function POST(req: Request, ctx: { params: { divvyId: string; expenseId: string } }) {
-  const supabase = createSupabaseServerClient();
+export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
+  const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
     return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
   }
 
-  const divvyId = ctx.params.divvyId;
-  const expenseId = ctx.params.expenseId;
+  const divvyId = (await ctx.params).divvyId;
+  const expenseId = (await ctx.params).expenseId;
   if (!divvyId || !expenseId) {
     return jsonError(400, 'BAD_REQUEST', 'Missing divvyId/expenseId');
   }

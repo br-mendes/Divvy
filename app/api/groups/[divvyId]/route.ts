@@ -3,7 +3,7 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
-type Supa = ReturnType<typeof createSupabaseServerClient>;
+type Supa = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
 type MembershipShape = {
   table: string;
@@ -116,16 +116,16 @@ const GROUP_SHAPES: GroupShape[] = [
   { table: 'groups', select: 'id,name,type,owner_id,created_at', ownerCol: 'owner_id' },
 ];
 
-export async function GET(_req: Request, ctx: { params: { divvyId: string } }) {
+export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
   try {
-    const supabase = createSupabaseServerClient();
+    const supabase = await createSupabaseServerClient();
     const user = await getUser(supabase);
 
     if (!user) {
       return NextResponse.json({ ok: false, code: 'UNAUTHENTICATED', message: 'You must be logged in' }, { status: 401 });
     }
 
-    const divvyId = ctx.params.divvyId;
+    const divvyId = (await ctx.params).divvyId;
     if (!divvyId) {
       return NextResponse.json({ ok: false, code: 'VALIDATION', message: 'Missing divvyId param.' }, { status: 400 });
     }

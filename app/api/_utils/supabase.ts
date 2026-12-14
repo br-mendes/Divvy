@@ -22,7 +22,7 @@ export async function requireUser() {
     };
   }
 
-  const supabase = createSupabaseServerClient();
+  const supabase = await createSupabaseServerClient();
   if (!supabase) {
     return {
       supabase: null as any,

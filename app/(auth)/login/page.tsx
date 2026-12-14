@@ -1,10 +1,11 @@
 import { redirect } from 'next/navigation';
 
-export default function LoginRedirect({
-  searchParams,
-}: {
-  searchParams?: { [key: string]: string | string[] | undefined };
-}) {
+export default async function LoginRedirect(
+  props: {
+    searchParams?: Promise<{ [key: string]: string | string[] | undefined }>;
+  }
+) {
+  const searchParams = await props.searchParams;
   const raw = searchParams?.redirect ?? searchParams?.next;
   const redirectParam = Array.isArray(raw) ? raw[0] : raw;
 

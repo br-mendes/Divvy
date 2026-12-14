@@ -114,3 +114,34 @@ ficam sem acesso de clientes. Isso **não** habilita o PR: ainda são necessári
 as migrações completas, a validação de rateios com outros integrantes, a
 verificação da ponte de convites e o backup restaurável do banco e Storage.
 Não execute a saída em produção sem esses requisitos e sem a janela de mudança.
+
+## 14/12/2026 — Atualização de segurança do framework
+
+O PR 95 foi integrado. A Vercel serve a revisão aprovada `f0a528a`; o merge
+`28e0abf` tem a mesma árvore de código. As quatro funções de despesas e
+convites foram ativadas. A página de login e o bloqueio de acesso anônimo à
+API foram verificados no domínio; os fluxos com contas reais não foram
+testados. Nenhuma tabela ou coluna foi removida.
+
+Este novo ciclo atualiza Next.js e React, adapta cookies e parâmetros
+assíncronos e cobre login, sessão, redirecionamentos e acesso anônimo na
+compilação local. Não altera o Supabase, os contratos das RPCs, os dados nem o
+domínio. Não exige serviços pagos. Para reverter após a publicação, restaurar
+o deploy anterior compatível na Vercel e reverter o PR em um novo commit,
+sem reverter as migrações anteriores.
+
+O atalho `next lint` não existe no Next.js 16 e foi retirado (o CI já usava
+a checagem de tipos). O typecheck gera os tipos de rotas antes do TypeScript.
+Foram atualizadas também dependências indiretas vulneráveis no lockfile:
+`cross-spawn`, `protobufjs`, `lodash` e `ws`.
+
+A URL pública do Supabase embutida no site atual corresponde ao projeto
+que recebeu as migrations anteriores. A Vercel configura a mesma URL para
+produção e prévia. Por isso os testes desta entrega usam configuração
+descartável local, sem ler ou gravar dados do projeto hospedado.
+
+Auditoria de dependências de produção com `npm audit --omit=dev`:
+19 alertas (3 críticos) no código publicado; 10 alertas (nenhum crítico)
+no novo lockfile. Os alertas restantes seguem abertos, principalmente na
+cadeia de dependências do envio de e-mail. A atualização do Resend é
+separada para validar entrega sem disparar e-mails reais nesta rodada.

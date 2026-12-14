@@ -4,7 +4,7 @@ import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
 
-type Supa = ReturnType<typeof createSupabaseServerClient>;
+type Supa = Awaited<ReturnType<typeof createSupabaseServerClient>>;
 
 function pickFirst<T>(...vals: Array<T | null | undefined>): T | null {
   for (const v of vals) if (v !== null && v !== undefined) return v;
@@ -153,15 +153,15 @@ async function listExpensesTolerant(
   return { ok: false as const, error: lastErr };
 }
 
-export async function GET(req: Request, ctx: { params: { divvyId: string } }) {
-  const supabase = createSupabaseServerClient();
+export async function GET(req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
+  const supabase = await createSupabaseServerClient();
   const user = await getAuthedUser(supabase);
 
   if (!user) {
     return NextResponse.json({ ok: false, code: "UNAUTHENTICATED", message: "You must be logged in" }, { status: 401 });
   }
 
-  const divvyId = ctx.params.divvyId;
+  const divvyId = (await ctx.params).divvyId;
 
   const url = new URL(req.url);
   const from = url.searchParams.get('from');
@@ -180,6 +180,6 @@ export async function GET(req: Request, ctx: { params: { divvyId: string } }) {
   return NextResponse.json({ ok: true, divvyId, expenses: list.rows });
 }
 
-export async function POST(req: Request, ctx: { params: { divvyId: string } }) {
-  return writeExpense(req, ctx.params.divvyId, null);
+export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
+  return writeExpense(req, (await ctx.params).divvyId, null);
 }

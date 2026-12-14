@@ -1,8 +1,9 @@
 'use client';
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, use } from 'react';
 
-export default function InvitePage({ params }: { params: { token: string } }) {
+export default function InvitePage(props: { params: Promise<{ token: string }> }) {
+  const params = use(props.params);
   const token = encodeURIComponent(params.token);
   const [name, setName] = useState('');
   const [error, setError] = useState('');

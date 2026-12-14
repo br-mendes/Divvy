@@ -6,7 +6,7 @@ export const failure = (status: number, message: string) =>
   NextResponse.json({ ok: false, message, error: message }, { status });
 
 export async function writeExpense(req: Request, group: string, id: string | null, splitsOnly = false) {
-  const db = expenseClient();
+  const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre novamente.');
   const body = await req.json().catch(() => null);

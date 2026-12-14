@@ -4,7 +4,7 @@ import { uuid } from '@/app/api/_utils/invitations';
 import { failure } from '@/app/api/_utils/expenses';
 
 export async function POST(req: Request) {
-  const db = expenseClient();
+  const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre novamente.');
   const body = await req.json().catch(() => null);
