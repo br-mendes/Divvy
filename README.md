@@ -19,7 +19,6 @@ Use Node 24 e uma instância isolada do Supabase. Para os testes de banco, insta
    `npm ci --ignore-scripts`
 2. Configure somente as variáveis das integrações utilizadas em `.env.local`:
    - `NEXT_PUBLIC_APP_URL`
-   - `GEMINI_API_KEY`
    - `NEXT_PUBLIC_SUPABASE_URL`
    - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
    - `SUPABASE_SERVICE_ROLE_KEY`
