@@ -102,3 +102,15 @@ externos, salvar e ensaiar a restauração do DDL da tabela, com grants e polít
 e aprovar a revisão testada. O script aborta diante de dados, dependências
 detectadas ou espera excessiva; não usa `CASCADE`. A suíte descartável cobre
 tabela preenchida, dependência por view/função, remoção vazia e reexecução.
+
+## 14/12/2026 — Preparação das funções de produção
+
+A conferência somente leitura confirmou que as quatro RPCs novas ainda não
+existem e que as rotinas legadas continuam acessíveis à versão atual. O gerador
+`node scripts/prepare-rpc-rollout.mjs` escreve SQL para uma pré-instalação
+transacional: usa as definições já versionadas, recusa sobrescrever, não altera
+dados, tabelas, triggers ou permissões de rotinas antigas. As novas funções
+ficam sem acesso de clientes. Isso **não** habilita o PR: ainda são necessárias
+as migrações completas, a validação de rateios com outros integrantes, a
+verificação da ponte de convites e o backup restaurável do banco e Storage.
+Não execute a saída em produção sem esses requisitos e sem a janela de mudança.
