@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { updatePaymentMethod, PAYMENT_METHOD_SUMMARY, listPaymentMethods, readPaymentMethodForEdit, createPaymentMethod } from '../lib/paymentMethods.ts';
+import { updatePaymentMethod, PAYMENT_METHOD_SUMMARY, listPaymentMethods, readPaymentMethodForEdit, createPaymentMethod, paymentMethodValues } from '../lib/paymentMethods.ts';
 
 for (const patch of [
   {type:'pix',pix_key:'synthetic@example.test',pix_key_type:'email',bank_id:null},
@@ -41,4 +41,27 @@ test('detalhes só são consultados para editar um método específico do dono',
   await readPaymentMethodForEdit(q,'method','owner');
   assert.ok(calls[1][1].split(',').includes('pix_key'));
   assert.deepEqual(calls.slice(2),[['eq','id','method'],['eq','user_id','owner'],['single']]);
+});
+
+const methodInput = {
+  type: 'pix', pixKey: '  synthetic@example.test  ', pixKeyType: 'email',
+  bankCode: ' 000 ', agency: ' 0123 ', accountNumber: ' 000042 ', accountDigit: ' 0 ',
+  holderName: ' Pessoa Sintética ', holderDoc: ' 00000000000 ',
+};
+
+test('normaliza Pix, rejeita espaços e limpa dados bancários', () => {
+  assert.deepEqual(paymentMethodValues({ ...methodInput, pixKey: '   ' }), { error: 'Informe a chave Pix.' });
+  assert.deepEqual(paymentMethodValues(methodInput).values, {
+    type: 'pix', pix_key: 'synthetic@example.test', pix_key_type: 'email', bank_id: null,
+    agency: null, account_number: null, account_digit: null, account_holder_name: null, account_holder_document: null,
+  });
+});
+
+test('normaliza conta sem perder zeros, rejeita campos vazios e limpa Pix', () => {
+  const bank = { ...methodInput, type: 'bank_account' };
+  assert.deepEqual(paymentMethodValues({ ...bank, bankCode: ' ' }), { error: 'Preencha todos os dados bancários.' });
+  const { values } = paymentMethodValues(bank);
+  assert.deepEqual([values.bank_id, values.agency, values.account_number, values.account_digit], ['000', '0123', '000042', '0']);
+  assert.equal(values.pix_key, null);
+  assert.equal(values.pix_key_type, null);
 });

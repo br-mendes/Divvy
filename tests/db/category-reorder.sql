@@ -14,7 +14,21 @@ declare g uuid:='00000000-0000-0000-0000-000000000001';
   a uuid:='00000000-0000-0000-0000-000000000011';
   b uuid:='00000000-0000-0000-0000-000000000012';
   c uuid:='00000000-0000-0000-0000-000000000013';
+  n uuid:='00000000-0000-0000-0000-000000000015';
+  z uuid:='00000000-0000-0000-0000-000000000016';
 begin
+  begin
+    perform public.divvy_swap_category_order(g,n,a,null,10);
+    raise exception 'null expected position accepted';
+  exception when invalid_parameter_value then null; end;
+  begin
+    perform public.divvy_swap_category_order(g,z,a,0,10);
+    raise exception 'ambiguous swap next to null accepted';
+  exception when serialization_failure then null; end;
+  if (select sortorder from public.expense_categories where id=n) is not null
+     or (select sortorder from public.expense_categories where id=z) is distinct from 0 then
+    raise exception 'invalid reorder changed categories';
+  end if;
   begin
     perform public.divvy_swap_category_order(g,a,c,10,30);
     raise exception 'non-adjacent swap accepted';

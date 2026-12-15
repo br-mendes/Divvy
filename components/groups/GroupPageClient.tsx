@@ -10,7 +10,6 @@ import GroupTabs, { type GroupTabKey } from '@/components/groups/GroupTabs';
 import { InvitesPanel } from '@/components/groups/InvitesPanel';
 import { MembersPanel } from '@/components/groups/MembersPanel';
 import { SettlementPaymentsPanel } from '@/components/groups/SettlementPaymentsPanel';
-import { PaymentsPanel } from '@/components/groups/PaymentsPanel';
 import { PeriodPicker } from '@/components/groups/PeriodPicker';
 import { PeriodsPanel } from '@/components/groups/PeriodsPanel';
 import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
@@ -312,7 +311,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         <section className="rounded-lg border border-gray-200 bg-white p-6">
           {settlementLedger
             ? <SettlementPaymentsPanel key={divvyId} divvyId={divvyId} members={members} archived={Boolean(group?.isarchived)} />
-            : <PaymentsPanel divvyId={divvyId} />}
+            : <p role="status" className="text-sm text-gray-600 dark:text-gray-400">O registro de acertos está desativado neste ambiente.</p>}
         </section>
       ) : null}
 

@@ -28,3 +28,39 @@ export async function updatePaymentMethod(db: SupabaseClient, id: string, ownerI
 export async function deletePaymentMethod(db: SupabaseClient, id: string, ownerId: string) {
   return db.from('payment_methods').delete().eq('id', id).eq('user_id', ownerId).select('id').maybeSingle();
 }
+
+type PaymentMethodInput = {
+  type: PaymentMethod['type'];
+  pixKey: string;
+  pixKeyType: string;
+  bankCode: string;
+  agency: string;
+  accountNumber: string;
+  accountDigit: string;
+  holderName: string;
+  holderDoc: string;
+};
+
+export function paymentMethodValues(input: PaymentMethodInput):
+  { error: string } | { values: Record<string, string | null> } {
+  if (input.type === 'pix') {
+    const pixKey = input.pixKey.trim();
+    if (!pixKey) return { error: 'Informe a chave Pix.' };
+    return { values: {
+      type: 'pix', pix_key: pixKey, pix_key_type: input.pixKeyType, bank_id: null,
+      agency: null, account_number: null, account_digit: null,
+      account_holder_name: null, account_holder_document: null,
+    } };
+  }
+  const [bank, agency, account, digit, name, doc] = [
+    input.bankCode, input.agency, input.accountNumber, input.accountDigit, input.holderName, input.holderDoc,
+  ].map(value => value.trim());
+  if (!bank || !agency || !account || !digit || !name || !doc) {
+    return { error: 'Preencha todos os dados bancários.' };
+  }
+  return { values: {
+    type: 'bank_account', bank_id: bank, agency, account_number: account,
+    account_digit: digit, account_holder_name: name, account_holder_document: doc,
+    pix_key: null, pix_key_type: null,
+  } };
+}
