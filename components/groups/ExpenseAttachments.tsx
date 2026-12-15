@@ -1,158 +1,112 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { supabase } from '@/lib/supabase';
+import { useEffect, useId, useRef, useState } from 'react';
+import {
+  attachmentAccess, attachmentSize, expenseAttachmentRows, type ExpenseAttachmentRow,
+} from '@/lib/expenseAttachmentView';
+import { useCollectionRead } from './useCollectionRead';
 
-type Attachment = {
-  id: string;
-  bucket: string;
-  path: string;
-  filename: string | null;
-  mimetype: string | null;
-  sizebytes: number | null;
-  createdat: string;
-};
+type Props = { divvyId: string; expenseId: string };
 
-export function ExpenseAttachments({
-  divvyId,
-  expenseId,
-}: {
-  divvyId: string;
-  expenseId: string;
-}) {
-  const [items, setItems] = useState<Attachment[]>([]);
-  const [uploading, setUploading] = useState(false);
+export function ExpenseAttachments(props: Props) {
+  const id = useId();
+  const [expanded, setExpanded] = useState(false);
+  return (
+    <div className="mt-3 border-t pt-2">
+      <button type="button" aria-expanded={expanded} aria-controls={id} className="text-sm underline"
+        onClick={() => setExpanded(open => !open)}>
+        {expanded ? 'Ocultar comprovantes' : 'Ver comprovantes'}
+      </button>
+      <div id={id} hidden={!expanded} className="mt-2 space-y-2 text-sm">
+        {expanded && <AttachmentList key={JSON.stringify([props.divvyId, props.expenseId])} {...props} />}
+      </div>
+    </div>
+  );
+}
 
-  async function load() {
-    const res = await fetch(`/api/groups/${divvyId}/expenses/${expenseId}/attachments`);
-    const data = await res.json();
-    if (res.ok) {
-      setItems(data.attachments ?? []);
-    }
-  }
+function AttachmentList({ divvyId, expenseId }: Props) {
+  const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/expenses/' + encodeURIComponent(expenseId) + '/attachments';
+  const { state, reload } = useCollectionRead<unknown>(endpoint, 'attachments');
+  const rows = state.kind === 'ready' ? expenseAttachmentRows(state.rows, divvyId, expenseId) : null;
 
+  return (
+    <>
+      {state.kind === 'loading' ? <p role="status">Carregando comprovantes…</p> :
+        !rows ? <p role="alert">Não foi possível consultar os comprovantes desta despesa.</p> :
+        rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
+        <ul aria-label="Comprovantes desta despesa" className="space-y-2">
+          {rows.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row} />)}
+        </ul>}
+      {state.kind !== 'loading' && <button type="button" className="rounded border px-3 py-1" onClick={reload}>
+        {rows ? 'Recarregar comprovantes' : 'Tentar novamente'}
+      </button>}
+    </>
+  );
+}
+
+function AttachmentItem({ endpoint, row }: { endpoint: string; row: ExpenseAttachmentRow }) {
+  const active = useRef<AbortController | null>(null);
+  const [link, setLink] = useState<ReturnType<typeof attachmentAccess>>(null);
+  const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'expired'>('idle');
+  const size = attachmentSize(row.sizebytes);
+  useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {
-    void load();
-  }, [divvyId, expenseId]);
+    if (!link) return;
+    const timer = setTimeout(() => {
+      setLink(null);
+      setStatus('expired');
+    }, Math.max(0, link.expiresAt - Date.now()));
+    return () => clearTimeout(timer);
+  }, [link]);
 
-  async function upload(file: File) {
-    setUploading(true);
-
-    const safeName = file.name.replace(/[^\w.\-]+/g, '_');
-    const path = `${divvyId}/${expenseId}/${Date.now()}-${safeName}`;
-
-    const { error: upErr } = await supabase.storage
-      .from('expense-attachments')
-      .upload(path, file, { contentType: file.type, upsert: false });
-
-    if (upErr) {
-      setUploading(false);
-      alert(upErr.message);
-      return;
-    }
-
-    const metaRes = await fetch(`/api/groups/${divvyId}/expenses/${expenseId}/attachments`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        bucket: 'expense-attachments',
-        path,
-        filename: file.name,
-        mimetype: file.type,
-        sizebytes: file.size,
-      }),
-    });
-
-    const meta = await metaRes.json();
-    if (!metaRes.ok) {
-      setUploading(false);
-      alert(meta.error ?? 'Erro ao salvar metadata do anexo');
-      return;
-    }
-
-    setUploading(false);
-    await load();
-  }
-
-  async function download(attId: string) {
-    const res = await fetch(
-      `/api/groups/${divvyId}/expenses/${expenseId}/attachments/${attId}/download`
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      alert(data.error ?? 'Erro ao gerar link');
-      return;
-    }
-
-    window.open(data.url, '_blank', 'noopener,noreferrer');
-  }
-
-  async function remove(attId: string) {
-    const ok = window.confirm('Excluir este anexo?');
-    if (!ok) return;
-
-    const res = await fetch(
-      `/api/groups/${divvyId}/expenses/${expenseId}/attachments/${attId}`,
-      {
-        method: 'DELETE',
+  async function prepare() {
+    if (active.current) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    active.current = controller;
+    setStatus('loading');
+    try {
+      const now = Date.now();
+      const response = await fetch(endpoint + '/' + encodeURIComponent(row.id) + '/download', { cache: 'no-store', signal });
+      const body = response.ok ? await response.json() : null;
+      const next = attachmentAccess(body, process.env.NEXT_PUBLIC_SUPABASE_URL, now);
+      if (!signal.aborted) {
+        if (next && next.expiresAt > Date.now()) {
+          setLink(next);
+          setStatus('idle');
+        } else {
+          setStatus('error');
+        }
       }
-    );
-    const data = await res.json();
-    if (!res.ok) {
-      alert(data.error ?? 'Erro ao excluir');
-      return;
+    } catch {
+      if (!signal.aborted) setStatus('error');
+    } finally {
+      if (active.current === controller) active.current = null;
     }
-
-    await load();
   }
 
   return (
-    <div className="border rounded p-3 space-y-2">
-      <div className="flex items-center justify-between">
-        <div className="font-semibold">Comprovantes</div>
-        <button className="border rounded px-3 py-1" onClick={load}>
-          Recarregar
-        </button>
-      </div>
-
-      <input
-        type="file"
-        accept="image/*,application/pdf"
-        disabled={uploading}
-        onChange={(e) => {
-          const file = e.target.files?.[0];
-          if (file) void upload(file);
-          e.currentTarget.value = '';
-        }}
-      />
-
-      {uploading && <div className="text-sm opacity-70">Enviando...</div>}
-
-      {items.length === 0 ? (
-        <div className="text-sm opacity-70">Nenhum anexo.</div>
-      ) : (
-        <div className="space-y-2">
-          {items.map((a) => (
-            <div key={a.id} className="border rounded p-2 flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <div className="text-sm truncate">{a.filename ?? a.path}</div>
-                <div className="text-xs opacity-70">
-                  {a.mimetype ?? 'arquivo'}{' '}
-                  {a.sizebytes ? `• ${Math.round(a.sizebytes / 1024)} KB` : ''}
-                </div>
-              </div>
-              <div className="flex items-center gap-2">
-                <button className="border rounded px-3 py-1" onClick={() => download(a.id)}>
-                  Abrir
-                </button>
-                <button className="border rounded px-3 py-1" onClick={() => remove(a.id)}>
-                  Excluir
-                </button>
-              </div>
-            </div>
-          ))}
-        </div>
-      )}
-    </div>
+    <li className="space-y-1 rounded border p-2">
+      <p className="break-words font-medium">{row.label}</p>
+      {size && <p className="text-xs text-gray-600">{size}</p>}
+      {status === 'loading' && <p role="status">Preparando link…</p>}
+      {status === 'error' && <p role="alert">Não foi possível preparar o comprovante. Tente novamente.</p>}
+      {status === 'expired' && <p role="status">O link expirou. Gere um novo para abrir o comprovante.</p>}
+      {link
+        ? <a href={link.href} target="_blank" rel="noopener noreferrer"
+            onClick={event => {
+              if (Date.now() >= link.expiresAt) {
+                event.preventDefault();
+                setLink(null);
+                setStatus('expired');
+              }
+            }}
+            className="inline-block underline">
+            Abrir {row.label} em nova aba
+          </a>
+        : <button type="button" className="rounded border px-3 py-1 disabled:opacity-60" disabled={status === 'loading'} onClick={() => void prepare()}>
+            Preparar link para {row.label}
+          </button>}
+    </li>
   );
 }

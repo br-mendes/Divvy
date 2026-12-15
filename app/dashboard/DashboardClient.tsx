@@ -8,6 +8,7 @@ import { GroupObligationsSummary } from '@/components/groups/GroupObligationsSum
 import { filterGroupStatus, searchGroups } from '@/lib/groupSearch';
 import { sortActiveDashboardGroups, type DashboardSortOrder } from '@/lib/dashboardActiveSort';
 import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
+import { dashboardTypeOptions,filterDashboardType,dashboardGroupPath,DASHBOARD_GROUP_LIMIT } from '@/lib/dashboardBrowsing';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
 export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
@@ -15,6 +16,12 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [activeOrder, setActiveOrder] = React.useState<DashboardSortOrder>('newest');
   const [query, setQuery] = React.useState('');
+  const [typeFilter,setTypeFilter]=React.useState('');
+  const [activeLimit,setActiveLimit]=React.useState(DASHBOARD_GROUP_LIMIT);
+  const [archivedLimit,setArchivedLimit]=React.useState(DASHBOARD_GROUP_LIMIT);
+  const activeHeading=React.useRef<HTMLHeadingElement>(null);
+  const archivedHeading=React.useRef<HTMLDivElement>(null);
+  function resetLimits(){setActiveLimit(DASHBOARD_GROUP_LIMIT);setArchivedLimit(DASHBOARD_GROUP_LIMIT);}
   const orderId = React.useId();
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
 
@@ -40,16 +47,23 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
   }, []);
 
   const searching = Boolean(query.trim());
-  const visible = searchGroups(groups, query);
+  const kinds=dashboardTypeOptions(groups);
+  const selectedType=kinds.some(option=>option.value===typeFilter)?typeFilter:'';
+  const filtering=searching||!!selectedType;
+  const visible = filterDashboardType(searchGroups(groups, query),selectedType);
   const active = sortActiveDashboardGroups(filterGroupStatus(visible, 'active'), activeOrder);
   const archived = filterGroupStatus(visible, 'archived');
   const cards = (rows: DashboardGroup[]) => rows.map(group => {
     const type = dashboardGroupTypeLabel(group.type);
-    return <Link key={group.id} href={'/groups/' + encodeURIComponent(group.id)}
-      className="block rounded-lg border border-gray-200 bg-white p-4 hover:bg-gray-50">
-      <div className="font-semibold">{group.name}</div>
-      {type && <div className="text-xs text-gray-600">{type}</div>}
-    </Link>;
+    return <article key={group.id} className="rounded-lg border border-gray-200 bg-white p-4">
+      <h3 className="break-words font-semibold"><Link className="underline-offset-4 hover:underline focus-visible:underline"
+        href={dashboardGroupPath(group.id)}>{group.name}</Link></h3>
+      {type && <p className="text-xs text-gray-600">{type}</p>}
+      <div className="mt-2 flex flex-wrap gap-x-4 gap-y-1 text-sm">
+        <Link href={dashboardGroupPath(group.id,'expenses')} aria-label={'Ver despesas de '+group.name} className="underline">Despesas</Link>
+        <Link href={dashboardGroupPath(group.id,'balances')} aria-label={'Ver saldos de '+group.name} className="underline">Saldos</Link>
+      </div>
+    </article>;
   });
 
   return (
@@ -106,21 +120,31 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-0 flex-1 text-sm font-medium">Buscar no painel
                   <input className="mt-1 block w-full rounded-md border px-3 py-2" type="search"
-                    placeholder="Nome ou descrição" value={query} onChange={event=>setQuery(event.currentTarget.value)} />
+                    placeholder="Nome ou descrição" value={query} onChange={event=>{setQuery(event.currentTarget.value);resetLimits();}} />
                 </label>
-                {searching && <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={()=>setQuery('')}>Limpar busca</button>}
+                {searching && <button type="button" className="rounded-md border px-3 py-2 text-sm"
+                  onClick={()=>{setQuery('');resetLimits();}}>Limpar busca</button>}
+                {kinds.length>1&&<label className="text-sm font-medium">Tipo de grupo
+                  <select className="mt-1 block w-full rounded-md border px-3 py-2" value={selectedType}
+                    onChange={event=>{setTypeFilter(event.currentTarget.value);resetLimits();}}>
+                    <option value="">Todos os tipos</option>
+                    {kinds.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
+                  </select>
+                </label>}
+                {selectedType&&<button type="button" className="rounded-md border px-3 py-2 text-sm"
+                  onClick={()=>{setTypeFilter('');setQuery('');resetLimits();}}>Limpar filtros</button>}
               </div>
-              {searching && visible.length === 0 && <p role="status" className="text-sm text-gray-600">Nenhum grupo corresponde à busca no painel.</p>}
-              {(!searching || active.length > 0) && <section aria-label="Grupos ativos" className="grid gap-3">
+              {filtering && visible.length === 0 && <p role="status" className="text-sm text-gray-600">Nenhum grupo corresponde aos filtros do painel.</p>}
+              {(!filtering || active.length > 0) && <section aria-label="Grupos ativos" className="grid gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
-                  <h2 className="font-semibold">Grupos ativos ({active.length})</h2>
+                  <h2 ref={activeHeading} tabIndex={-1} className="font-semibold">Grupos ativos ({active.length})</h2>
                   {active.length > 1 && (
                     <div className="flex flex-wrap items-center gap-2 text-sm">
                       <label htmlFor={orderId}>Ordenar grupos ativos</label>
                       <select
                         id={orderId}
                         value={activeOrder}
-                        onChange={(event) => setActiveOrder(event.target.value === 'name' ? 'name' : 'newest')}
+                        onChange={(event) => {setActiveOrder(event.target.value === 'name' ? 'name' : 'newest');setActiveLimit(DASHBOARD_GROUP_LIMIT);}}
                         className="rounded-md border border-gray-300 bg-white px-2 py-1"
                       >
                         <option value="newest">Mais recentes</option>
@@ -129,11 +153,21 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
                     </div>
                   )}
                 </div>
-                {active.length ? cards(active) : <p className="text-sm text-gray-600">Nenhum grupo ativo.</p>}
+                {active.length ? cards(active.slice(0,activeLimit)) : <p className="text-sm text-gray-600">Nenhum grupo ativo.</p>}
+                {activeLimit<active.length&&<button type="button" className="justify-self-start rounded border px-3 py-2"
+                  onClick={()=>{setActiveLimit(n=>n+DASHBOARD_GROUP_LIMIT);if(activeLimit+DASHBOARD_GROUP_LIMIT>=active.length) activeHeading.current?.focus();}}>
+                  Mostrar mais ativos ({active.length-activeLimit} restantes)
+                </button>}
               </section>}
-              {archived.length > 0 && <details key={searching ? 'searching' : 'browse'} open={searching} className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+              {archived.length > 0 && <details key={filtering ? 'filtering' : 'browse'} open={filtering} className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
                 <summary className="cursor-pointer font-medium">Grupos arquivados ({archived.length})</summary>
-                <div className="grid gap-3">{cards(archived)}</div>
+                <div ref={archivedHeading} tabIndex={-1} aria-label="Lista de grupos arquivados" className="grid gap-3">
+                  {cards(archived.slice(0,archivedLimit))}
+                  {archivedLimit<archived.length&&<button type="button" className="justify-self-start rounded border px-3 py-2"
+                    onClick={()=>{setArchivedLimit(n=>n+DASHBOARD_GROUP_LIMIT);if(archivedLimit+DASHBOARD_GROUP_LIMIT>=archived.length) archivedHeading.current?.focus();}}>
+                    Mostrar mais arquivados ({archived.length-archivedLimit} restantes)
+                  </button>}
+                </div>
               </details>}
             </>
           )}
