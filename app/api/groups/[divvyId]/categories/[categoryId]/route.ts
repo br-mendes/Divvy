@@ -112,12 +112,15 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ divvyId: st
   const picked = await pickTable(supabase);
   if (!picked) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
 
-  const { error } = await supabase
+  const { data, error } = await supabase
     .from(picked.table)
     .delete()
     .eq(picked.divvyCol, divvyId)
-    .eq(picked.idCol, categoryId);
+    .eq(picked.idCol, categoryId)
+    .select(picked.idCol)
+    .maybeSingle();
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ ok: false, error: 'Categoria não encontrada ou exclusão não permitida.' }, { status: 404 });
   return NextResponse.json({ ok: true });
 }
