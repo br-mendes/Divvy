@@ -18,10 +18,11 @@ import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
 import { useCollectionRead } from './useCollectionRead';
+import { readGroupOverview, type GroupOverview } from '@/lib/groupOverview';
 import { createMutationGate } from '@/lib/mutationGate';
 import { Modal } from '@/components/ui/Modal';
 
-type AnyObj = Record<string, any>;
+type AnyObj = Record<string, unknown>;
 
 type Member = {
   id: string;
@@ -72,10 +73,12 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
 
   const tab = React.useMemo(() => getTab(new URLSearchParams(searchParams.toString()), recurring), [searchParams, recurring]);
 
-  const [loadingGroup, setLoadingGroup] = React.useState(true);
-  const [groupError, setGroupError] = React.useState<string | null>(null);
-  const [group, setGroup] = React.useState<AnyObj | null>(null);
-  const [members, setMembers] = React.useState<Member[]>([]);
+  const [overview, setOverview] = React.useState<GroupOverview<Member>>();
+  const [attempt, refreshOverview] = React.useReducer((n: number) => n + 1, 0);
+  const loadingGroup = !overview;
+  const group = overview?.kind === 'ready' ? overview.group : null;
+  const members = React.useMemo(() => overview?.kind === 'ready' ? overview.members : [], [overview]);
+  const allowNew = Boolean(group && !group.isarchived);
 
   const expensesParams = new URLSearchParams();
   for (const key of ['from', 'to']) {
@@ -83,7 +86,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
     if (value) expensesParams.set(key, value);
   }
   const { state: expenseState, reload: reloadExpenses } = useCollectionRead<Expense>(
-    tab === 'expenses' ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
+    group && tab === 'expenses' ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
     'expenses',
   );
 
@@ -135,35 +138,12 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   }
 
   React.useEffect(() => {
-    let alive = true;
-
-    (async () => {
-      setLoadingGroup(true);
-      setGroupError(null);
-
-      const res = await fetch(`/api/groups/${divvyId}`, { cache: 'no-store' });
-      const json = await res.json().catch(() => ({}));
-
-      if (!alive) return;
-
-
-      if (!res.ok) {
-        setGroupError(String(json?.message || json?.error || `Falha ao carregar grupo (HTTP ${res.status})`));
-        setGroup(null);
-        setMembers([]);
-      } else {
-        const g = (json?.group ?? json?.data ?? json) as AnyObj;
-        setGroup(g);
-        setMembers(Array.isArray(json?.members) ? (json.members as Member[]) : []);
-      }
-
-      setLoadingGroup(false);
-    })();
-
-    return () => {
-      alive = false;
-    };
-  }, [divvyId]);
+    const controller = new AbortController();
+    void readGroupOverview<Member>(divvyId, controller.signal).then(result => {
+      if (result && !controller.signal.aborted) setOverview(result);
+    });
+    return () => controller.abort();
+  }, [divvyId, attempt]);
 
   const groupName = (pick(group, 'name', 'title') as string) || 'Grupo';
   const groupDesc = (pick(group, 'description', 'details') as string) || '';
@@ -205,8 +185,9 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
             {exportBusy ? 'Exportando…' : 'Exportar CSV'}
           </button>
           <button
-            className="inline-flex items-center justify-center rounded-md bg-black px-3 py-2 text-sm text-white hover:opacity-90"
+            className="inline-flex items-center justify-center rounded-md bg-black px-3 py-2 text-sm text-white hover:opacity-90 disabled:opacity-50"
             type="button"
+            disabled={!allowNew}
             onClick={() => setCreateOpen(true)}
           >
             + Nova despesa
@@ -215,17 +196,28 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
       </header>
 
       {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
-      <PeriodPicker />
-
       {loadingGroup ? (
-        <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando dados do grupo…</div>
-      ) : groupError ? (
-        <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6">
-          <div className="font-semibold text-red-800">Erro</div>
-          <div className="text-sm text-red-700">{groupError}</div>
-        </div>
+        <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando dados do grupo…</div>
+      ) : !group ? (
+        <section className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6">
+          <p role="alert" className="text-sm text-red-800">
+            {overview?.kind === 'signed-out' ? 'Sua sessão expirou. Entre novamente para abrir o grupo.' :
+              overview?.kind === 'unavailable' ? 'Grupo indisponível ou sem acesso para esta conta.' :
+              'Não foi possível carregar o grupo.'}
+          </p>
+          {overview?.kind === 'signed-out' ? (
+            <Link href={`/auth/login?redirect=${encodeURIComponent(pathname + (searchParams.size ? '?' + searchParams.toString() : ''))}`} className="underline">Entrar novamente</Link>
+          ) : overview?.kind === 'error' ? (
+            <button type="button" className="rounded-md border px-3 py-2" onClick={() => {
+              setOverview(undefined);
+              refreshOverview();
+            }}>Tentar novamente</button>
+          ) : null}
+        </section>
       ) : null}
 
+      {group ? <>
+      <PeriodPicker />
       <GroupTabs value={tab} onChange={onTabChange} recurring={recurring} />
 
       {tab === 'expenses' ? (
@@ -321,7 +313,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         </section>
       ) : null}
 
-      <Modal isOpen={createOpen} onClose={() => { if (!expenseSubmission.current.busy) setCreateOpen(false); }} title="Nova despesa">
+      <Modal isOpen={createOpen && allowNew} onClose={() => { if (!expenseSubmission.current.busy) setCreateOpen(false); }} title="Nova despesa">
         <ExpenseForm
           submissionGate={expenseSubmission.current}
           divvyId={divvyId}
@@ -333,6 +325,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           }}
         />
       </Modal>
+      </> : null}
     </main>
   );
 }
