@@ -51,3 +51,29 @@ export function validateGroupPeriod(from: string, to: string): string | null {
   if (from && to && from > to) return 'A data inicial não pode ser posterior à data final.';
   return null;
 }
+
+
+// A shared link must name each bound at most once. An invalid period is not "all dates".
+export function readGroupPeriodQuery(query:Pick<URLSearchParams,'getAll'>) {
+  const fromValues=query.getAll('from'), toValues=query.getAll('to');
+  const from=fromValues[0]??'', to=toValues[0]??'';
+  const repeated=fromValues.length>1||toValues.length>1;
+  const issue=repeated?'O link tem datas repetidas. Escolha um único início e um único fim.':validateGroupPeriod(from,to);
+  const params=new URLSearchParams();
+  if(!issue) {
+    if(from)params.set('from',from);
+    if(to)params.set('to',to);
+  }
+  return {
+    from:fromValues.length<=1&&!validateGroupPeriod(from,'')?from:'',
+    to:toValues.length<=1&&!validateGroupPeriod('',to)?to:'',
+    issue, params,
+  };
+}
+
+export function updateGroupPeriodQuery(query:Pick<URLSearchParams,'toString'>,from:string,to:string) {
+  const params=new URLSearchParams(query.toString());
+  if(from)params.set('from',from);else params.delete('from');
+  if(to)params.set('to',to);else params.delete('to');
+  return params.toString();
+}

@@ -15,3 +15,13 @@ export function attachmentUploadReceipt(responseOk:boolean, body:unknown, path:s
   return row.bucket==='expense-attachments' && row.path===path && typeof row.id==='string' && row.id.trim()
     ? row.id : null;
 }
+
+export type UncertainAttachmentWrite = {kind:'upload'|'remove';target:string};
+
+export function reconcileAttachmentWrite(change:UncertainAttachmentWrite, refreshed:readonly unknown[]) {
+  if (change.kind==='upload') return refreshed.some(candidate=>{
+    const row=candidate as {path?:unknown;bucket?:unknown}|null;
+    return row?.bucket==='expense-attachments' && row.path===change.target;
+  });
+  return !refreshed.some(candidate=>(candidate as {id?:unknown}|null)?.id===change.target);
+}
