@@ -4,12 +4,16 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
+import { recurringView, type RecurringView } from '@/lib/recurringScheduleFilter';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
 
 type Member = { userid: string; email: string | null };
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const display = (date: string) => date.split('-').reverse().join('/');
+const views: Record<RecurringView,string> = {
+  all:'Todas', due:'Prontas para lançar', upcoming:'Com vencimento futuro', paused:'Pausadas',
+};
 const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
 const button = 'rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
 
@@ -27,6 +31,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [view, setView] = useState<RecurringView>('all');
   const [refresh, setRefresh] = useState(0);
   const writingBlocked = uncertain || financialActionsBlocked({ archived, busy, loading, loadError });
 
@@ -107,6 +112,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
     }, 'Recorrência cadastrada.');
     if (ok) form.reset();
   }
+  const visible = !loading && !loadError && schedules ? recurringView(schedules, view, today) : [];
   return (
     <section aria-labelledby="recurring-title" className="space-y-5">
       <div>
@@ -154,11 +160,21 @@ export function RecurringPanel({ divvyId, members, archived }: {
         </form>
       )}
       {!loading && !loadError && schedules?.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
-      {truncated && <p className="text-sm">Exibindo as primeiras 100 recorrências.</p>}
-      {schedules?.map(s => (
+      {!loading && !loadError && Boolean(schedules?.length) && <div>
+        <label className="block max-w-xs text-sm font-medium">Filtrar recorrências
+          <select className={field} value={view} disabled={busy} onChange={event => setView(event.target.value as RecurringView)}>
+            {Object.entries(views).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <p role="status" className="text-sm text-gray-600">{visible.length
+          ? `${visible.length} de ${schedules!.length} recorrências carregadas.`
+          : 'Nenhuma das recorrências carregadas corresponde ao filtro.'}</p>
+      </div>}
+      {!loading && !loadError && truncated && <p className="text-sm">O filtro considera apenas as primeiras 100 recorrências carregadas.</p>}
+      {visible.map(s => (
         <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
           <h3 className="font-semibold break-words">{s.description} · {money.format(s.amount_cents / 100)}</h3>
-          <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {s.active ? 'Ativa' : 'Pausada'}</p>
+          <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {!s.active ? 'Pausada' : s.next_on <= today ? 'Pronta para lançar' : 'Ativa, vencimento futuro'}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
           <div className="flex flex-wrap gap-2">
             {s.active && <button type="button" className={button} disabled={writingBlocked || !today || s.next_on > today}

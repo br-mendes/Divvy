@@ -1,12 +1,15 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Button from '@/components/common/Button';
 import Input from '@/components/common/Input';
 import Link from 'next/link';
 import { toast } from 'react-hot-toast';
+import { sanitizeNextPath } from '@/lib/getURL';
+
+type Method = 'form' | 'google';
 
 export default function SignupPage() {
   const router = useRouter();
@@ -15,42 +18,66 @@ export default function SignupPage() {
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  const active = useRef<Method | null>(null);
+  const [pending, setPending] = useState<Method | null>(null);
+  const [submitError, setSubmitError] = useState('');
+  const [confirmError, setConfirmError] = useState('');
+  const confirmation = useRef<HTMLInputElement>(null);
+  const googleLoading = pending === 'google';
+
+  function begin(method: Method) {
+    if (active.current) return false;
+    active.current = method;
+    setPending(method);
+    setSubmitError('');
+    setConfirmError('');
+    return true;
+  }
+  function finish() {
+    active.current = null;
+    setPending(null);
+  }
+  function nextPath() {
+    const sp = new URLSearchParams(window.location.search);
+    const destination = sp.get('redirect') || sp.get('next');
+    return destination ? sanitizeNextPath(destination) : null;
+  }
+  function existingAccount(event: React.MouseEvent<HTMLAnchorElement>) {
+    const destination = nextPath();
+    if (!destination || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    router.push('/auth/login?redirect=' + encodeURIComponent(destination));
+  }
 
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
-
+    if (active.current) return;
+    setSubmitError('');
+    setConfirmError('');
     if (password !== confirmPassword) {
-      toast.error('As senhas não conferem');
-      setLoading(false);
+      setConfirmError('As senhas não conferem.');
+      confirmation.current?.focus();
       return;
     }
-
+    if (!begin('form')) return;
     try {
-      await signup(email, password, fullName);
-      toast.success('Conta criada! Verifique seu email.');
-      const sp = new URLSearchParams(window.location.search);
-      const redirect = sp.get('redirect') || sp.get('next');
-      const suffix = redirect ? `?redirect=${encodeURIComponent(redirect)}` : '';
-      router.push(`/auth/login${suffix}`);
-    } catch (err) {
-      toast.error((err as Error).message);
-    } finally {
-      setLoading(false);
+      const destination = nextPath();
+      await signup(email.trim(), password, fullName.trim());
+      toast.success('Confira seu e-mail para as instruções de confirmação.');
+      router.push('/auth/login' + (destination ? '?redirect=' + encodeURIComponent(destination) : ''));
+    } catch {
+      setSubmitError('Não foi possível concluir o cadastro. Se recebeu um e-mail de confirmação, siga as instruções nele antes de tentar novamente.');
+      finish();
     }
   }
 
   async function handleGoogleSignup() {
-    setGoogleLoading(true);
+    if (!begin('google')) return;
     try {
-      const sp = new URLSearchParams(window.location.search);
-      const next = sp.get('redirect') || sp.get('next') || '/dashboard';
-      await signInWithGoogle(next);
-    } catch (err) {
-      toast.error('Erro ao cadastrar com Google. Tente novamente.');
-      setGoogleLoading(false);
+      await signInWithGoogle(nextPath() ?? '/dashboard');
+    } catch {
+      setSubmitError('Não foi possível iniciar o cadastro com Google. Tente novamente ou use e-mail e senha.');
+      finish();
     }
   }
 
@@ -59,9 +86,12 @@ export default function SignupPage() {
       <h1 className="text-2xl font-bold text-gray-900 mb-2">Criar conta no Divvy</h1>
       <p className="text-gray-600 mb-6">Comece a organizar suas despesas em grupo</p>
 
-      <form onSubmit={handleSignup} className="space-y-4">
+      {submitError && <p role="alert" className="mb-4 text-sm text-red-700">{submitError}</p>}
+      <form onSubmit={handleSignup} className="space-y-4" aria-busy={pending !== null}>
         <Input
           label="Nome completo"
+          autoComplete="name"
+          disabled={pending !== null}
           value={fullName}
           onChange={(e) => setFullName(e.target.value)}
           placeholder="Seu nome"
@@ -70,6 +100,8 @@ export default function SignupPage() {
         <Input
           label="Email"
           type="email"
+          autoComplete="email"
+          disabled={pending !== null}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="seu@email.com"
@@ -78,8 +110,10 @@ export default function SignupPage() {
         <Input
           label="Senha"
           type="password"
+          autoComplete="new-password"
+          disabled={pending !== null}
           value={password}
-          onChange={(e) => setPassword(e.target.value)}
+          onChange={(e) => { setPassword(e.target.value); setConfirmError(''); }}
           placeholder="••••••••"
           showPasswordToggle
           required
@@ -87,13 +121,17 @@ export default function SignupPage() {
         <Input
           label="Confirmar senha"
           type="password"
+          autoComplete="new-password"
+          disabled={pending !== null}
           value={confirmPassword}
-          onChange={(e) => setConfirmPassword(e.target.value)}
+          ref={confirmation}
+          error={confirmError}
+          onChange={(e) => { setConfirmPassword(e.target.value); setConfirmError(''); }}
           placeholder="••••••••"
           showPasswordToggle
           required
         />
-        <Button type="submit" fullWidth loading={loading}>
+        <Button type="submit" fullWidth loading={pending === 'form'} disabled={pending !== null}>
           Criar conta
         </Button>
       </form>
@@ -113,6 +151,7 @@ export default function SignupPage() {
         fullWidth
         onClick={handleGoogleSignup}
         loading={googleLoading}
+        disabled={pending !== null}
         className="flex items-center justify-center gap-3 border-gray-300 hover:border-brand-300 transition-all"
       >
         {!googleLoading ? (
@@ -140,7 +179,7 @@ export default function SignupPage() {
 
       <div className="mt-6 text-center text-gray-600">
         Já tem conta?{' '}
-        <Link href="/auth/login" className="text-brand-600 font-semibold hover:underline">
+        <Link href="/auth/login" onClick={existingAccount} className="text-brand-600 font-semibold hover:underline">
           Fazer login
         </Link>
       </div>

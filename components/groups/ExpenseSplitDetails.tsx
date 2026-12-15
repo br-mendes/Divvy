@@ -6,12 +6,18 @@ import { hundredths } from '@/lib/splits';
 import { validExpenseSplits, type ExpenseSplit } from '@/lib/expenseSplitDetails';
 import { useCollectionRead } from './useCollectionRead';
 
-export function ExpenseSplitDetails({ groupId, expenseId, amount, names }: {
+type ExpenseSplitDetailsProps = {
   groupId: string;
   expenseId: string;
   amount: number;
   names: ReadonlyMap<string, string>;
-}) {
+};
+
+export function ExpenseSplitDetails(props: ExpenseSplitDetailsProps) {
+  return <ScopedExpenseSplitDetails key={JSON.stringify([props.groupId, props.expenseId])} {...props} />;
+}
+
+function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: ExpenseSplitDetailsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const group = encodeURIComponent(groupId), expense = encodeURIComponent(expenseId);
@@ -24,15 +30,14 @@ export function ExpenseSplitDetails({ groupId, expenseId, amount, names }: {
   const expected = hundredths(amount);
   return (
     <div className="mt-3 border-t pt-2">
-      <button type="button" className="text-sm underline" aria-expanded={open} aria-controls={id} onClick={() => setOpen(!open)}>
+      <button type="button" className="text-sm underline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((current) => !current)}>
         {open ? 'Ocultar rateio' : 'Ver rateio'}
       </button>
       <div id={id} hidden={!open} className="mt-2 space-y-2 text-sm">
-        {open && (state.kind === 'loading' ? <p role="status">Carregando o rateio…</p> : !rows ? (
-          <>
-            <p role="alert">Não foi possível consultar o rateio desta despesa.</p>
-            <button type="button" className="rounded border px-3 py-1" onClick={reload}>Tentar novamente</button>
-          </>
+        {open && (state.kind === 'loading' ? <p role="status">Carregando o rateio…</p> : state.kind === 'forbidden' ? (
+          <p role="alert">Você não tem acesso ao rateio desta despesa.</p>
+        ) : !rows ? (
+          <p role="alert">Não foi possível consultar o rateio desta despesa.</p>
         ) : rows.length === 0 ? <p>Não há rateio registrado para esta despesa.</p> : (
           <>
             <dl className="space-y-1">
@@ -47,10 +52,22 @@ export function ExpenseSplitDetails({ groupId, expenseId, amount, names }: {
               </div>
             </dl>
             {expected !== null && total !== expected && (
-              <p role="status">O total do rateio é diferente do valor listado. Recarregue as despesas para conferir.</p>
+              <p role="status">
+                O total do rateio é diferente do valor listado ({settlementMoney(expected)}). Recarregue as despesas para conferir.
+              </p>
             )}
           </>
         ))}
+        {open && state.kind !== 'forbidden' && (
+          <button
+            type="button"
+            className="rounded border px-3 py-1 aria-disabled:opacity-60"
+            aria-disabled={state.kind === 'loading'}
+            onClick={() => { if (state.kind !== 'loading') reload(); }}
+          >
+            {state.kind !== 'loading' && !rows ? 'Tentar novamente' : 'Recarregar rateio'}
+          </button>
+        )}
       </div>
     </div>
   );
