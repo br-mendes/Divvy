@@ -1,45 +1,61 @@
 'use client';
 
-import { useId, useMemo, useReducer, useState } from 'react';
+import { useEffect, useId, useReducer, useState } from 'react';
 import { useGroupPeriod } from '@/components/groups/useGroupPeriod';
-import { groupLast30Days, groupMonthRange, validateGroupPeriod } from '@/lib/groupPeriod';
+import { brasiliaGroupDay, groupAppliedPeriodLabel, groupLast30Days, groupMonthRange, validateGroupPeriod } from '@/lib/groupPeriod';
+
+const presets = [
+  { label: 'Mês atual', range: (now: Date) => groupMonthRange(0, now) },
+  { label: 'Mês anterior', range: (now: Date) => groupMonthRange(-1, now) },
+  { label: 'Últimos 30 dias', range: groupLast30Days },
+  { label: 'Tudo', range: () => ({ from: '', to: '' }) },
+];
 
 export function PeriodPicker() {
   const { from, to, setPeriod } = useGroupPeriod();
   const [reset, resetDraft] = useReducer((n: number) => n + 1, 0);
 
-  const presets = useMemo(() => {
-    const now = new Date();
-    return [
-      { label: 'Mês atual', ...groupMonthRange(0, now) },
-      { label: 'Mês anterior', ...groupMonthRange(-1, now) },
-      { label: 'Últimos 30 dias', ...groupLast30Days(now) },
-      { label: 'Tudo', from: '', to: '' },
-    ];
+  const [today, setToday] = useState<string | null>(null);
+  useEffect(() => {
+    const refresh = () => setToday(brasiliaGroupDay());
+    refresh();
+    const timer = window.setInterval(refresh, 60_000);
+    window.addEventListener('focus', refresh);
+    return () => { window.clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, []);
+  // Noon UTC is unambiguously on the same calendar day in Brasília.
+  const indicatorDay = today ? new Date(today + 'T12:00:00Z') : null;
 
   return (
     <fieldset className="border rounded p-3 space-y-2">
       <legend className="px-1 font-semibold">Período</legend>
       <div className="flex flex-wrap gap-2">
-        {presets.map((p) => (
+        {presets.map((p) => {
+          const marker = indicatorDay ? p.range(indicatorDay) : null;
+          const pressed = marker ? from === marker.from && to === marker.to : p.label === 'Tudo' && !from && !to;
+          return (
           <button
             key={p.label}
             className="border rounded px-3 py-1 text-sm aria-pressed:bg-gray-900 aria-pressed:text-white"
-            aria-pressed={from === p.from && to === p.to}
-            onClick={() => { resetDraft(); setPeriod(p.from, p.to); }}
+            aria-pressed={pressed}
+            onClick={() => {
+              const now = new Date();
+              const selected = p.range(now);
+              setToday(brasiliaGroupDay(now));
+              resetDraft();
+              setPeriod(selected.from, selected.to);
+            }}
             type="button"
           >
             {p.label}
           </button>
-        ))}
+          );
+        })}
       </div>
       <PeriodFields key={JSON.stringify([from, to, reset])} from={from} to={to} setPeriod={setPeriod} />
-      {(from || to) && (
-        <div role="status" className="text-xs opacity-70">
-          Aplicado: <b>{from || 'sem início'}</b> até <b>{to || 'sem fim'}</b>
-        </div>
-      )}
+      <div role="status" className="text-xs opacity-70">
+        Aplicado: <b>{groupAppliedPeriodLabel(from, to)}</b>. Atalhos pelo horário de Brasília.
+      </div>
     </fieldset>
   );
 }

@@ -1,7 +1,8 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
+import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, type SettlementReport } from '@/lib/settlementReport';
 import { settlementMoney } from '@/lib/settlement';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
@@ -25,6 +26,9 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const [busy,setBusy]=useState(false);
   const [refresh,setRefresh]=useState(0);
   const [showForm,setShowForm]=useState(false);
+  const [amount,setAmount]=useState('');
+  const amountHint=useId();
+  const cents=settlementAmount(amount);
   const request=useRef<{fingerprint:string;id:string}|null>(null);
   const locked=useRef(false);
   const writingBlocked=financialActionsBlocked({archived,busy,loading,loadError:historyError});
@@ -51,7 +55,7 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     return ()=>controller.abort();
   },[endpoint,refresh,view,pages]);
 
-  async function act(method:'POST'|'PATCH',payload:object,success:string,expected?:{id:string;status:State}) {
+  async function act(method:'POST'|'PATCH',payload:object,success:string,expected?:{id:string;status:State}|SettlementReport) {
     if(locked.current||writingBlocked||!data)return false;
     locked.current=true;
     setBusy(true);setError('');setNotice('');
@@ -59,7 +63,8 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
       const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const json=await r.json().catch(()=>null);
       if(!r.ok)throw new Error(json?.message||'Não foi possível concluir a operação.');
-      const receipt=settlementReceipt(json,expected);
+      const receipt=expected && 'recipient' in expected
+        ? confirmedSettlementReport(json,expected,data.currentUser) : settlementReceipt(json,expected);
       if(!receipt) throw new Error('O servidor não confirmou o acerto. Atualize o histórico antes de tentar novamente.');
       if(method==='POST'){
         setView('all');
@@ -80,15 +85,24 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
 
   async function report(e:FormEvent<HTMLFormElement>){
     e.preventDefault();
+    if (locked.current || writingBlocked || !data) return;
     const f=new FormData(e.currentTarget);
-    const values={recipient:f.get('recipient'),amount:f.get('amount'),paidOn:f.get('paidOn')};
-    const fingerprint=JSON.stringify(values);
+    const values=prepareSettlementReport({recipient:f.get('recipient'),amount:f.get('amount'),paidOn:f.get('paidOn')},data.today,data.currentUser);
+    if (!values || !recipients.some(member => member.userid === values.recipient)) {
+      setNotice('');
+      setError('Confira quem recebeu, o valor em reais e a data do pagamento.');
+      return;
+    }
+    const {recipient,amount,paidOn}=values;
+    const fingerprint=JSON.stringify([recipient,amount,paidOn]);
     if(request.current?.fingerprint!==fingerprint)request.current={fingerprint,id:crypto.randomUUID()};
-    if(await act('POST',{...values,requestId:request.current.id},'Acerto informado. Aguardando quem recebeu.')){
+    if(await act('POST',{recipient,amount,paidOn,requestId:request.current.id},'Acerto informado. Aguardando quem recebeu.',values)){
       request.current=null;
+      setAmount('');
       setShowForm(false);
     }
   }
+
   function decision(id:string,status:Exclude<State,'pending'>){
     void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status});
   }
@@ -117,7 +131,14 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
               {recipients.map(m=><option key={m.userid} value={m.userid}>{name(m.userid)}</option>)}
             </select>
           </label>
-          <label>Valor em reais<input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 59,90" required /></label>
+          <label>Valor em reais
+            <input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 1.234,56" value={amount}
+              onChange={event=>setAmount(event.target.value)} aria-describedby={amountHint} aria-invalid={Boolean(amount.trim() && !cents)} required />
+            <span id={amountHint} className="text-sm text-gray-600">
+              {cents ? 'Valor: '+settlementMoney(cents) : amount.trim()
+                ? 'Use um valor positivo em reais, com até duas casas decimais.' : '150 significa R$ 150,00.'}
+            </span>
+          </label>
           <label>Data do pagamento<input className={field} type="date" name="paidOn" defaultValue={data.today} max={data.today} min="2000-01-01" required /></label>
           <button type="submit" className={button}>Informar acerto</button>
         </fieldset>

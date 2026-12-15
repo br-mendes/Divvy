@@ -6,15 +6,38 @@ export function localDateISO(date: Date) {
   ].join('-');
 }
 
+const brasiliaCalendar = new Intl.DateTimeFormat('en-CA', {
+  timeZone: 'America/Sao_Paulo', year: 'numeric', month: '2-digit', day: '2-digit',
+});
+
+export function brasiliaGroupDay(now = new Date()) {
+  const parts = brasiliaCalendar.formatToParts(now);
+  return ['year','month','day'].map(key => parts.find(part => part.type === key)?.value).join('-');
+}
+
+const dateISO = (date: Date) => date.toISOString().slice(0,10);
+
 export function groupMonthRange(offset = 0, now = new Date()) {
-  const month = now.getMonth() + offset;
-  const year = now.getFullYear();
-  return { from: localDateISO(new Date(year,month,1)), to: localDateISO(new Date(year,month+1,0)) };
+  const day = new Date(brasiliaGroupDay(now) + 'T00:00:00Z');
+  const month = day.getUTCMonth() + offset;
+  const year = day.getUTCFullYear();
+  return { from: dateISO(new Date(Date.UTC(year,month,1))), to: dateISO(new Date(Date.UTC(year,month+1,0))) };
 }
 
 export function groupLast30Days(now = new Date()) {
-  const start = new Date(now.getFullYear(),now.getMonth(),now.getDate()-29);
-  return { from: localDateISO(start), to: localDateISO(now) };
+  const to = brasiliaGroupDay(now);
+  const start = new Date(to + 'T00:00:00Z');
+  start.setUTCDate(start.getUTCDate() - 29);
+  return { from: dateISO(start), to };
+}
+
+const display = (date: string) => date.split('-').reverse().join('/');
+export function groupAppliedPeriodLabel(from: string, to: string) {
+  if (validateGroupPeriod(from, to)) return 'Período inválido. Ajuste as datas.';
+  if (from && to) return `De ${display(from)} a ${display(to)}, inclusive`;
+  if (from) return `Desde ${display(from)}, inclusive`;
+  if (to) return `Até ${display(to)}, inclusive`;
+  return 'Todas as datas';
 }
 
 // Match the export's inclusive date-only interval and preserve optional bounds.
