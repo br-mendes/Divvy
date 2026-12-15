@@ -15,7 +15,14 @@ const dateLabel=(s:string)=>s.split('-').reverse().join('/');
 const button='rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 disabled:opacity-50';
 const field='w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
 
-export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:string;members:Member[];archived:boolean}) {
+type SettlementPanelProps = {divvyId:string;members:Member[];archived:boolean};
+type DecisionStatus = Exclude<State,'pending'>;
+
+export function SettlementPaymentsPanel(props:SettlementPanelProps) {
+  return <ScopedSettlementPaymentsPanel key={props.divvyId} {...props} />;
+}
+
+function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPanelProps) {
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
   const [data,setData]=useState<ReturnType<typeof readSettlementListing>>(null);
   const [error,setError]=useState('');
@@ -31,9 +38,14 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const [refresh,setRefresh]=useState(0);
   const [showForm,setShowForm]=useState(false);
   const [amount,setAmount]=useState('');
+  const [recipient,setRecipient]=useState('');
+  const [paidOn,setPaidOn]=useState<string|null>(null);
+  const [review,setReview]=useState<{id:string;status:DecisionStatus}|null>(null);
+  const reportFormId=useId();
+  const historyViewId=useId();
   const amountHint=useId();
   const cents=settlementAmount(amount);
-  const request=useRef<{fingerprint:string;id:string}|null>(null);
+  const requests=useRef(new Map<string,string>());
   const locked=useRef(false);
   const writingBlocked=financialActionsBlocked({archived,busy,loading,loadError:historyError});
   const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
@@ -99,17 +111,24 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
       setError('Confira quem recebeu, o valor em reais e a data do pagamento.');
       return;
     }
-    const {recipient,amount,paidOn}=values;
-    const fingerprint=JSON.stringify([recipient,amount,paidOn]);
-    if(request.current?.fingerprint!==fingerprint)request.current={fingerprint,id:crypto.randomUUID()};
-    if(await act('POST',{recipient,amount,paidOn,requestId:request.current.id},'Acerto informado. Aguardando quem recebeu.',values)){
-      request.current=null;
+    const fingerprint=JSON.stringify([values.recipient,values.amount,values.paidOn]);
+    let requestId=requests.current.get(fingerprint);
+    if(!requestId){
+      requestId=crypto.randomUUID();
+      requests.current.set(fingerprint,requestId);
+    }
+    if(await act('POST',{recipient:values.recipient,amount:values.amount,paidOn:values.paidOn,requestId},'Acerto informado. Aguardando quem recebeu.',values)){
+      requests.current.delete(fingerprint);
       setAmount('');
+      setRecipient('');
+      setPaidOn(null);
       setShowForm(false);
     }
   }
 
-  function decision(id:string,status:Exclude<State,'pending'>){
+  function decision(id:string,status:DecisionStatus){
+    if(locked.current||writingBlocked)return;
+    setReview(null);
     void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status});
   }
 
@@ -124,15 +143,16 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
     {historyError&&<button type="button" className={button} disabled={busy||loading} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
     {!!data&&!archived&&recipients.length>0&&(
-      <button className={button} type="button" aria-expanded={showForm} disabled={busy || (writingBlocked && !showForm)}
+      <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || (writingBlocked && !showForm)}
         onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
     )}
+    <div id={reportFormId} hidden={!showForm}>
     {!!data&&showForm&&!archived&&(
-      <form onSubmit={report} className="rounded-lg border border-gray-200 p-4">
+      <form onSubmit={report} aria-busy={busy} className="rounded-lg border border-gray-200 p-4">
         <fieldset disabled={writingBlocked} className="grid gap-3 sm:grid-cols-2">
           <legend className="font-semibold">Pagamento já feito</legend>
           <label className="sm:col-span-2">Quem recebeu
-            <select name="recipient" className={field} required defaultValue="">
+            <select name="recipient" className={field} required value={recipients.some(member=>member.userid===recipient)?recipient:''} onChange={event=>setRecipient(event.currentTarget.value)}>
               <option value="" disabled>Selecione um integrante</option>
               {recipients.map(m=><option key={m.userid} value={m.userid}>{name(m.userid)}</option>)}
             </select>
@@ -145,15 +165,17 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
                 ? 'Use um valor positivo em reais, com até duas casas decimais.' : '150 significa R$ 150,00.'}
             </span>
           </label>
-          <label>Data do pagamento<input className={field} type="date" name="paidOn" defaultValue={data.today} max={data.today} min="2000-01-01" required /></label>
-          <button type="submit" className={button}>Informar acerto</button>
+          <label>Data do pagamento<input className={field} type="date" name="paidOn" value={paidOn??data.today} onChange={event=>setPaidOn(event.currentTarget.value)} max={data.today} min="2000-01-01" required /></label>
+          <button type="submit" className={button}>{busy?'Registrando acerto…':'Informar acerto'}</button>
+          <button type="button" className={button} onClick={()=>{setAmount('');setRecipient('');setPaidOn(null);setError('');}}>Limpar formulário</button>
         </fieldset>
       </form>
     )}
+    </div>
     <div>
-      <label className="block max-w-xs text-sm font-medium" htmlFor="settlement-history-view">Mostrar no histórico</label>
-      <select id="settlement-history-view" className={field+' max-w-xs'} value={view} disabled={busy}
-        onChange={event=>{setLoading(true);setHistoryError('');setView(event.currentTarget.value as HistoryView);setPages([null]);}}>
+      <label className="block max-w-xs text-sm font-medium" htmlFor={historyViewId}>Mostrar no histórico</label>
+      <select id={historyViewId} className={field+' max-w-xs'} value={view} disabled={busy}
+        onChange={event=>{setLoading(true);setHistoryError('');setView(event.currentTarget.value as HistoryView);setReview(null);setPages([null]);}}>
         {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
       </select>
     </div>
@@ -177,23 +199,34 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
-        {!archived&&record.status==='pending'&&record.to_user_id===data.currentUser&&(
-          <div className="flex flex-wrap gap-2">
-            <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'confirmed')}>Confirmar recebimento</button>
-            <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'rejected')}>Recusar</button>
-          </div>
-        )}
-        {!archived&&record.status==='pending'&&record.from_user_id===data.currentUser&&(
-          <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'withdrawn')}>Cancelar registro</button>
+        {!archived&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
+          review?.id===record.id ? (
+            <div className="space-y-2">
+              <p className="text-sm">{review.status==='confirmed'?'O recebimento será registrado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,review.status)}>
+                  {review.status==='confirmed'?'Confirmar recebimento agora':review.status==='rejected'?'Confirmar recusa':'Confirmar cancelamento'}
+                </button>
+                <button type="button" className={button} autoFocus onClick={()=>setReview(null)}>Voltar sem alterar</button>
+              </div>
+            </div>
+          ) : record.to_user_id===data.currentUser ? (
+            <div className="flex flex-wrap gap-2">
+              <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'confirmed'})}>Confirmar recebimento</button>
+              <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'rejected'})}>Recusar</button>
+            </div>
+          ) : (
+            <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'withdrawn'})}>Cancelar registro</button>
+          )
         )}
       </article>
     ))}
     <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
       <button type="button" className={button} disabled={loading||busy||pages.length===1}
-        onClick={()=>{setLoading(true);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
+        onClick={()=>{setLoading(true);setReview(null);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
       <span className="text-sm" aria-live="polite" aria-atomic="true">Página {pages.length}</span>
       <button type="button" className={button} disabled={loading||busy||!!historyError||!data?.nextCursor}
-        onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setPages(p=>[...p,cursor]);}}}>Mais antigos</button>
+        onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setReview(null);setPages(p=>[...p,cursor]);}}}>Mais antigos</button>
     </nav>
   </section>;
 }

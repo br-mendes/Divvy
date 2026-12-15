@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
-import { searchGroups } from '@/lib/groupSearch';
+import { categoryDeletionUnconfirmed, categoryPanelView, type CategoryVisibility } from '@/lib/categoryPanelView';
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -53,7 +53,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const currentLoad = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
 
-  const [showArchived, setShowArchived] = useState(false);
+  const [visibility, setVisibility] = useState<CategoryVisibility>('active');
   const [query, setQuery] = useState('');
 
   // create
@@ -82,12 +82,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     });
   }, [items]);
 
-  const active = useMemo(() => sorted.filter((x) => !x.isarchived), [sorted]);
-  const archived = useMemo(() => sorted.filter((x) => x.isarchived), [sorted]);
+  const { active, archived, showActive, showArchived, activeMatches: visibleActive,
+    archivedMatches: visibleArchived, activePosition, shownCount } =
+    useMemo(() => categoryPanelView(sorted, query, visibility), [sorted, query, visibility]);
   const hasQuery = query.trim() !== '';
-  const visibleActive = useMemo(() => searchGroups(active, query), [active, query]);
-  const visibleArchived = useMemo(() => searchGroups(archived, query), [archived, query]);
-  const displayed = visibleActive.length + (showArchived ? visibleArchived.length : 0);
 
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
   const requestPending = loading || creating || busyId !== null;
@@ -199,9 +197,13 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
   async function removeCategoryConfirmed(c: Category) {
     await mutate(c.id,async()=>{
-      await requestCategoryApi(endpoint+'/'+encodeURIComponent(c.id),{method:'DELETE'});
+      try {
+        await requestCategoryApi(endpoint+'/'+encodeURIComponent(c.id),{method:'DELETE'});
+      } catch {
+        throw new Error(categoryDeletionUnconfirmed(c.name));
+      }
       setNotice({type:'success',message:'Categoria excluída.'});
-    });
+    },true);
   }
 
   async function move(categoryId: string, dir: 'up' | 'down') {
@@ -210,7 +212,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (!swap) return;
     await mutate(categoryId,async()=>{
       await jsonRequest(endpoint+'/reorder','POST',swap);
-      setNotice({type:'success',message:'Ordem atualizada.'});
+      setNotice({type:'success',message:`“${active.find(row => row.id === categoryId)?.name ?? 'Categoria'}” movida ${dir === 'up' ? 'para cima' : 'para baixo'}.`});
     },true);
   }
 
@@ -265,14 +267,15 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
           </button>
         </div>
 
-        <div className="flex items-center justify-between pt-2">
-          <label className="text-sm flex items-center gap-2">
-            <input
-              type="checkbox"
-              checked={showArchived}
-              onChange={(e) => setShowArchived(e.target.checked)}
-            />
-            Mostrar arquivadas
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
+          <label className="text-sm flex flex-wrap items-center gap-2">
+            Exibir
+            <select className="rounded border px-3 py-1" value={visibility} disabled={!!editingId}
+              onChange={event => setVisibility(event.currentTarget.value as CategoryVisibility)}>
+              <option value="active">Ativas ({active.length})</option>
+              <option value="archived">Arquivadas ({archived.length})</option>
+              <option value="all">Todas ({sorted.length})</option>
+            </select>
           </label>
 
           <button className="border rounded px-3 py-1" onClick={() => void load()} disabled={requestPending} type="button">
@@ -289,13 +292,14 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         {hasQuery && <button className="rounded border px-3 py-1" type="button" disabled={!!editingId}
           onClick={() => setQuery('')}>Limpar busca</button>}
         {hasQuery && !loading && !loadError && <p role="status" className="text-sm text-gray-600">
-          {displayed} {displayed === 1 ? 'categoria exibida' : 'categorias exibidas'}.
-          {!showArchived && visibleArchived.length > 0 ? ' Há resultados arquivados. Marque Mostrar arquivadas para vê-los.' : ''}
+          {shownCount} {shownCount === 1 ? 'categoria exibida' : 'categorias exibidas'}.
+          {!showArchived && visibleArchived.length > 0 ? ' Há resultados arquivados. Selecione Arquivadas ou Todas para vê-los.' : ''}
+          {!showActive && visibleActive.length > 0 ? ' Há resultados ativos. Selecione Ativas ou Todas para vê-los.' : ''}
         </p>}
       </div>
 
       {/* Active */}
-      <div className="border rounded p-4 space-y-3">
+      {showActive && <div className="border rounded p-4 space-y-3">
         <div className="font-semibold">Categorias ativas</div>
         <p id={orderingHelpId} className="text-xs opacity-70">{hasQuery ? 'Limpe a busca para reordenar as categorias.' : 'As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.'}</p>
 
@@ -304,12 +308,13 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         ) : (
           <div className="space-y-2">
             {visibleActive.map((c) => {
-              const index = active.findIndex(row => row.id === c.id);
+              const position = activePosition.get(c.id);
+              const index = (position ?? 0) - 1;
               const isEditing = editingId === c.id;
               const rowBusy = busyId === c.id;
 
               return (
-                <div key={c.id} className="border rounded p-3 flex items-center justify-between gap-3">
+                <div key={c.id} className="flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 flex items-center gap-3">
                     <div
                       className="w-3 h-3 rounded"
@@ -343,8 +348,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       </div>
                     ) : (
                       <div className="min-w-0">
-                        <div className="font-medium truncate">{c.name}</div>
-                        <div className="text-xs opacity-70">ordem: {c.sortorder ?? 'sem posição'}</div>
+                        <div className="break-words font-medium">{c.name}</div>
+                        <div className="text-xs opacity-70">Posição na lista ativa: {position} de {active.length}{c.sortorder == null ? ' · sem número de ordem' : ''}</div>
                       </div>
                     )}
                   </div>
@@ -421,7 +426,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             })}
           </div>
         )}
-      </div>
+      </div>}
 
       {/* Archived */}
       {showArchived && (
@@ -436,7 +441,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                 const rowBusy = busyId === c.id;
 
                 return (
-                  <div key={c.id} className="border rounded p-3 flex items-center justify-between gap-3">
+                  <div key={c.id} className="flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex items-center gap-3">
                       <div
                         className="w-3 h-3 rounded"
@@ -444,12 +449,12 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         aria-hidden
                       />
                       <div className="min-w-0">
-                        <div className="font-medium truncate">{c.name}</div>
+                        <div className="break-words font-medium">{c.name}</div>
                         <div className="text-xs opacity-70">arquivada</div>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-2">
+                    <div className="flex flex-wrap items-center gap-2">
                       <button
                         className="border rounded px-3 py-1"
                         onClick={() => toggleArchive(c)}
@@ -480,7 +485,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         title="Excluir categoria"
         description={
           confirm.cat
-            ? `Tem certeza que deseja excluir "${confirm.cat.name}"? Isso depende da policy (normalmente só o criador consegue).`
+            ? `Excluir “${confirm.cat.name}”? Se a intenção é só ocultá-la da lista ativa, escolha Arquivar em vez de excluir.`
             : undefined
         }
         confirmText="Excluir"

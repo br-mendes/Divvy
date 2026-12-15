@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useId } from 'react';
+import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -10,7 +11,13 @@ import { User, Camera, Trash2, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
 export default function ProfileForm({ allowAvatarChanges = false }: { allowAvatarChanges?: boolean }) {
-  const { user } = useAuth();
+  const { user, loading: authLoading } = useAuth();
+  return <ScopedProfileForm key={user?.id ?? ''} user={user} authLoading={authLoading} allowAvatarChanges={allowAvatarChanges} />;
+}
+
+function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
+  user: ReturnType<typeof useAuth>['user']; authLoading: boolean; allowAvatarChanges: boolean;
+}) {
   const id = useId();
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
   const savingName = useRef(false);
@@ -18,18 +25,23 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
   const [savedName, setSavedName] = useState('');
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retry, setRetry] = useState(0);
-  const [saveFeedback, setSaveFeedback] = useState<'idle' | 'saved' | 'unconfirmed'>('idle');
+  const [saveFeedback, setSaveFeedback] = useState<'idle' | 'saved' | 'unconfirmed' | 'not-saved' | 'check-error'>('idle');
   const [email, setEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [avatarLoading, setAvatarLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const emailInput = useRef<HTMLInputElement>(null);
+  const emailPending = useRef(false);
+  const [emailNotice, setEmailNotice] = useState('');
+  const [checkingName, setCheckingName] = useState(false);
 
   useEffect(() => {
     if (!user) return;
     let active = true;
     setLoadStatus('loading');
     setSaveFeedback('idle');
+    setEmailNotice('');
 
     async function loadProfileData() {
       if (!user) return;
@@ -148,11 +160,54 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
     }
   };
 
+  async function verifySavedName() {
+    if (!user || loadedUserId !== user.id || savingName.current) return;
+    const requested = name.trim();
+    savingName.current = true;
+    setCheckingName(true);
+    try {
+      const { data, error } = await supabase.from('userprofiles').select('id,displayname').eq('id',user.id).maybeSingle();
+      if (error || (data && data.id !== user.id)) throw new Error('Nome não confirmado');
+      if (data?.displayname === requested) {
+        setSavedName(requested);
+        setName(requested);
+        setSaveFeedback('saved');
+      } else {
+        setSaveFeedback('not-saved');
+      }
+    } catch {
+      setSaveFeedback('check-error');
+    } finally {
+      savingName.current = false;
+      setCheckingName(false);
+    }
+  }
+
+  async function copyEmail() {
+    if (!email || emailPending.current) return;
+    emailPending.current = true;
+    try {
+      await navigator.clipboard.writeText(email);
+      setEmailNotice('E-mail copiado.');
+    } catch {
+      emailInput.current?.focus();
+      emailInput.current?.select();
+      setEmailNotice('E-mail selecionado. Use a opção Copiar do seu dispositivo.');
+    } finally {
+      emailPending.current = false;
+    }
+  }
+
   if (loadStatus !== 'ready' || !user || loadedUserId !== user.id) {
     return (
       <div className="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-100 dark:border-dark-800 p-6 md:p-8">
         <h2 className="text-xl font-bold text-gray-900 dark:text-white mb-4">Dados Pessoais</h2>
-        {loadStatus === 'error' && user ? (
+        {!authLoading && !user ? (
+          <div className="space-y-2">
+            <p role="status">Sua sessão terminou. Entre novamente para abrir seu perfil.</p>
+            <Link className="underline" href="/auth/login?redirect=%2Fprofile">Entrar novamente</Link>
+          </div>
+        ) : loadStatus === 'error' && user ? (
           <>
             <p role="alert" className="mb-4">Não foi possível carregar os dados do perfil.</p>
             <Button type="button" onClick={() => setRetry((attempt) => attempt + 1)}>Tentar novamente</Button>
@@ -216,7 +271,7 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
         <p className="text-xs text-gray-400 mt-2">Clique na câmera para alterar</p>
       </div>}
 
-      <form onSubmit={handleSubmit} className="space-y-6" aria-busy={loading}>
+      <form onSubmit={handleSubmit} className="space-y-6" aria-busy={loading || checkingName}>
         <div className="grid md:grid-cols-2 gap-6">
           <div className="space-y-4">
               <Input
@@ -224,31 +279,30 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
                 label="Nome ou Apelido"
                 value={name}
                 onChange={(e) => { setName(e.target.value); setSaveFeedback('idle'); }}
-                disabled={loading}
+                disabled={loading || checkingName}
                 aria-describedby={`${id}-name-feedback`}
                 required
               />
           </div>
           <div>
-            <Input
-              id={`${id}-email`}
-              label="Email"
-              value={email}
-              readOnly
-              className="bg-gray-50 dark:bg-dark-800"
-            />
-            <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">O e-mail da conta não pode ser alterado aqui.</p>
+            <label htmlFor={`${id}-email`} className="mb-1 block text-sm font-medium">E-mail</label>
+            <input id={`${id}-email`} ref={emailInput} value={email} readOnly
+              aria-describedby={`${id}-email-help`}
+              className="w-full rounded-lg border border-gray-300 bg-gray-50 px-3 py-2 dark:bg-dark-800" />
+            <p id={`${id}-email-help`} className="mt-2 text-sm text-gray-600 dark:text-gray-400">O e-mail da conta não pode ser alterado aqui.</p>
+            {!!email && <button className="mt-2 text-sm underline" type="button" onClick={()=>void copyEmail()}>Copiar e-mail</button>}
+            <p role="status" className="text-sm text-gray-700 dark:text-gray-300">{emailNotice}</p>
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" isLoading={loading} disabled={loading || emptyName || !hasNameChanges}>
+          <Button type="submit" isLoading={loading} disabled={loading || checkingName || emptyName || !hasNameChanges || saveFeedback === 'unconfirmed' || saveFeedback === 'check-error'}>
             Salvar Alterações
           </Button>
           {hasNameChanges && (
             <button
               type="button"
               className="rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50"
-              disabled={loading}
+              disabled={loading || checkingName}
               onClick={() => { setName(savedName); setSaveFeedback('idle'); }}
             >
               Descartar edição
@@ -256,13 +310,18 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
           )}
         </div>
         <p id={`${id}-name-feedback`} role="status" className="text-sm text-gray-700 dark:text-gray-300">
-          {loading ? 'Salvando nome…' : saveFeedback === 'saved' ? 'Nome salvo.' : emptyName ? 'Informe um nome ou apelido para salvar.' : ''}
+          {checkingName ? 'Conferindo o nome salvo…' : loading ? 'Salvando nome…' : saveFeedback === 'saved' ? 'Nome salvo.' : emptyName ? 'Informe um nome ou apelido para salvar.' : ''}
         </p>
-        {saveFeedback === 'unconfirmed' && (
-          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
-            Não foi possível confirmar que o nome foi salvo. Sua edição foi mantida para você tentar novamente.
-          </p>
+        {(saveFeedback === 'unconfirmed' || saveFeedback === 'check-error') && (
+          <div className="space-y-2">
+            <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+              {saveFeedback === 'check-error' ? 'Não foi possível consultar o nome salvo. Sua edição foi mantida.'
+                : 'Não foi possível confirmar que o nome foi salvo. Confira antes de reenviar. Sua edição foi mantida.'}
+            </p>
+            <Button type="button" variant="outline" disabled={checkingName} onClick={()=>void verifySavedName()}>Conferir nome salvo</Button>
+          </div>
         )}
+        {saveFeedback === 'not-saved' && <p role="status" className="text-sm">O nome salvo ainda é diferente. Sua edição foi mantida; agora você pode tentar salvar novamente.</p>}
       </form>
     </div>
   );
