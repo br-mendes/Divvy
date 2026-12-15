@@ -4,7 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
 import { readBalanceListing } from '@/lib/balanceListing';
-import { balanceCalculatedAt, balancePresentation } from '@/lib/balancePresentation';
+import { balanceCalculatedAt, balancePresentation, balanceCurrency, filterBalanceMembers, type BalanceFilter } from '@/lib/balancePresentation';
 
 type BalancesPanelProps = {
   divvyId: string;
@@ -18,6 +18,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const from = params.get('from') || '';
   const to = params.get('to') || '';
   const [error, setError] = useState('');
+  const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
   const [retry, setRetry] = useState(0);
   const [loadedKey, setLoadedKey] = useState('');
   const key = [divvyId,from,to].join('|');
@@ -71,6 +72,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   }
 
   const { members, totalExpenses, calculatedAt: timestamp, settlement } = data;
+  const visible = filterBalanceMembers(members, balanceFilter);
   const { period, scope } = balancePresentation(from, to, settlement.basis);
   const calculatedAt = balanceCalculatedAt(timestamp);
 
@@ -84,8 +86,21 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       <SettlementProposal key={key} transfers={settlement.transfers} members={members}
         from={from} to={to} calculatedAt={timestamp} basis={settlement.basis} pendingCount={settlement.pendingCount} />
 
+      {members.length > 0 && <div className="space-y-1">
+        <label className="block max-w-xs text-sm font-medium">Filtrar participantes por saldo
+          <select className="mt-1 block w-full rounded border px-3 py-2" value={balanceFilter}
+            onChange={event => setBalanceFilter(event.currentTarget.value as BalanceFilter)}>
+            <option value="all">Todos</option><option value="credit">Créditos</option><option value="debit">Débitos</option><option value="zero">Saldo zero</option>
+          </select>
+        </label>
+        <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. O cálculo e a sugestão de acerto não mudam.</p>
+        {!visible.length && <div className="text-sm">
+          <p>Nenhum participante com este tipo de saldo.</p>
+          <button type="button" className="underline" onClick={()=>setBalanceFilter('all')}>Mostrar todos os saldos</button>
+        </div>}
+      </div>}
       <div className="space-y-2">
-        {members.map((member) => (
+        {visible.map((member) => (
           <div
             key={member.user_id}
             className={`p-4 rounded-lg border ${
@@ -96,10 +111,10 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
                   : 'bg-gray-50 border-gray-200'
             }`}
           >
-            <div className="flex justify-between items-center">
+            <div className="flex flex-wrap justify-between items-center gap-3">
               <div>
                 <div className="font-medium text-gray-900">{member.full_name}</div>
-                {member.email ? <div className="text-sm text-gray-500">{member.email}</div> : null}
+                {member.email ? <div className="break-all text-sm text-gray-500">{member.email}</div> : null}
                 {member.role && <div className="text-xs text-gray-500">Função: {member.role}</div>}
               </div>
               <div
@@ -114,10 +129,10 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
                 <div>
                   {member.net_balance > 0 ? 'Crédito' : member.net_balance < 0 ? 'Débito' : 'Saldo zero'}
                 </div>
-                <div className="text-lg">R$ {Math.abs(member.net_balance).toFixed(2)}</div>
-                <div className="text-sm">Pagou: R$ {member.total_paid.toFixed(2)}</div>
-                <div className="text-sm">Parcela: R$ {member.total_owes.toFixed(2)}</div>
-                {!!member.confirmed_adjustment&&<div className="text-sm">Acertos no saldo: {member.confirmed_adjustment>0?'+':'−'}R$ {Math.abs(member.confirmed_adjustment).toFixed(2)}</div>}
+                <div className="text-lg">{balanceCurrency(Math.abs(member.net_balance))}</div>
+                <div className="text-sm">Pagou: {balanceCurrency(member.total_paid)}</div>
+                <div className="text-sm">Parcela: {balanceCurrency(member.total_owes)}</div>
+                {!!member.confirmed_adjustment&&<div className="text-sm">Acertos no saldo: {member.confirmed_adjustment>0?'+':'−'}{balanceCurrency(Math.abs(member.confirmed_adjustment))}</div>}
               </div>
             </div>
           </div>

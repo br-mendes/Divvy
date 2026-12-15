@@ -2,7 +2,8 @@
 import type { createMutationGate } from '@/lib/mutationGate';
 import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
 import React, { useState, useEffect, useId } from 'react';
-import { localDateISO } from '@/lib/groupPeriod';
+import { brasiliaGroupDay } from '@/lib/groupPeriod';
+import { currentExpenseParticipants, exactExpenseReview } from '@/lib/expenseFormReview';
 import { expenseWriteResult } from '@/lib/expenseWriteResult';
 import { expenseAmountDecimal, formatExpenseAmount, parseExpenseAmount } from '@/lib/expenseAmountInput';
 
@@ -30,7 +31,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('food');
-  const [date, setDate] = useState(() => localDateISO(new Date()));
+  const [date, setDate] = useState(() => brasiliaGroupDay());
   const [payerId, setPayerId] = useState('');
   
   // Split State
@@ -46,6 +47,14 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const invalidAmount = amount.trim() !== '' && !amountCents;
 
   const [ready, setReady] = useState(!initialData);
+  const memberIds = React.useMemo(() => members.map(m => m.userid), [members]);
+  const selectedIds = React.useMemo(() => currentExpenseParticipants(memberIds, selectedParticipants), [memberIds, selectedParticipants]);
+  // Keep the existing order of selections for equal-allocation remainder cents.
+  const equalIds = React.useMemo(() => {
+    const current = new Set(selectedIds);
+    return [...selectedParticipants].filter(id => current.has(id));
+  }, [selectedIds, selectedParticipants]);
+  const exact = React.useMemo(() => exactExpenseReview(amountCents, memberIds, manualAmounts), [amountCents, memberIds, manualAmounts]);
   const allocation = React.useMemo(() => {
     const cents = amountCents;
     if (!cents) return null;
@@ -53,12 +62,10 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
       return byPercentage(cents, Object.fromEntries(members.map(m => [m.userid, manualPercentages[m.userid] || '0'])));
     }
     if (splitType === 'equal') {
-      return prepareSplits(cents, { mode: 'equal', userIds: [...selectedParticipants] });
+      return prepareSplits(cents, { mode: 'equal', userIds: equalIds });
     }
-    return prepareSplits(cents, { splits: members.map(m => ({
-      userid: m.userid, amount_cents: hundredths(manualAmounts[m.userid] || '0'),
-    })).filter(row => row.amount_cents !== 0) });
-  }, [amountCents, splitType, members, manualPercentages, selectedParticipants, manualAmounts]);
+    return exact.invalid.length ? null : prepareSplits(cents, { splits: exact.rows });
+  }, [amountCents, splitType, members, manualPercentages, equalIds, exact]);
   const preview = new Map(allocation?.map(r => [r.userid, r.amount_cents]));
 
   // Load Initial Data for Editing
@@ -239,7 +246,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
       {/* Split Logic */}
       <div className="border-t border-gray-100 dark:border-dark-700 pt-4">
          <label className="block text-sm font-bold mb-3 text-gray-900 dark:text-white">Como dividir?</label>
-         <div className="flex gap-2 mb-4 bg-gray-100 dark:bg-dark-800 p-1 rounded-lg w-fit">
+         <div className="flex flex-wrap gap-2 mb-4 bg-gray-100 dark:bg-dark-800 p-1 rounded-lg w-fit">
             {['equal', 'exact', 'percentage'].map(t => (
               <button 
                 key={t} 
@@ -257,6 +264,27 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
             ))}
          </div>
          
+         {splitType === 'equal' && (
+           <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
+             <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
+               disabled={!members.length || selectedIds.length === members.length}
+               onClick={() => setSelectedParticipants(new Set([...equalIds, ...memberIds]))}>
+               Marcar todos
+             </button>
+             <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
+               disabled={!selectedIds.length} onClick={() => setSelectedParticipants(new Set())}>Limpar seleção</button>
+             <span role="status">{selectedIds.length} de {members.length} participantes selecionados</span>
+           </div>
+         )}
+         {splitType === 'exact' && (
+           <p id={`${formId}-exact-help`} role="status" className="mb-2 text-sm text-gray-700">
+             {exact.invalid.length ? 'Confira os valores sinalizados. Exemplo: 35,50.'
+               : exact.difference === null || !amountCents ? 'Informe as parcelas em reais. Campos vazios não entram no rateio.'
+               : exact.difference > 0 ? `Faltam ${formatExpenseAmount(exact.difference)} para completar o rateio.`
+               : exact.difference < 0 ? `O rateio excede a despesa em ${formatExpenseAmount(-exact.difference)}.`
+               : 'As parcelas somam o valor da despesa.'}
+           </p>
+         )}
          <div className="space-y-2 max-h-60 overflow-y-auto p-2 bg-gray-50 dark:bg-dark-800/50 rounded-xl custom-scrollbar border border-gray-100 dark:border-dark-800">
              {members.map(m => (
                  <div key={m.userid} className="flex items-center justify-between p-2 hover:bg-white dark:hover:bg-dark-800 rounded-lg transition-colors">
@@ -288,12 +316,14 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                      
                      {splitType === 'exact' && (
                          <Input 
-                            type="number" 
-                            step="0.01" aria-label={`Valor de ${getMemberName(m.userid)}`}
+                            type="text" inputMode="decimal"
+                            aria-label={`Valor de ${getMemberName(m.userid)}`}
+                            aria-describedby={`${formId}-exact-help`}
+                            aria-invalid={exact.invalid.includes(m.userid) || undefined}
                             value={manualAmounts[m.userid] || ''} 
                             onChange={e => setManualAmounts({ ...manualAmounts, [m.userid]: e.target.value })} 
                             className="w-24 text-right text-sm py-1" 
-                            placeholder="0.00" 
+                            placeholder="0,00"
                          />
                      )}
                      

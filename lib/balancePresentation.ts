@@ -21,3 +21,12 @@ export function balanceCalculatedAt(timestamp?: string) {
   const instant = new Date(timestamp);
   return Number.isFinite(instant.getTime()) ? `${brasilia.format(instant)} (horário de Brasília)` : null;
 }
+
+export type BalanceFilter = 'all' | 'credit' | 'debit' | 'zero';
+export function filterBalanceMembers<T extends { net_balance: number }>(rows: T[], filter: BalanceFilter): T[] {
+  return filter === 'all' ? rows
+    : rows.filter(row => filter === 'credit' ? row.net_balance > 0 : filter === 'debit' ? row.net_balance < 0 : row.net_balance === 0);
+}
+
+const brl = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
+export const balanceCurrency = (value: number) => brl.format(Object.is(value, -0) ? 0 : value);

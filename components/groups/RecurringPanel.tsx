@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
@@ -8,6 +8,9 @@ import { eligibleSelectedParticipants, participantLimit } from '@/lib/recurringP
 import { recurringView, type RecurringView } from '@/lib/recurringScheduleFilter';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
+
+import { hundredths } from '@/lib/splits';
+import { recurringSplitPreview, recurringTextQuery } from '@/lib/recurringQueries';
 
 type Member = { userid: string; email: string | null };
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
@@ -32,11 +35,21 @@ export function RecurringPanel({ divvyId, members, archived }: {
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
+  const [scheduleQuery, setScheduleQuery] = useState('');
+  const [participantQuery, setParticipantQuery] = useState('');
+  const [amount, setAmount] = useState('');
+  const scheduleSearchId = useId();
+  const participantSearchId = useId();
+  const amountPreviewId = useId();
   const [view, setView] = useState<RecurringView>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const eligible = [...new Map(members.map(member => [member.userid,member])).values()];
   const eligibleIds = eligible.map(member => member.userid);
   const participants = eligibleSelectedParticipants(eligibleIds, selected);
+  const participantLabels = new Map(eligible.map((member, i) => [member.userid, member.email || 'Integrante ' + (i + 1)]));
+  const displayedParticipants = recurringTextQuery(eligible, participantQuery, member => participantLabels.get(member.userid) ?? '');
+  const cents = hundredths(amount);
+  const preview = recurringSplitPreview(cents, participants.length);
   const [refresh, setRefresh] = useState(0);
   const writingBlocked = uncertain || financialActionsBlocked({ archived, busy, loading, loadError });
 
@@ -115,9 +128,14 @@ export function RecurringPanel({ divvyId, members, archived }: {
       frequency: parsed.frequency, every: parsed.every, amountCents: parsed.amount_cents,
       startOn: parsed.start_on, participants: parsed.participant_ids,
     }, 'Recorrência cadastrada.');
-    if (ok) { form.reset(); setSelected(new Set()); }
+    if (ok) { form.reset(); setSelected(new Set()); setAmount(''); setParticipantQuery(''); }
   }
-  const visible = !loading && !loadError && schedules ? recurringView(schedules, view, today) : [];
+  const visible = !loading && !loadError && schedules
+    ? recurringTextQuery(recurringView(schedules, view, today), scheduleQuery, row => {
+        const category = Object.entries(recurringCategories).find(([key]) => key === row.category)?.[1] ?? row.category;
+        return row.description + ' ' + category;
+      })
+    : [];
   return (
     <section aria-labelledby="recurring-title" className="space-y-5">
       <div>
@@ -140,7 +158,10 @@ export function RecurringPanel({ divvyId, members, archived }: {
             <legend className="font-semibold">Nova recorrência</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>Descrição<input className={field} name="description" maxLength={200} required /></label>
-              <label>Valor em reais<input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 59,90" required /></label>
+              <label>Valor em reais
+                <input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 59,90"
+                  value={amount} onChange={event => setAmount(event.currentTarget.value)} aria-describedby={amountPreviewId} required />
+              </label>
               <label>Categoria
                 <select className={field} name="category" defaultValue="other">
                   {Object.entries(recurringCategories).map(([key, label]) => <option key={key} value={key}>{label}</option>)}
@@ -154,6 +175,15 @@ export function RecurringPanel({ divvyId, members, archived }: {
             </div>
             <fieldset className="space-y-1">
               <legend className="font-medium">Participantes do rateio</legend>
+              {eligible.length > 1 && <div className="space-y-1">
+                <label htmlFor={participantSearchId} className="block text-sm font-medium">Buscar participantes</label>
+                <div className="flex flex-wrap gap-2">
+                  <input id={participantSearchId} className={field+' min-w-0 flex-1'} type="search" value={participantQuery}
+                    onChange={event=>setParticipantQuery(event.currentTarget.value)} />
+                  {participantQuery && <button type="button" className={button} onClick={()=>setParticipantQuery('')}>Limpar busca de participantes</button>}
+                </div>
+                {participantQuery.trim() && <p className="text-xs text-gray-600">A busca não altera a seleção. “Selecionar todos” inclui os participantes ocultos.</p>}
+              </div>}
               {eligible.length > 0 && <div className="flex flex-wrap gap-2">
                 {eligible.length <= participantLimit && <button type="button" className={button}
                   disabled={participants.length === eligible.length} onClick={() => setSelected(new Set(eligibleIds))}>Selecionar todos</button>}
@@ -161,7 +191,8 @@ export function RecurringPanel({ divvyId, members, archived }: {
               </div>}
               <p role="status" className="text-sm text-gray-600">{participants.length} de {eligible.length} participantes selecionados.
                 {eligible.length > participantLimit ? ' Selecione até 100 integrantes.' : ''}</p>
-              {eligible.map((member, i) => <label key={member.userid} className="flex gap-2 break-all">
+              {eligible.length > 0 && displayedParticipants.length === 0 && <p className="text-sm">Nenhum participante corresponde à busca.</p>}
+              {displayedParticipants.map(member => <label key={member.userid} className="flex gap-2 break-all">
                 <input type="checkbox" checked={participants.includes(member.userid)}
                   disabled={participants.length >= participantLimit && !participants.includes(member.userid)}
                   onChange={event => {
@@ -173,16 +204,28 @@ export function RecurringPanel({ divvyId, members, archived }: {
                       return next;
                     });
                   }} />
-                {member.email || 'Integrante ' + (i + 1)}
+                {participantLabels.get(member.userid)}
               </label>)}
             </fieldset>
             {eligible.length === 0 && <p className="text-sm">Não há participantes disponíveis.</p>}
+            <p id={amountPreviewId} role="status" className="text-sm text-gray-700">
+              {preview ? (preview.extra === 0
+                ? 'Prévia do rateio: '+money.format(preview.base/100)+' por pessoa.'
+                : 'Prévia do rateio: '+preview.baseCount+' × '+money.format(preview.base/100)+' e '+preview.extra+' × '+money.format((preview.base+1)/100)+'.')
+                : 'Informe um valor válido e escolha os participantes para ver a prévia do rateio.'}
+            </p>
             <button type="submit" disabled={participants.length === 0} className={button + ' bg-black text-white'}>Cadastrar</button>
           </fieldset>
         </form>
       )}
       {!loading && !loadError && schedules?.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
-      {!loading && !loadError && Boolean(schedules?.length) && <div>
+      {!loading && !loadError && Boolean(schedules?.length) && <div className="space-y-2">
+        <label htmlFor={scheduleSearchId} className="block text-sm font-medium">Buscar recorrências</label>
+        <div className="flex max-w-md flex-wrap gap-2">
+          <input id={scheduleSearchId} className={field+' min-w-0 flex-1'} type="search" value={scheduleQuery}
+            onChange={event=>setScheduleQuery(event.currentTarget.value)} placeholder="Descrição ou categoria" />
+          {scheduleQuery && <button type="button" className={button} onClick={()=>setScheduleQuery('')}>Limpar busca de recorrências</button>}
+        </div>
         <label className="block max-w-xs text-sm font-medium">Filtrar recorrências
           <select className={field} value={view} disabled={busy} onChange={event => setView(event.target.value as RecurringView)}>
             {Object.entries(views).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
@@ -190,7 +233,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
         </label>
         <p role="status" className="text-sm text-gray-600">{visible.length
           ? `${visible.length} de ${schedules!.length} recorrências carregadas.`
-          : 'Nenhuma das recorrências carregadas corresponde ao filtro.'}</p>
+          : 'Nenhuma das recorrências carregadas corresponde à busca e aos filtros.'}</p>
       </div>}
       {!loading && !loadError && truncated && <p className="text-sm">O filtro considera apenas as primeiras 100 recorrências carregadas.</p>}
       {visible.map(s => (

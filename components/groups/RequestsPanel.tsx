@@ -1,9 +1,10 @@
 'use client';
 
-import { useMemo, useRef, useState } from 'react';
+import { useId, useMemo, useRef, useState } from 'react';
 import { readCollection } from '@/lib/collectionRead';
 import { matchesRecordedDecision, type RequestDecision } from '@/lib/requestDecision';
 import { useCollectionRead } from './useCollectionRead';
+import { filterRequestHistory, requestHistoryDate, requestStatusLabels, type RequestStatus } from '@/lib/requestHistoryPresentation';
 import { Notice } from '@/components/common/Notice';
 
 type ReqRow = {
@@ -27,6 +28,12 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
   const [busyId, setBusyId] = useState<string | null>(null);
   const sending = useRef(false);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set());
+
+  const statusId = useId();
+  const [filter, setFilter] = useState<{ groupId: string; status: RequestStatus | 'all' }>({groupId: divvyId, status: 'all'});
+  const selected = filter.groupId === divvyId ? filter.status : 'all';
+  const rows = state.kind === 'ready' ? state.rows : [];
+  const visible = filterRequestHistory(rows, selected);
 
   const emailById = useMemo(() => {
     const m = new Map<string, string>();
@@ -68,7 +75,7 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
       <div className="border rounded p-4 space-y-2">
         <div className="font-semibold">Solicitações</div>
         <div className="text-sm opacity-70">
-          Aqui aparecem pedidos pendentes (ex.: remover membro) para aprovação.
+          Acompanhe os pedidos pendentes e consulte as decisões anteriores.
         </div>
         <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || busyId !== null}>
           Recarregar
@@ -85,17 +92,28 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
         <div className="opacity-70">Nenhuma solicitação.</div>
       ) : (
         <div className="space-y-2">
-          {state.rows.map((r) => (
-            <div key={r.id} className="border rounded p-3 flex items-center justify-between gap-3">
+          <div className="flex flex-wrap items-center gap-2 text-sm">
+            <label htmlFor={statusId}>Status da solicitação</label>
+            <select id={statusId} value={selected} onChange={event => setFilter({ groupId: divvyId, status: event.target.value as RequestStatus | 'all' })} className="rounded border bg-transparent px-2 py-1">
+              <option value="all">Todos</option>
+              {(Object.keys(requestStatusLabels) as RequestStatus[]).map(status => <option key={status} value={status}>{requestStatusLabels[status]}</option>)}
+            </select>
+            <span role="status">{visible.length} de {rows.length} solicitações exibidas.</span>
+          </div>
+          {!visible.length && <p>Nenhuma solicitação corresponde ao status selecionado.</p>}
+          {visible.map((r) => (
+
+            <div key={r.id} className="border rounded p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-medium truncate">
                   {r.type === 'remove_member' ? 'Remover membro' : r.type}
-                  {r.status !== 'pending' ? ` • ${r.status}` : ''}
+                  {' • '}{requestStatusLabels[r.status] ?? 'Status não informado'}
                 </div>
-                <div className="text-xs opacity-70">
-                  por <b>{emailById.get(r.requested_by) ?? r.requested_by}</b> → alvo{' '}
-                  <b>{emailById.get(r.target_userid) ?? r.target_userid}</b>
-                  {r.reason ? ` • ${r.reason}` : ''}
+                <div className="space-y-1 break-words text-xs opacity-70">
+                  <p>Solicitado por: <b>{emailById.get(r.requested_by) ?? 'Não identificado na lista atual'}</b></p>
+                  <p>Membro indicado: <b>{emailById.get(r.target_userid) ?? 'Não identificado na lista atual'}</b></p>
+                  {r.reason && <p>Motivo: {r.reason}</p>}
+                  {requestHistoryDate(r.createdat) && <p>Solicitado em: <time dateTime={r.createdat}>{requestHistoryDate(r.createdat)}</time> (Brasília)</p>}
                 </div>
               </div>
 
