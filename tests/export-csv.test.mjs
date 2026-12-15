@@ -25,7 +25,7 @@ const group = '12345678-1234-1234-1234-123456789abc';
 const row = { id:'001', date:'2026-12-14', description:'Café; "mesa"\nlivre', category:'Viagem', amount:12.05, currency:'BRL', locked:true };
 const request = (query='', id=group) => GET(new Request('https://example.test/export.csv'+query), {params:Promise.resolve({divvyId:id})});
 
-function stub({signedIn=true, member=true, rows=[], counts, verbose=false}={}) {
+function stub({signedIn=true, member=true, rows=[], counts, readPage, verbose=false}={}) {
   const calls=[];
   let countReads=0;
   globalThis.divvyCsvFixture={
@@ -46,11 +46,11 @@ function stub({signedIn=true, member=true, rows=[], counts, verbose=false}={}) {
         if(lo)list=list.filter(x=>x.date>=lo);
         if(hi)list=list.filter(x=>x.date<=hi);
         if(call.clauses.find(x=>x[0]==='select')[2]?.head){
-          return resolve({error:null,count:counts?.[countReads++]??list.length});
+          return resolve({error:null,count:counts ? counts[countReads++] : list.length});
         }
         if(cursor)list=list.filter(x=>x.id>cursor);
         const limit=call.clauses.find(x=>x[0]==='limit')[1];
-        resolve({error:null,data:list.slice(0,verbose?Math.min(limit,100):limit)});
+        resolve({error:null,data:readPage ? readPage() : list.slice(0,verbose?Math.min(limit,100):limit)});
       };
       return query;
     },
@@ -126,4 +126,29 @@ test('arquivo CSV identifica o período sem mudar o nome de uma exportação sem
   const bad = await request('?to=2026-02-30');
   assert.equal(bad.status,400);
   assert.equal(bad.headers.get('content-disposition'),null);
+});
+
+test('CSV refuses malformed counts and pages instead of emitting an incomplete attachment', async () => {
+  const assertIncomplete = async () => {
+    const response = await request();
+    assert.equal(response.status,503);
+    assert.equal(response.headers.get('content-disposition'),null);
+    assert.equal((await response.json()).message,'Não foi possível exportar todas as despesas. Tente novamente.');
+  };
+  for(const count of [undefined, null, -1, 1.5, '0']) {
+    stub({counts:[count,count]});
+    await assertIncomplete();
+  }
+  for(const data of [null, {}, [], [null], [{...row,id:null}], [{...row,id:' '}], Array(201).fill(row)]) {
+    stub({counts:[201,201],readPage:()=>data});
+    await assertIncomplete();
+  }
+});
+
+test('CSV still allows a confirmed empty export with the original header', async () => {
+  stub({counts:[0,0]});
+  const response = await request();
+  assert.equal(response.status,200);
+  assert.match(response.headers.get('content-disposition'),/^attachment;/);
+  assert.equal(await response.text(),expenseCsvHeader.replace(/^\uFEFF/,''));
 });

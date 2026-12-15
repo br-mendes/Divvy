@@ -18,7 +18,7 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
   const [savedName, setSavedName] = useState('');
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retry, setRetry] = useState(0);
-  const [saved, setSaved] = useState(false);
+  const [saveFeedback, setSaveFeedback] = useState<'idle' | 'saved' | 'unconfirmed'>('idle');
   const [email, setEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
@@ -29,7 +29,7 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
     if (!user) return;
     let active = true;
     setLoadStatus('loading');
-    setSaved(false);
+    setSaveFeedback('idle');
 
     async function loadProfileData() {
       if (!user) return;
@@ -118,7 +118,7 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
     e.preventDefault();
     const nextName = name.trim();
     if (!user || loadStatus !== 'ready' || loadedUserId !== user.id || savingName.current || !nextName || nextName === savedName) return;
-    setSaved(false);
+    setSaveFeedback('idle');
     savingName.current = true;
     setLoading(true);
     try {
@@ -139,9 +139,9 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
       }
       setSavedName(nextName);
       setName(nextName);
-      setSaved(true);
+      setSaveFeedback('saved');
     } catch {
-      toast.error('Não foi possível salvar o nome. Tente novamente.');
+      setSaveFeedback('unconfirmed');
     } finally {
       savingName.current = false;
       setLoading(false);
@@ -163,6 +163,9 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
       </div>
     );
   }
+
+  const hasNameChanges = name.trim() !== savedName;
+  const emptyName = !name.trim();
 
   return (
     <div className="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-100 dark:border-dark-800 p-6 md:p-8">
@@ -213,15 +216,16 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
         <p className="text-xs text-gray-400 mt-2">Clique na câmera para alterar</p>
       </div>}
 
-      <form onSubmit={handleSubmit} className="space-y-6">
+      <form onSubmit={handleSubmit} className="space-y-6" aria-busy={loading}>
         <div className="grid md:grid-cols-2 gap-6">
           <div className="space-y-4">
               <Input
                 id={`${id}-name`}
                 label="Nome ou Apelido"
                 value={name}
-                onChange={(e) => { setName(e.target.value); setSaved(false); }}
+                onChange={(e) => { setName(e.target.value); setSaveFeedback('idle'); }}
                 disabled={loading}
+                aria-describedby={`${id}-name-feedback`}
                 required
               />
           </div>
@@ -236,10 +240,29 @@ export default function ProfileForm({ allowAvatarChanges = false }: { allowAvata
             <p className="mt-2 text-sm text-gray-600 dark:text-gray-400">O e-mail da conta não pode ser alterado aqui.</p>
           </div>
         </div>
-        <Button type="submit" isLoading={loading} disabled={!name.trim() || name.trim() === savedName}>
-          Salvar Alterações
-        </Button>
-        <p role="status" className="text-sm text-gray-700 dark:text-gray-300">{saved ? 'Nome salvo.' : ''}</p>
+        <div className="flex flex-wrap gap-2">
+          <Button type="submit" isLoading={loading} disabled={loading || emptyName || !hasNameChanges}>
+            Salvar Alterações
+          </Button>
+          {hasNameChanges && (
+            <button
+              type="button"
+              className="rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50"
+              disabled={loading}
+              onClick={() => { setName(savedName); setSaveFeedback('idle'); }}
+            >
+              Descartar edição
+            </button>
+          )}
+        </div>
+        <p id={`${id}-name-feedback`} role="status" className="text-sm text-gray-700 dark:text-gray-300">
+          {loading ? 'Salvando nome…' : saveFeedback === 'saved' ? 'Nome salvo.' : emptyName ? 'Informe um nome ou apelido para salvar.' : ''}
+        </p>
+        {saveFeedback === 'unconfirmed' && (
+          <p role="alert" className="text-sm text-red-700 dark:text-red-300">
+            Não foi possível confirmar que o nome foi salvo. Sua edição foi mantida para você tentar novamente.
+          </p>
+        )}
       </form>
     </div>
   );

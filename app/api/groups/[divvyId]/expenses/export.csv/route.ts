@@ -35,7 +35,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ divvyId:
   const { count, error } = await countQuery();
   const incomplete = () => failure(503, 'Não foi possível exportar todas as despesas. Tente novamente.');
   const tooLarge = () => failure(413, 'Este período tem muitas despesas. Selecione um período menor e tente novamente.');
-  if (error || count === null) return incomplete();
+  if (error || typeof count !== 'number' || !Number.isSafeInteger(count) || count < 0) return incomplete();
   if (count > maxRows) return tooLarge();
   const output: { id: string; date: string | null; csv: string }[] = [];
   let cursor: string | null = null;
@@ -47,9 +47,10 @@ export async function GET(req: Request, { params }: { params: Promise<{ divvyId:
     if (period.from) query = query.gte('date', period.from);
     if (period.to) query = query.lte('date', period.to);
     const page = await query;
-    if (page.error || !page.data.length || output.length + page.data.length > count) return incomplete();
+    if (page.error || !Array.isArray(page.data) || page.data.length === 0
+        || page.data.length > pageSize || output.length + page.data.length > count) return incomplete();
     for (const row of page.data) {
-      if (cursor && row.id <= cursor) return incomplete();
+      if (!row || typeof row.id !== 'string' || !row.id.trim() || (cursor && row.id <= cursor)) return incomplete();
       cursor = row.id;
       let csv: string;
       try { csv = expenseCsvLine(row); } catch { return incomplete(); }
