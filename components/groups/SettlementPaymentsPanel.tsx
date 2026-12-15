@@ -6,6 +6,7 @@ import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, t
 import { pendingPaymentMessage, sameReportForReview } from '@/lib/settlementPaymentPresentation';
 import { searchSettlementPage } from '@/lib/settlementPageSearch';
 import { settlementMoney } from '@/lib/settlement';
+import { filterSettlementDirection, settlementDirections, visibleSettlementMoney, visibleSettlementTotals, type SettlementDirection } from '@/lib/settlementVisibleHistory';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
 import { readSettlementListing, type SettlementState as State } from '@/lib/settlementListing';
@@ -30,6 +31,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const [historyError,setHistoryError]=useState('');
   const [loading,setLoading]=useState(true);
   const [historySearch,setHistorySearch]=useState('');
+  const [direction,setDirection]=useState<SettlementDirection>('all');
+  const historyDirectionId=useId();
   const historySearchId=useId();
   const historySearchHint=useId();
   const [view,setView]=useState<HistoryView>('all');
@@ -62,7 +65,9 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
   const pageRecords=data?.records??[];
-  const visibleRecords=searchSettlementPage(pageRecords,historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
+  const visibleRecords=searchSettlementPage(data?filterSettlementDirection(pageRecords,data.currentUser,direction):[],historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
+  const visibleTotals=visibleSettlementTotals(visibleRecords);
+  const hasPageFilters=direction!=='all'||Boolean(historySearch.trim());
 
   useEffect(()=> {
     const controller=new AbortController();
@@ -121,6 +126,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       if(method==='POST'){
         setView('all');
         setHistorySearch('');
+        setDirection('all');
         setPages([null]);
       }
       setNotice(method==='POST'&&receipt.status!=='pending'?'Este acerto já foi registrado. Confira o estado no histórico.':success);
@@ -203,7 +209,6 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
-    {historyError&&<button type="button" className={button} disabled={busy||loading} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
     {!!data&&!archived&&recipients.length>0&&(
       <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || (writingBlocked && !showForm)}
         onClick={()=>{setReportReview(null);setShowForm(v=>!v);}}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
@@ -246,11 +251,22 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       </section>
     )}
     </div>
-    <div>
+    <div className="flex flex-wrap items-end gap-2">
+      <div>
       <label className="block max-w-xs text-sm font-medium" htmlFor={historyViewId}>Mostrar no histórico</label>
       <select id={historyViewId} className={field+' max-w-xs'} value={view} disabled={busy}
         onChange={event=>{setLoading(true);setHistoryError('');setView(event.currentTarget.value as HistoryView);setReview(null);setPages([null]);}}>
         {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+      </select>
+      </div>
+      <button type="button" className={button} disabled={busy||loading}
+        onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>{historyError?'Tentar carregar novamente':'Atualizar página do histórico'}</button>
+    </div>
+    <div>
+      <label className="block max-w-xs text-sm font-medium" htmlFor={historyDirectionId}>Participação nesta página</label>
+      <select id={historyDirectionId} className={field+' max-w-xs'} value={direction} disabled={busy}
+        onChange={event=>{setReview(null);setDirection(event.currentTarget.value as SettlementDirection);}}>
+        {Object.entries(settlementDirections).map(([key,label])=><option key={key} value={key}>{label}</option>)}
       </select>
     </div>
     <div className="max-w-md space-y-1">
@@ -266,9 +282,17 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     {loading&&<p role="status">Carregando acertos…</p>}
     <p role="status" className="text-sm text-gray-700">
       {!loading&&!historyError&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
-        : historySearch.trim() ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
-          : 'Nenhum acerto corresponde à busca nesta página.') : '')}
+        : hasPageFilters ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
+          : 'Nenhum acerto corresponde aos filtros nesta página.') : '')}
     </p>
+    {!loading&&!historyError&&data&&visibleRecords.length>0&&<div aria-label="Valores dos acertos exibidos" className="rounded-lg border border-gray-200 p-3 text-sm">
+      <p className="font-semibold">Valores dos acertos exibidos</p>
+      <dl className="mt-1 flex flex-wrap gap-x-4 gap-y-1">
+        <div><dt className="inline">Confirmados: </dt><dd className="inline font-semibold">{visibleSettlementMoney(visibleTotals.confirmed)}</dd></div>
+        <div><dt className="inline">Aguardando confirmação: </dt><dd className="inline font-semibold">{visibleSettlementMoney(visibleTotals.pending)}</dd></div>
+      </dl>
+      <p className="mt-1 text-gray-600">Soma apenas desta página com os filtros atuais. Não é o saldo do grupo; recusados e cancelados não entram na soma.</p>
+    </div>}
     {!loading&&!historyError&&data&&visibleRecords.map(record=>(
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
