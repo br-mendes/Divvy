@@ -66,6 +66,9 @@ test('groups active-only shortcut clears the previous query, resets pagination a
     '@/lib/groupCardPresentation': { groupCardDate: () => null, groupCardMemberLabel: () => null },
     '@/lib/groupPagination': { paginateGroups },
     '@/lib/groupSearch': { filterGroupStatus, searchGroups },
+    '@/lib/dashboardBrowsing': { dashboardTypeOptions:()=>[],filterDashboardType:rows=>rows },
+    '@/lib/dashboardActiveSort': { sortActiveDashboardGroups:rows=>rows },
+    '@/lib/dashboardGroupPresentation': { dashboardGroupTypeLabel:()=>null },
   });
   const tree = GroupsListClient({ monthly: true });
   const card = nodes(tree, n => n.type === summary)[0];

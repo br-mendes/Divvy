@@ -6,8 +6,8 @@ import { nextRecurrenceLabel, recurringListingPresentation } from '@/lib/recurre
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
-import { eligibleSelectedParticipants, participantLimit } from '@/lib/recurringParticipants';
-import { recurringView, type RecurringView } from '@/lib/recurringScheduleFilter';
+import { addMatchingRecurringParticipants, eligibleSelectedParticipants, participantLimit } from '@/lib/recurringParticipants';
+import { recurringView, sortRecurringSchedules, type RecurringSort, type RecurringView } from '@/lib/recurringScheduleFilter';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
 
@@ -44,6 +44,7 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   const scheduleSearchId = useId();
   const participantSearchId = useId();
   const amountPreviewId = useId();
+  const [order, setOrder] = useState<RecurringSort>('date');
   const [view, setView] = useState<RecurringView>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const eligible = [...new Map(members.map(member => [member.userid,member])).values()];
@@ -51,6 +52,8 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   const participants = eligibleSelectedParticipants(eligibleIds, selected);
   const participantLabels = new Map(eligible.map((member, i) => [member.userid, member.email || 'Integrante ' + (i + 1)]));
   const displayedParticipants = recurringTextQuery(eligible, participantQuery, member => participantLabels.get(member.userid) ?? '');
+  const matchingIds = new Set(displayedParticipants.map(member => member.userid));
+  const selectedCountInSearch = participants.filter(id => matchingIds.has(id)).length;
   const cents = hundredths(amount);
   const preview = recurringSplitPreview(cents, participants.length);
   const [refresh, setRefresh] = useState(0);
@@ -135,10 +138,10 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   }
   const listingPresentation = recurringListingPresentation(schedules?.length, loading, loadError);
   const visible = listingPresentation.rows && schedules
-    ? recurringTextQuery(recurringView(schedules, view, today), scheduleQuery, row => {
+    ? sortRecurringSchedules(recurringTextQuery(recurringView(schedules, view, today), scheduleQuery, row => {
         const category = Object.entries(recurringCategories).find(([key]) => key === row.category)?.[1] ?? row.category;
         return row.description + ' ' + category;
-      })
+      }), order)
     : [];
   return (
     <section aria-labelledby="recurring-title" className="space-y-5">
@@ -193,6 +196,9 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
               {eligible.length > 0 && <div className="flex flex-wrap gap-2">
                 {eligible.length <= participantLimit && <button type="button" className={button}
                   disabled={participants.length === eligible.length} onClick={() => setSelected(new Set(eligibleIds))}>Selecionar todos</button>}
+                {!!participantQuery.trim() && !!matchingIds.size && <button type="button" className={button}
+                  disabled={selectedCountInSearch === matchingIds.size || participants.length >= participantLimit}
+                  onClick={() => setSelected(previous => addMatchingRecurringParticipants(eligibleIds, previous, matchingIds))}>Adicionar resultados da busca</button>}
                 <button type="button" className={button} disabled={!participants.length} onClick={() => setSelected(new Set())}>Limpar seleção</button>
               </div>}
               <p role="status" className="text-sm text-gray-600">{participants.length} de {eligible.length} participantes selecionados.
@@ -235,6 +241,13 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
         <label className="block max-w-xs text-sm font-medium">Filtrar recorrências
           <select className={field} value={view} disabled={busy} onChange={event => setView(event.target.value as RecurringView)}>
             {Object.entries(views).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="block max-w-xs text-sm font-medium">Ordenar recorrências
+          <select className={field} value={order} onChange={event => setOrder(event.currentTarget.value as RecurringSort)}>
+            <option value="date">Data de referência (mais antiga primeiro)</option>
+            <option value="description">Descrição (A–Z)</option>
+            <option value="amount">Valor (maior primeiro)</option>
           </select>
         </label>
         <p role="status" className="text-sm text-gray-600">{visible.length

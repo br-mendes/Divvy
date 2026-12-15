@@ -10,6 +10,17 @@ export function profileNameDraft(raw: string, saved: string) {
   return { value, length, error, changed: value !== saved, hasDraft: raw !== saved };
 }
 
+/** Keep the same visible baseline on initial load and after an uncertain save. */
+export function profileVisibleName(
+  row: { displayname?: unknown; fullname?: unknown } | null | undefined,
+  authFallback: unknown,
+): string {
+  for (const raw of [row?.displayname, row?.fullname, authFallback]) {
+    if (typeof raw === 'string' && raw.trim()) return raw.trim();
+  }
+  return '';
+}
+
 export function profileNameReceipt(
   row: unknown, userId: string, submittedName: string,
 ): 'confirmed' | 'different' | 'invalid' {

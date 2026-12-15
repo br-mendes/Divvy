@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {profileNameDraft,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods} from '../lib/profileSettingsView.ts';
+import {profileNameDraft,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods,profileVisibleName} from '../lib/profileSettingsView.ts';
 
 test('name guidance separates spaces-only changes from a saveable Unicode draft',()=>{
   assert.deepEqual(profileNameDraft('  João  ','João'),{value:'João',length:4,error:null,changed:false,hasDraft:true});
@@ -23,4 +23,12 @@ test('sign-in hints only name known providers and prefer linked identity data',(
   assert.deepEqual(profileSignInMethods({identities:[],app_metadata:{provider:'google'}}),[]);
   assert.deepEqual(profileSignInMethods({app_metadata:{provider:'google',providers:['email',42]}}),['Google','E-mail']);
   assert.deepEqual(profileSignInMethods({user_metadata:{provider:'google'}}),[]);
+});
+
+test('visible name reconciliation adopts the current profile fallback without keeping a stale baseline',()=>{
+  assert.equal(profileVisibleName({displayname:'  Nome exibido ',fullname:'Nome completo'},'Google'),'Nome exibido');
+  assert.equal(profileVisibleName({displayname:'   ',fullname:' Nome completo '},'Google'),'Nome completo');
+  assert.equal(profileVisibleName({displayname:null,fullname:null},' Google '),'Google');
+  assert.equal(profileVisibleName(null,undefined),'');
+  assert.equal(profileVisibleName({displayname:40,fullname:null},{}),'');
 });

@@ -1,5 +1,7 @@
 'use client';
 
+import Link from 'next/link';
+import { visibleSettlementMoney } from '@/lib/settlementVisibleHistory';
 import { useId, useRef, useState } from 'react';
 import { balanceCalculatedAt, balancePresentation } from '@/lib/balancePresentation';
 import { settlementClipboardText, tryCopySettlement } from '@/lib/settlementClipboard';
@@ -17,6 +19,7 @@ type Props = {
 
 export function SettlementProposal({transfers,members,from,to,calculatedAt,basis,pendingCount}: Props) {
   const [show,setShow] = useState(false);
+  const [participant,setParticipant]=useState('');
   const [copyState,setCopyState] = useState<'idle'|'pending'|'copied'|'manual'>('idle');
   const copyAttempt = useRef(0);
   const id = useId();
@@ -33,6 +36,11 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
   const disclaimer = scope + ' Confira antes de transferir. Nenhum pagamento é enviado ou registrado por esta sugestão.';
   const lines = transfers.map(t => `${label(t.fromUserId)} paga ${settlementMoney(t.amountCents)} a ${label(t.toUserId)}`);
 
+  const participants=[...new Set(transfers.flatMap(t=>[t.fromUserId,t.toUserId]))];
+  const shownParticipant=participants.includes(participant)?participant:'';
+  const visible=transfers.map((transfer,i)=>({transfer,line:lines[i]}))
+    .filter(({transfer})=>!shownParticipant||transfer.fromUserId===shownParticipant||transfer.toUserId===shownParticipant);
+  const total=transfers.reduce((sum,t)=>sum+BigInt(t.amountCents),0n);
   const copyText = settlementClipboardText(period,disclaimer,lines);
 
   async function copy() {
@@ -49,6 +57,7 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
       <p className="text-sm text-gray-700">{disclaimer}</p>
       <p className="text-sm text-gray-600">Período: {period}.</p>
       {basis==='confirmed_payments'&&!!pendingCount&&<p className="text-sm font-medium text-amber-800">{pendingCount} {pendingCount===1?'acerto pendente não incluído':'acertos pendentes não incluídos'}.</p>}
+      {transfers.length>0&&<p className="text-sm">Total da sugestão: <strong>{visibleSettlementMoney(total)}</strong> em {transfers.length} {transfers.length===1?'transferência':'transferências'}.</p>}
       <button type="button" aria-expanded={show} aria-controls={breakdownId}
         className="rounded border border-gray-300 px-3 py-2 text-sm font-medium focus-visible:outline focus-visible:outline-2"
         onClick={() => { setShow(v=>!v); ++copyAttempt.current; setCopyState('idle'); }}>
@@ -57,8 +66,17 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
       <div id={breakdownId} hidden={!show}>
         {transfers.length ? (
           <>
+            {participants.length>1&&<div className="mb-2">
+              <label htmlFor={id+'-participant'} className="block text-sm font-medium">Participante na sugestão</label>
+              <select id={id+'-participant'} className="rounded border px-3 py-2" value={shownParticipant}
+                onChange={event=>setParticipant(event.currentTarget.value)}>
+                <option value="">Todos</option>
+                {participants.map(person=><option key={person} value={person}>{label(person)}</option>)}
+              </select>
+              {shownParticipant&&<p role="status" className="text-sm">Exibindo {visible.length} de {transfers.length}. A cópia inclui toda a sugestão.</p>}
+            </div>}
             <ul className="mb-3 space-y-1" aria-label="Transferências sugeridas">
-              {transfers.map((t,i) => <li key={t.fromUserId+':'+t.toUserId} className="break-words rounded bg-gray-50 p-2 text-sm">{lines[i]}</li>)}
+              {visible.map(({transfer:t,line}) => <li key={t.fromUserId+':'+t.toUserId} className="break-words rounded bg-gray-50 p-2 text-sm">{line}</li>)}
             </ul>
             <button type="button" onClick={() => void copy()} disabled={copyState==='pending'}
               className="rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">
@@ -76,7 +94,12 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
               </div>
             )}
           </>
-        ) : <p className="text-sm">Nenhuma transferência sugerida para este período.</p>}
+        ) : <div className="space-y-1 text-sm">
+          <p>Nenhuma transferência sugerida para este período.</p>
+          {basis==='confirmed_payments'&&!!pendingCount&&<p>Ainda há pagamentos a confirmar. A falta de sugestões não significa que o grupo pode ser concluído.{' '}
+            <Link href="?tab=payments" className="underline">Conferir pagamentos pendentes</Link>
+          </p>}
+        </div>}
         {calculatedLabel && <p className="mt-2 text-xs text-gray-600">Calculado em {calculatedLabel}.</p>}
       </div>
     </section>

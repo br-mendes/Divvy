@@ -5,7 +5,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameReceipt, profileSignInMethods } from '@/lib/profileSettingsView';
+import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameReceipt, profileSignInMethods, profileVisibleName } from '@/lib/profileSettingsView';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { User, Camera, Trash2, Loader2 } from 'lucide-react';
@@ -37,6 +37,18 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
   const emailPending = useRef(false);
   const [emailNotice, setEmailNotice] = useState('');
   const [checkingName, setCheckingName] = useState(false);
+  const draft = profileNameDraft(name, savedName);
+  const hasUnfinishedEdit = loadStatus === 'ready' && (draft.changed || pendingName !== null || loading);
+
+  useEffect(() => {
+    if (!hasUnfinishedEdit) return;
+    function warnOnExit(event: BeforeUnloadEvent) {
+      event.preventDefault();
+      event.returnValue = true;
+    }
+    window.addEventListener('beforeunload', warnOnExit);
+    return () => window.removeEventListener('beforeunload', warnOnExit);
+  }, [hasUnfinishedEdit]);
 
   useEffect(() => {
     if (!user) return;
@@ -57,7 +69,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
 
         if (error) throw error;
         if (!active) return;
-        const currentName = profile?.displayname || profile?.fullname || user.user_metadata?.full_name || '';
+        const currentName = profileVisibleName(profile, user.user_metadata?.full_name);
         setName(currentName);
         setSavedName(currentName.trim());
         setLoadedUserId(user.id);
@@ -171,7 +183,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
     savingName.current = true;
     setCheckingName(true);
     try {
-      const { data, error } = await supabase.from('userprofiles').select('id,displayname').eq('id',user.id).maybeSingle();
+      const { data, error } = await supabase.from('userprofiles').select('id,displayname,fullname').eq('id',user.id).maybeSingle();
       const receipt = profileNameReceipt(data, user.id, requested);
       if (error || receipt === 'invalid') throw new Error('Nome não confirmado');
       setPendingName(null);
@@ -180,7 +192,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
         setName(requested);
         setSaveFeedback('saved');
       } else {
-        if (typeof data?.displayname === 'string' && data.displayname.trim()) setSavedName(data.displayname.trim());
+        setSavedName(profileVisibleName(data, user.user_metadata?.full_name));
         setSaveFeedback('not-saved');
       }
     } catch {
@@ -227,7 +239,6 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
     );
   }
 
-  const draft = profileNameDraft(name, savedName);
   const methods = profileSignInMethods(user);
 
   return (
@@ -289,11 +300,15 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
                 onChange={(e) => { setName(e.target.value); setSaveFeedback('idle'); }}
                 disabled={loading || checkingName || !!pendingName}
                 aria-invalid={draft.hasDraft && !!draft.error}
-                aria-describedby={`${id}-name-feedback ${id}-name-hint`}
+                aria-describedby={`${id}-name-feedback ${id}-name-hint ${id}-name-count`}
+                autoComplete="nickname"
                 required
               />
               <p id={`${id}-name-hint`} className="text-sm text-gray-600 dark:text-gray-400">
-                Até {PROFILE_NAME_LIMIT} caracteres. Espaços no início e no fim não são salvos.
+                Espaços no início e no fim não são salvos.
+              </p>
+              <p id={`${id}-name-count`} className={`text-sm tabular-nums ${draft.length > PROFILE_NAME_LIMIT ? 'text-red-700 dark:text-red-300' : 'text-gray-600 dark:text-gray-400'}`}>
+                {draft.length} de {PROFILE_NAME_LIMIT} caracteres
               </p>
           </div>
           <div>

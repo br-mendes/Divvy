@@ -14,6 +14,7 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
   const [retry,setRetry]=useState(0);
   const [memberFilter,setMemberFilter]=useState('');
   const filterId=useId();
+  const [openMonths,setOpenMonths]=useState<ReadonlySet<string>>(()=>new Set());
   useEffect(()=>{
     const controller=new AbortController();
     void fetch('/api/groups/'+encodeURIComponent(divvyId)+'/recurrence-projection',{cache:'no-store',signal:controller.signal})
@@ -54,7 +55,24 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
       <p role="status" className="text-sm text-gray-600">{breakdown.months.length
         ? (selectedMember?'Total previsto para este integrante: ':'Total previsto no grupo: ')+formatDebtCents(breakdown.visibleTotal)
         : 'Nenhuma recorrência prevista para este integrante neste intervalo.'}</p>
-      {breakdown.months.map(({month,rows,cents})=><details key={month} className="rounded border p-2">
+      {breakdown.months.length>1&&<div className="flex flex-wrap gap-2">
+        <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
+          disabled={breakdown.months.every(({month})=>openMonths.has(month))}
+          onClick={()=>setOpenMonths(new Set(breakdown.months.map(({month})=>month)))}>Expandir meses</button>
+        <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
+          disabled={!breakdown.months.some(({month})=>openMonths.has(month))}
+          onClick={()=>setOpenMonths(new Set())}>Recolher meses</button>
+      </div>}
+      {breakdown.months.map(({month,rows,cents})=><details key={month} open={openMonths.has(month)}
+        onToggle={event=>{
+          const open=event.currentTarget.open;
+          setOpenMonths(previous=>{
+            if (previous.has(month)===open) return previous;
+            const next=new Set(previous);
+            if (open) next.add(month); else next.delete(month);
+            return next;
+          });
+        }} className="rounded border p-2">
         <summary className="cursor-pointer capitalize">{dashboardMonthLabel(month)}: {formatDebtCents(cents)}</summary>
         <ul className="space-y-1 p-2 text-sm">{rows.map(r=><li key={r.memberId} className="break-words">{names.get(r.memberId)}: {formatDebtCents(r.cents)}</li>)}</ul>
       </details>)}

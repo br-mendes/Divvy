@@ -1,25 +1,70 @@
 'use client';
 
-import { useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import InviteModal from '@/components/invite/InviteModal';
+import { copyInviteLink } from '@/lib/inviteClipboard';
 
-export function InvitesPanel({ divvyId, groupName }: { divvyId: string; groupName: string }) {
+const instructions = 'Para entrar no grupo do Divvy, abra o link que te enviei e use a conta com o e-mail confirmado que indiquei. Se o convite tiver vencido, me avise para eu gerar outro.';
+
+type InvitePanelProps = { divvyId: string; groupName: string };
+
+export function InvitesPanel(props: InvitePanelProps) {
+  // A draft or a generated link from another group must never survive a route change.
+  return <GroupInvites key={props.divvyId} {...props} />;
+}
+
+function GroupInvites({ divvyId, groupName }: InvitePanelProps) {
   const [isOpen, setIsOpen] = useState(false);
+  const opener = useRef<HTMLButtonElement>(null);
+  const heading = useId();
+  const template = useRef<HTMLTextAreaElement>(null);
+  const [copyStatus, setCopyStatus] = useState('');
+  async function copyInstructions() {
+    if (await copyInviteLink(instructions, navigator.clipboard)) {
+      setCopyStatus('Orientação copiada. Adicione o link do convite antes de enviar.');
+    } else {
+      template.current?.focus();
+      template.current?.select();
+      setCopyStatus('Cópia automática não disponível. Copie o texto selecionado manualmente.');
+    }
+  }
+
+  function closeInvite() {
+    setIsOpen(false);
+    requestAnimationFrame(() => {
+      if (opener.current?.isConnected) opener.current.focus();
+    });
+  }
 
   return (
-    <div className="border rounded p-4 space-y-3">
-      <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Convites</h2>
-        <button className="border rounded px-3 py-1" onClick={() => setIsOpen(true)}>
+    <section aria-labelledby={heading} className="space-y-3 rounded border p-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <h2 id={heading} className="text-lg font-semibold">Convites</h2>
+        <button ref={opener} type="button" className="rounded border px-3 py-1" onClick={() => setIsOpen(true)}>
           Convidar
         </button>
       </div>
 
-      <p className="text-sm opacity-70">
-        Crie um link de convite para compartilhar com um novo membro.
+      <p className="text-sm">
+        Você está convidando para <strong className="break-words">{groupName}</strong>. O Divvy gera o link, mas não envia e-mail.
       </p>
+      <details className="space-y-2 rounded border p-3 text-sm">
+        <summary className="cursor-pointer font-medium">Validade e compartilhamento do link</summary>
+        <ul className="list-disc space-y-1 pl-5">
+          <li>O convite vale por sete dias. Envie o link em particular à pessoa convidada.</li>
+          <li>Para aceitar, ela precisa entrar com a conta de e-mail confirmado que você indicou.</li>
+          <li>Gerar outro convite para o mesmo e-mail neste grupo substitui o link anterior.</li>
+        </ul>
+        <label className="block font-medium">
+          Mensagem para acompanhar o link
+          <textarea ref={template} readOnly rows={3} value={instructions}
+            className="mt-1 block w-full resize-y rounded border bg-transparent px-2 py-1 font-normal" />
+        </label>
+        <button type="button" className="rounded border px-3 py-1" onClick={() => void copyInstructions()}>Copiar orientação</button>
+        {copyStatus && <p role="status">{copyStatus}</p>}
+      </details>
 
-      {isOpen && <InviteModal divvyId={divvyId} divvyName={groupName} isOpen onClose={() => setIsOpen(false)} />}
-    </div>
+      {isOpen && <InviteModal divvyId={divvyId} divvyName={groupName} isOpen onClose={closeInvite} />}
+    </section>
   );
 }

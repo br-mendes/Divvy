@@ -4,6 +4,7 @@ import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
+import { countBalanceKinds, searchBalanceParticipants } from '@/lib/balanceParticipantView';
 import { readBalanceListing } from '@/lib/balanceListing';
 import { orderBalanceRows, unfilteredBalanceQuery, type BalanceSort } from '@/lib/balancePanelView';
 import { balanceCalculatedAt, balancePresentation, balanceCurrency, filterBalanceMembers, type BalanceFilter } from '@/lib/balancePresentation';
@@ -22,6 +23,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const [error, setError] = useState('');
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
   const [balanceSort, setBalanceSort] = useState<BalanceSort>('original');
+  const [memberQuery, setMemberQuery] = useState('');
   const [retry, setRetry] = useState(0);
   const [loadedKey, setLoadedKey] = useState('');
   const key = [divvyId,from,to].join('|');
@@ -75,7 +77,9 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   }
 
   const { members, totalExpenses, calculatedAt: timestamp, settlement } = data;
-  const visible = orderBalanceRows(filterBalanceMembers(members, balanceFilter), balanceSort);
+  const matchingMembers = searchBalanceParticipants(members, memberQuery);
+  const kinds = countBalanceKinds(matchingMembers);
+  const visible = orderBalanceRows(filterBalanceMembers(matchingMembers, balanceFilter), balanceSort);
   const { period, scope } = balancePresentation(from, to, settlement.basis);
   const calculatedAt = balanceCalculatedAt(timestamp);
 
@@ -95,10 +99,17 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
 
       {members.length > 0 && <div className="space-y-1">
         <div className="flex flex-wrap gap-4">
+          <label className="block text-sm font-medium">Buscar participante
+            <input type="search" className="mt-1 block w-full rounded border px-3 py-2"
+              placeholder="Nome ou e-mail" value={memberQuery} onChange={event => setMemberQuery(event.currentTarget.value)} />
+          </label>
           <label className="block text-sm font-medium">Filtrar participantes por saldo
             <select className="mt-1 block w-full rounded border px-3 py-2" value={balanceFilter}
               onChange={event => setBalanceFilter(event.currentTarget.value as BalanceFilter)}>
-              <option value="all">Todos</option><option value="credit">Créditos</option><option value="debit">Débitos</option><option value="zero">Saldo zero</option>
+              <option value="all">Todos ({matchingMembers.length})</option>
+              <option value="credit">Créditos ({kinds.credit})</option>
+              <option value="debit">Débitos ({kinds.debit})</option>
+              <option value="zero">Saldo zero ({kinds.zero})</option>
             </select>
           </label>
           <label className="block text-sm font-medium">Ordenar participantes
@@ -110,13 +121,16 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
             </select>
           </label>
         </div>
-        <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. O filtro e a ordem não mudam o cálculo nem a sugestão de acerto.</p>
+        <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. A busca, o filtro e a ordem não mudam o cálculo nem a sugestão de acerto.</p>
         {!visible.length && <div className="text-sm">
-          <p>Nenhum participante com este tipo de saldo.</p>
-          <button type="button" className="underline" onClick={()=>setBalanceFilter('all')}>Mostrar todos os saldos</button>
+          <p>{matchingMembers.length ? 'Nenhum participante com este tipo de saldo.' : 'Nenhum participante encontrado para esta busca.'}</p>
+          <button type="button" className="underline" onClick={() => { setMemberQuery(''); setBalanceFilter('all'); }}>Mostrar todos os saldos</button>
         </div>}
       </div>}
-      <ul aria-label="Saldos por participante" className="space-y-2">
+      {members.length === 0 && <p role="status" className="rounded border p-3 text-sm text-gray-700">
+        Não há participantes para exibir saldos neste grupo.
+      </p>}
+      {visible.length > 0 && <ul aria-label="Saldos por participante" className="space-y-2">
         {visible.map((member) => (
           <li
             key={member.user_id}
@@ -167,7 +181,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
             </div>
           </li>
         ))}
-      </ul>
+      </ul>}
 
       {calculatedAt ? (
         <div className="text-xs text-gray-400 mt-4">

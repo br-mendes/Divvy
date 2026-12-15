@@ -16,6 +16,18 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Segundo bloco no PR #146
+
+O [segundo bloco](segundo-bloco-pr146.md) acrescenta 15 melhorias em convites,
+períodos, rateios, saldos e perfil ao primeiro lote, na mesma branch e no
+mesmo PR. Sem migração, mudança de permissões ou custo adicional.
+
+## 15/12/2026 — Organização de grupos e acertos
+
+O PR #145 foi publicado nos dois domínios sem mudança no banco e a
+branch provisória foi removida. O [mega bloco seguinte](mega-bloco-15-organizacao-acertos.md)
+abrange lista de grupos, categorias, recorrências, pedidos e acertos.
+
 ## 15/12/2026 — Rateios, exportação e acertos
 
 O PR #144 foi publicado nos dois domínios, sem migração, e a branch
