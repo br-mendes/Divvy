@@ -32,7 +32,6 @@ export default function InviteModal({
   const emailId = useId();
   const inviteInput = useRef<HTMLInputElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
-  const emailInput = useRef<HTMLInputElement>(null);
   const [copyHint, setCopyHint] = useState('');
   const [failure, setFailure] = useState('');
   const [uncertain, setUncertain] = useState(false);
@@ -71,7 +70,7 @@ export default function InviteModal({
   function editEmail() {
     setReviewEmail('');
     setFailure('');
-    requestAnimationFrame(() => emailInput.current?.focus());
+    requestAnimationFrame(() => document.getElementById(emailId)?.focus());
   }
 
   async function handleSendInvite(e: React.FormEvent) {
@@ -153,7 +152,6 @@ export default function InviteModal({
             <p className="break-words text-sm">E-mail: <strong>{reviewEmail}</strong></p>
             <p className="text-sm">O Divvy não envia o e-mail. Compartilhe o link depois de gerá-lo. Se já existir um link deste grupo para este e-mail, ele será substituído.</p>
           </div> : <Input
-            ref={emailInput}
             id={emailId}
             label="E-mail do convidado"
             disabled={loading || uncertain}
