@@ -19,7 +19,7 @@ export function InvitesPanel({ divvyId, groupName }: { divvyId: string; groupNam
         Crie um link de convite para compartilhar com um novo membro.
       </p>
 
-      <InviteModal divvyId={divvyId} divvyName={groupName} isOpen={isOpen} onClose={() => setIsOpen(false)} />
+      {isOpen && <InviteModal divvyId={divvyId} divvyName={groupName} isOpen onClose={() => setIsOpen(false)} />}
     </div>
   );
 }
