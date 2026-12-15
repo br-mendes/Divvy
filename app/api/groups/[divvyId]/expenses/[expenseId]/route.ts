@@ -15,7 +15,7 @@ export async function GET(_: Request, ctx: { params: Promise<{ divvyId: string; 
   const user = await getUser2(supabase);
 
   if (!user) {
-    return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "You must be logged in" }, { status: 401 });
+    return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "Entre novamente." }, { status: 401 });
   }
 
   const { divvyId, expenseId } = (await ctx.params);
@@ -28,22 +28,20 @@ export async function GET(_: Request, ctx: { params: Promise<{ divvyId: string; 
     { sel: "id,divvy_id,paidbyuserid,amount,category,title,date,created_at,locked", divvyCol: "divvy_id" },
   ] as const;
 
-  let lastErr: any = null;
   for (const a of attempts) {
     const { data, error } = await supabase.from("expenses").select(a.sel).eq("id", expenseId).maybeSingle();
     if (!error && data) {
       const row: any = data;
       // garante que pertence ao divvy do path (evita leak)
       if (String(row[a.divvyCol] ?? "") !== String(divvyId)) {
-        return NextResponse2.json({ ok: false, code: "NOT_FOUND", message: "Expense not found" }, { status: 404 });
+        return NextResponse2.json({ ok: false, code: "NOT_FOUND", message: "Despesa não encontrada." }, { status: 404 });
       }
       return NextResponse2.json({ ok: true, expense: row, authMode: "cookie", userId: user.id });
     }
-    lastErr = error;
   }
 
   return NextResponse2.json(
-    { ok: false, code: "DB_ERROR", message: lastErr?.message ?? "Failed to load expense", where: "expense_get" },
+    { ok: false, code: "DB_ERROR", message: "Não foi possível carregar a despesa.", where: "expense_get" },
     { status: 500 }
   );
 }
@@ -53,7 +51,7 @@ export async function DELETE(_: Request, ctx: { params: Promise<{ divvyId: strin
   const user = await getUser2(supabase);
 
   if (!user) {
-    return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "You must be logged in" }, { status: 401 });
+    return NextResponse2.json({ ok: false, code: "UNAUTHENTICATED", message: "Entre novamente." }, { status: 401 });
   }
 
   const { divvyId, expenseId } = (await ctx.params);
