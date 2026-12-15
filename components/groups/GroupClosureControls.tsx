@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { useEffect,useId,useRef,useState } from 'react';
-import { confirmedGroupClosure,groupClosureDetails } from '@/lib/groupClosure';
+import { confirmedGroupClosure,groupClosureDetails,groupClosureRecoveryMessage,readGroupClosureState } from '@/lib/groupClosure';
 import { settlementMoney } from '@/lib/settlement';
 
 type Check={kind:'loading'|'error'}|{kind:'ready';preview:NonNullable<ReturnType<typeof groupClosureDetails>>};
@@ -11,6 +11,7 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
   const [review,setReview]=useState(false);
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState('');
+  const [recovery,setRecovery]=useState<'checking'|'unavailable'|null>(null);
   const [attempt,setAttempt]=useState(0);
   const [check,setCheck]=useState<Check>({kind:'loading'});
   const gate=useRef(false);
@@ -27,7 +28,7 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
   const refresh=()=>{setCheck({kind:'loading'});setAttempt(n=>n+1);};
 
   useEffect(()=>{
-    if(!review)return;
+    if(!review||recovery)return;
     const ctl=new AbortController();
     void fetch('/api/groups/'+encodeURIComponent(divvyId)+'/balances',{cache:'no-store',signal:ctl.signal})
       .then(async response=>{
@@ -35,36 +36,63 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
         if (!ctl.signal.aborted) setCheck(preview?{kind:'ready',preview}:{kind:'error'});
       }).catch(()=>{if (!ctl.signal.aborted) setCheck({kind:'error'});});
     return ()=>ctl.abort();
-  },[review,attempt,divvyId]);
+  },[review,attempt,divvyId,recovery]);
+
+  function finish() {
+    setReview(false);setRecovery(null);onClosed();
+  }
+
+  // A lost POST response does not show whether the transaction committed.
+  // Only a successful GET for this group can clear the write gate.
+  async function reconcile(rejection?:string) {
+    setRecovery('checking');
+    let state:ReturnType<typeof readGroupClosureState>='unavailable';
+    try {
+      const response=await fetch('/api'+groupUrl,{cache:'no-store',signal:AbortSignal.timeout(12000)});
+      if (response.ok) state=readGroupClosureState(await response.json(),divvyId);
+    } catch { /* Keep new writes blocked while the result is unknown. */ }
+    if (state==='closed') {finish();return;}
+    setError(groupClosureRecoveryMessage(state,rejection));
+    if (state==='open') {
+      setRecovery(null);
+      refresh();
+    } else setRecovery('unavailable');
+  }
+
+  async function checkActualStatus() {
+    if (gate.current || recovery!=='unavailable') return;
+    gate.current=true;
+    try {await reconcile();}
+    finally {gate.current=false;}
+  }
 
   async function close() {
-    if (gate.current||check.kind!=='ready'||!check.preview.ready) return;
+    if (gate.current||recovery||check.kind!=='ready'||!check.preview.ready) return;
     gate.current=true;setBusy(true);setError('');
     try {
-      const r=await fetch('/api/groups/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({divvyId})});
-      const body=await r.json().catch(()=>null);
-      if (!r.ok || body?.ok!==true || !confirmedGroupClosure(body.group,divvyId)) {
-        setError(typeof body?.error==='string'?body.error:'Não foi possível confirmar a conclusão. Atualize os dados antes de tentar novamente.');
-        refresh();return;
-      }
-      setReview(false);onClosed();
-    } catch {
-      setError('Não foi possível confirmar a conclusão. Atualize os dados antes de tentar novamente.');
-      refresh();
+      let rejection:string|undefined;
+      try {
+        const r=await fetch('/api/groups/archive',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({divvyId})});
+        const body=await r.json().catch(()=>null);
+        if (r.ok && body?.ok===true && confirmedGroupClosure(body.group,divvyId)) {finish();return;}
+        if ([400,403,409].includes(r.status)&&typeof body?.error==='string'&&body.error.trim()) rejection=body.error;
+      } catch { /* Reconcile against the authoritative group details below. */ }
+      await reconcile(rejection);
     } finally { gate.current=false;setBusy(false); }
   }
-  return <section className="mt-3 space-y-2" aria-busy={busy}>
+  return <section className="mt-3 space-y-2" aria-busy={busy||recovery==='checking'}>
     {!review ? <button ref={opener} type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>{setCheck({kind:'loading'});setReview(true);}}>Concluir grupo</button>
       : <div role="region" aria-labelledby={title} className="space-y-2 rounded border p-3">
         <h2 id={title} ref={heading} tabIndex={-1} className="font-semibold">Revisar conclusão do grupo</h2>
         <p id={help} className="text-sm">Cada recebedor deve confirmar seu pagamento. O grupo só pode ser concluído sem confirmações pendentes e quando todos os saldos estiverem zerados.</p>
-        {check.kind==='loading'&&<p role="status" className="text-sm">Consultando pagamentos e saldos…</p>}
-        {check.kind==='error'&&<p role="alert" className="text-sm text-red-700">Não foi possível conferir pagamentos e saldos. O grupo continua aberto.</p>}
-        {check.kind==='ready'&&<p role="status" className="text-sm">
+        {recovery==='checking'&&<p role="status" className="text-sm">Verificando se a conclusão foi registrada…</p>}
+        {!recovery&&check.kind==='loading'&&<p role="status" className="text-sm">Consultando pagamentos e saldos…</p>}
+        {!recovery&&check.kind==='error'&&<p role="alert" className="text-sm text-red-700">Não foi possível conferir pagamentos e saldos. A conclusão não está disponível.</p>}
+        {!recovery&&check.kind==='ready'&&<p role="status" className="text-sm">
           {check.preview.ready?'Todos os saldos zerados. Nenhum pagamento aguarda confirmação.'
             : 'Pagamentos aguardando confirmação: '+check.preview.pendingCount+' · Participantes com saldo em aberto: '+check.preview.openCount+'.'}
         </p>}
-        {check.kind==='ready'&&check.preview.outstanding.length>0&&
+        {!recovery&&check.kind==='ready'&&check.preview.outstanding.length>0&&
           <details className="rounded border p-2 text-sm">
             <summary className="cursor-pointer">Ver valores em aberto por participante</summary>
             <ul className="mt-1 space-y-1">
@@ -75,12 +103,13 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
           </details>}
         <div className="flex flex-wrap items-center gap-2">
           <Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=payments'}>Ver pagamentos</Link>
-          {check.kind==='ready'&&check.preview.openCount>0&&
+          {!recovery&&check.kind==='ready'&&check.preview.openCount>0&&
             <Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=balances'}>Revisar saldos</Link>}
           {error&&<Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=expenses'}>Revisar despesas e rateios</Link>}
-          <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-60" disabled={busy||check.kind==='loading'} onClick={()=>{setError('');refresh();}}>Atualizar conferência</button>
-          <button type="button" disabled={busy} className="rounded border px-3 py-2 text-sm" onClick={()=>{restoreFocus.current=true;setReview(false);setError('');}}>Voltar sem concluir</button>
-          <button type="button" disabled={busy||check.kind!=='ready'||!check.preview.ready} aria-describedby={help}
+          <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-60" disabled={busy||Boolean(recovery)||check.kind==='loading'} onClick={()=>{setError('');refresh();}}>Atualizar conferência</button>
+          <button type="button" disabled={busy||recovery==='checking'} className="rounded border px-3 py-2 text-sm" onClick={()=>{restoreFocus.current=true;setReview(false);if(!recovery)setError('');}}>{recovery?'Voltar à página do grupo':'Voltar sem concluir'}</button>
+          {recovery&&<button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-60" disabled={recovery==='checking'} onClick={()=>void checkActualStatus()}>Consultar estado do grupo</button>}
+          <button type="button" disabled={busy||Boolean(recovery)||check.kind!=='ready'||!check.preview.ready} aria-describedby={help}
             className="rounded border px-3 py-2 text-sm disabled:opacity-60" onClick={()=>void close()}>{busy?'Conferindo valores…':'Conferir e concluir'}</button>
         </div>
         {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}

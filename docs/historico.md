@@ -16,6 +16,14 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Conclusão, rateios e convites
+
+O PR #150 foi publicado nos dois domínios e a branch temporária foi
+removida. O [lote seguinte](conclusao-rateios-convites.md) confirma o
+estado após uma tentativa incerta de encerramento, facilita a conferência
+dos rateios e melhora o uso do modal de convites com teclado. Sem mudanças
+no banco, custos ou permissões.
+
 ## 15/12/2026 — Painel inicial, recorrências e categorias
 
 O PR #149 foi publicado nos dois domínios, sem mudanças no banco, e
