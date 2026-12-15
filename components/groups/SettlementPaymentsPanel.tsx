@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, type SettlementReport } from '@/lib/settlementReport';
+import { searchSettlementPage } from '@/lib/settlementPageSearch';
 import { settlementMoney } from '@/lib/settlement';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
@@ -20,6 +21,9 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const [error,setError]=useState('');
   const [historyError,setHistoryError]=useState('');
   const [loading,setLoading]=useState(true);
+  const [historySearch,setHistorySearch]=useState('');
+  const historySearchId=useId();
+  const historySearchHint=useId();
   const [view,setView]=useState<HistoryView>('all');
   const [pages,setPages]=useState<(string|null)[]>([null]);
   const [notice,setNotice]=useState('');
@@ -35,6 +39,8 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
+  const pageRecords=data?.records??[];
+  const visibleRecords=searchSettlementPage(pageRecords,historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
 
   useEffect(()=> {
     const controller=new AbortController();
@@ -151,11 +157,23 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
         {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
       </select>
     </div>
+    <div className="max-w-md space-y-1">
+      <label htmlFor={historySearchId} className="block text-sm font-medium">Buscar nesta página</label>
+      <div className="flex flex-wrap items-center gap-2">
+        <input id={historySearchId} className={field+' min-w-0 flex-1'} type="search"
+          aria-describedby={historySearchHint} value={historySearch}
+          onChange={event=>setHistorySearch(event.currentTarget.value)} />
+        {historySearch && <button type="button" className={button} onClick={()=>setHistorySearch('')}>Limpar busca</button>}
+      </div>
+      <p id={historySearchHint} className="text-sm text-gray-600">Filtre por participante, data ou situação. Use a paginação para consultar outros acertos.</p>
+    </div>
     {loading&&<p role="status">Carregando acertos…</p>}
     <p role="status" className="text-sm text-gray-700">
-      {!loading&&!historyError&&data?.records.length===0 ? emptySettlementHistoryMessage(view,pages.length) : ''}
+      {!loading&&!historyError&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
+        : historySearch.trim() ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
+          : 'Nenhum acerto corresponde à busca nesta página.') : '')}
     </p>
-    {!loading&&!historyError&&data?.records.map(record=>(
+    {!loading&&!historyError&&data&&visibleRecords.map(record=>(
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>

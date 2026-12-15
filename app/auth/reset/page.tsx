@@ -1,7 +1,7 @@
 import Link from 'next/link';
 
 export const metadata = {
-  title: 'Resetar senha - Divvy',
+  title: 'Recuperar senha - Divvy',
 };
 
 export default function ResetPasswordPage() {
@@ -9,9 +9,9 @@ export default function ResetPasswordPage() {
     <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
       <div className="w-full max-w-md">
         <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200">
-          <h1 className="text-xl font-semibold text-gray-900">Resetar senha</h1>
+          <h1 className="text-xl font-semibold text-gray-900">Recuperar senha</h1>
           <p className="text-sm text-gray-600 mt-2">
-            Esta página foi restaurada como stub para corrigir o build. Você pode reimplementar o fluxo de reset depois.
+            Ainda não é possível solicitar um link de recuperação por esta página. Se você já recebeu um link, abra o mais recente. Se usa a opção Entrar com Google, volte ao login e escolha essa opção.
           </p>
 
           <div className="mt-6 flex gap-3">

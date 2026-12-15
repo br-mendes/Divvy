@@ -30,6 +30,8 @@ export default function InviteModal({
   const { user } = useAuth();
   const gate = useRef(createMutationGate());
   const emailId = useId();
+  const inviteInput = useRef<HTMLInputElement>(null);
+  const [copyHint, setCopyHint] = useState('');
   const [failure, setFailure] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [email, setEmail] = useState('');
@@ -83,16 +85,22 @@ export default function InviteModal({
     }
   }
 
+  function selectInviteLink() {
+    inviteInput.current?.focus();
+    inviteInput.current?.select();
+  }
+
   async function copyToClipboard() {
     if (!inviteLink) return;
     if (!await copyInviteLink(inviteLink, navigator.clipboard)) {
       setCopiedToClipboard(false);
-      toast.error('Não foi possível copiar automaticamente. Selecione e copie o link manualmente.');
+      setCopyHint('Link selecionado. Use a opção Copiar do seu dispositivo.');
+      selectInviteLink();
       return;
     }
     setCopiedToClipboard(true);
     setTimeout(() => setCopiedToClipboard(false), 2000);
-    toast.success('Link copiado!');
+    setCopyHint('Link copiado.');
   }
 
   function handleClose() {
@@ -109,7 +117,7 @@ export default function InviteModal({
     <Modal
       isOpen={isOpen}
       onClose={handleClose}
-      title={inviteLink ? '' : `Convidar membro para ${divvyName}`}
+      title={inviteLink ? 'Link do convite' : `Convidar membro para ${divvyName}`}
     >
       {!inviteLink ? (
         <form onSubmit={handleSendInvite} className="space-y-4" aria-busy={loading}>
@@ -160,17 +168,18 @@ export default function InviteModal({
                     <img src={qrCodeUrl} alt="QR Code do Convite" className="w-40 h-40" />
                 </div>
             )}
-            <p className="text-xs text-gray-400">Escaneie para entrar no grupo</p>
+            {qrCodeUrl && <p className="text-xs text-gray-600">Escaneie para abrir o convite.</p>}
           </div>
 
           <div className="bg-gray-50 dark:bg-dark-900 p-4 rounded-xl border border-gray-100 dark:border-dark-700">
-            <div className="flex gap-2">
+            <div className="flex flex-col gap-2 sm:flex-row">
               <input
+                ref={inviteInput}
                 type="text"
                 value={inviteLink}
                 aria-label="Link do convite"
                 readOnly
-                className="flex-1 px-3 py-2 border border-gray-200 dark:border-dark-600 rounded-lg bg-white dark:bg-dark-800 text-sm text-gray-600 dark:text-gray-300 focus:outline-none"
+                className="min-w-0 flex-1 px-3 py-2 border border-gray-200 dark:border-dark-600 rounded-lg bg-white dark:bg-dark-800 text-sm text-gray-600 dark:text-gray-300 focus-visible:outline focus-visible:outline-2 focus-visible:outline-gray-700"
               />
               <Button
                 type="button"
@@ -179,13 +188,19 @@ export default function InviteModal({
                 onClick={() => void copyToClipboard()}
                 aria-label="Copiar link do convite"
               >
-                {copiedToClipboard ? 'Copiado' : <Copy size={16} />}
+                {copiedToClipboard ? 'Copiado' : <><Copy size={16} aria-hidden="true" /> Copiar link</>}
               </Button>
             </div>
+            <button type="button" className="mt-2 text-sm underline" onClick={() => {
+              selectInviteLink();
+              setCopyHint('Link selecionado. Use a opção Copiar do seu dispositivo.');
+            }}>Selecionar link</button>
+            <p role="status" className="mt-1 text-sm text-gray-700 dark:text-gray-300">{copyHint}</p>
           </div>
 
           <div className="grid grid-cols-1 gap-3">
             <button
+              type="button"
               onClick={handleWhatsApp}
               className="flex items-center justify-center gap-2 p-3 rounded-lg bg-green-50 hover:bg-green-100 text-green-700 transition-colors border border-green-200 font-semibold"
             >
