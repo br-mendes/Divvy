@@ -7,6 +7,9 @@ import * as React from 'react';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 import { groupCardDate, groupCardMemberLabel } from '@/lib/groupCardPresentation';
 import { paginateGroups } from '@/lib/groupPagination';
+import { dashboardTypeOptions,filterDashboardType } from '@/lib/dashboardBrowsing';
+import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
+import { sortActiveDashboardGroups,type DashboardSortOrder } from '@/lib/dashboardActiveSort';
 import { filterGroupStatus, searchGroups, type GroupStatus } from '@/lib/groupSearch';
 
 export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
@@ -16,6 +19,8 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const [requestedPage, setPage] = React.useState(1);
   const [query, setQuery] = React.useState('');
   const [status, setStatus] = React.useState<GroupStatus>('all');
+  const [typeFilter,setTypeFilter]=React.useState('');
+  const [order,setOrder]=React.useState<DashboardSortOrder>('newest');
   const filtersHeading = React.useRef<HTMLHeadingElement>(null);
   const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
 
@@ -40,8 +45,11 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
     return () => controller.abort();
   }, [attempt]);
 
-  const visible = React.useMemo(() => searchGroups(filterGroupStatus(groups, status), query), [groups, query, status]);
-  const hasFilters = Boolean(query.trim()) || status !== 'all';
+  const types=dashboardTypeOptions(groups);
+  const visible = React.useMemo(() => sortActiveDashboardGroups(
+    filterDashboardType(searchGroups(filterGroupStatus(groups,status),query),typeFilter??''),order
+  ),[groups,query,status,typeFilter,order]);
+  const hasFilters = Boolean(query.trim()) || status !== 'all' || !!typeFilter;
   const { page, pageCount, total, start, end, rows } = paginateGroups(visible, requestedPage);
 
   if (loading) {
@@ -77,6 +85,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
       setPage(1);
       setQuery('');
       setStatus('active');
+      if(typeFilter) setTypeFilter('');
       filtersHeading.current?.focus();
     } : undefined}
   /> : null;
@@ -116,6 +125,19 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
           <option value="archived">Arquivados</option>
         </select>
       </label>
+      <label className="block text-sm font-medium">Tipo de grupo
+        <select className="mt-1 block w-full rounded-md border px-3 py-2" value={typeFilter}
+          onChange={event=>{setPage(1);setTypeFilter(event.currentTarget.value);}}>
+          <option value="">Todos os tipos</option>
+          {types.map(t=><option key={t.value} value={t.value}>{t.label}</option>)}
+        </select>
+      </label>
+      <label className="block text-sm font-medium">Ordenar grupos
+        <select className="mt-1 block w-full rounded-md border px-3 py-2" value={order}
+          onChange={event=>{setPage(1);setOrder(event.currentTarget.value==='name'?'name':'newest');}}>
+          <option value="newest">Mais recentes</option><option value="name">Nome (A–Z)</option>
+        </select>
+      </label>
       </div>
       <p role="status" className="text-sm text-gray-600">
         {total === 0 ? 'Nenhum grupo corresponde aos filtros.' :
@@ -125,11 +147,13 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
         setPage(1);
         setQuery('');
         setStatus('all');
+        setTypeFilter('');
       }}>Limpar filtros</button>}
       <div className="grid gap-4 md:grid-cols-2">
       {rows.map((g) => {
         const created = groupCardDate(g.createdat, g.created_at);
         const count = groupCardMemberLabel(g.members_count);
+        const type = dashboardGroupTypeLabel(g.type);
         return (
         <Link
           key={g.id}
@@ -139,6 +163,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="truncate text-lg font-semibold text-gray-900">{g.name || 'Grupo sem nome'}</div>
+              {type && <span className="mr-2 inline-block rounded bg-slate-100 px-2 py-0.5 text-xs">{type}</span>}
               {g.isarchived === true && <span className="inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">Arquivado</span>}
               <div className="mt-1 line-clamp-2 text-sm text-gray-600">{g.description || 'Sem descrição.'}</div>
             </div>
@@ -160,7 +185,12 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
       {pageCount > 1 && <nav aria-label="Paginação de grupos" className="flex flex-wrap items-center gap-3">
         <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === 1}
           onClick={() => setPage(page - 1)}>Anterior</button>
-        <span>Página {page} de {pageCount}</span>
+        {pageCount<=100
+          ? <label className="text-sm">Ir para a página <select value={page} className="rounded border px-2 py-2"
+            onChange={event=>{setPage(Number(event.currentTarget.value));filtersHeading.current?.focus();}}>
+            {Array.from({length:pageCount},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}
+          </select> de {pageCount}</label>
+          : <span>Página {page} de {pageCount}</span>}
         <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === pageCount}
           onClick={() => setPage(page + 1)}>Próxima</button>
       </nav>}

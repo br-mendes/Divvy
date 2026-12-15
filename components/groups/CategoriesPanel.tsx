@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
-import { categoryDeletionUnconfirmed, categoryPanelView, type CategoryVisibility } from '@/lib/categoryPanelView';
+import { categoryArchiveDestination, categoryDeletionUnconfirmed, categoryDisplayRows, categoryPanelView, type CategoryDisplayOrder, type CategoryVisibility } from '@/lib/categoryPanelView';
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -66,20 +66,23 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [notice, setNotice] = useState<NoticeState>(null);
 
   const [visibility, setVisibility] = useState<CategoryVisibility>('active');
+  const [displayOrder, setDisplayOrder] = useState<CategoryDisplayOrder>('manual');
+  const [archiveReceipt, setArchiveReceipt] = useState<{ id: string; archived: boolean } | null>(null);
   const [query, setQuery] = useState('');
   const [revealCreated, setRevealCreated] = useState<string | null>(null);
   const createdRow = useRef<HTMLDivElement | null>(null);
 
   // create
   const [newName, setNewName] = useState('');
-  const [newColor, setNewColor] = useState('#64748B');
+  const [newColor, setNewColor] = useState<string | null>('#64748b');
   const [creating, setCreating] = useState(false);
 
   // inline edit
   const editOriginal = useRef<Category | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
-  const [editColor, setEditColor] = useState('#64748B');
+  const [editColor, setEditColor] = useState<string | null>(null);
+  const [editColorChanged, setEditColorChanged] = useState(false);
 
   // row busy (prevenir spam de clique)
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -100,6 +103,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     archivedMatches: visibleArchived, activePosition, shownCount } =
     useMemo(() => categoryPanelView(sorted, query, visibility), [sorted, query, visibility]);
   const hasQuery = query.trim() !== '';
+  const archiveDestination = categoryArchiveDestination(items, archiveReceipt, visibility);
+  const manualOrder = displayOrder === 'manual';
+  const activeDisplayRows = useMemo(() => categoryDisplayRows(visibleActive, displayOrder), [visibleActive, displayOrder]);
+  const archivedDisplayRows = useMemo(() => categoryDisplayRows(visibleArchived, displayOrder), [visibleArchived, displayOrder]);
   const hidden = hiddenCategoryResults(visibility, visibleActive.length, visibleArchived.length);
 
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
@@ -140,6 +147,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (id === null) setCreating(true);
     else setBusyId(id);
     setNotice(null);
+    setArchiveReceipt(null);
     try {
       await action();
       await load();
@@ -175,7 +183,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       setVisibility(next.visibility);
       setRevealCreated(created);
       setNewName('');
-      setNewColor('#64748B');
+      setNewColor('#64748b');
       setNotice({type:'success',message:'Categoria criada.'});
     }, true);
   }
@@ -184,7 +192,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     editOriginal.current = c;
     setEditingId(c.id);
     setEditName(c.name);
-    setEditColor(categoryInputColor(c.color));
+    setEditColor(c.color == null ? null : categoryInputColor(c.color));
+    setEditColorChanged(false);
+    setArchiveReceipt(null);
     setNotice(null);
   }
 
@@ -192,7 +202,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     editOriginal.current = null;
     setEditingId(null);
     setEditName('');
-    setEditColor('#64748B');
+    setEditColor(null);
+    setEditColorChanged(false);
   }
 
   async function saveEdit(categoryId: string) {
@@ -206,7 +217,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       setNotice({type:'error',message:'A categoria não pôde ser editada. Recarregue a lista.'});
       return;
     }
-    const patch = categoryEditPatch(original, name, editColor);
+    const patch = categoryEditPatch(original, name, editColor, editColorChanged);
     if (!Object.keys(patch).length) { cancelEdit(); return; }
     await mutate(categoryId,async()=>{
       await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',patch);
@@ -218,6 +229,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   async function toggleArchive(c: Category) {
     await mutate(c.id,async()=>{
       await jsonRequest(endpoint+'/'+encodeURIComponent(c.id),'PATCH',{isarchived:!c.isarchived});
+      setArchiveReceipt({ id: c.id, archived: !c.isarchived });
       setNotice({type:'success',message:c.isarchived?'Categoria desarquivada.':'Categoria arquivada.'});
     });
   }
@@ -234,7 +246,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }
 
   async function move(categoryId: string, dir: 'up' | 'down') {
-    if (hasQuery) return;
+    if (hasQuery || !manualOrder) return;
     const swap = categorySwapAt(active, active.findIndex(x => x.id === categoryId), dir);
     if (!swap) return;
     await mutate(categoryId,async()=>{
@@ -246,7 +258,18 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   return (
     <div className="space-y-4">
       {notice && (
-        <Notice type={notice.type} message={notice.message} onClose={() => setNotice(null)} />
+        <Notice type={notice.type} message={notice.message} onClose={() => { setNotice(null); setArchiveReceipt(null); }} />
+      )}
+
+      {!locked && !editingId && archiveDestination && (
+        <button className="rounded border px-3 py-1 text-sm" type="button" onClick={() => {
+          const category = items.find(row => row.id === archiveReceipt?.id);
+          if (category) setQuery(categoryRevealFilters(category.name, query, 'all').query);
+          setVisibility(archiveDestination);
+          setArchiveReceipt(null);
+        }}>
+          {archiveDestination === 'archived' ? 'Ver nas categorias arquivadas' : 'Ver nas categorias ativas'}
+        </button>
       )}
 
       {loading && <p role="status">Carregando categorias…</p>}
@@ -278,14 +301,16 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             <input
               className="border rounded px-3 py-2 w-full"
               type="color"
-              value={newColor}
+              value={categoryInputColor(newColor)}
               onChange={(e) => setNewColor(e.target.value)}
               aria-label="Cor da categoria"
               disabled={locked}
             />
           </div>
           <div className="md:col-span-3">
-            <CategoryColorPresets label="Sugestões de cor para a nova categoria" value={newColor} onChange={setNewColor} disabled={locked} />
+            <CategoryColorPresets label="Sugestões de cor para a nova categoria" value={newColor ?? ''} onChange={setNewColor} disabled={locked} />
+            <button className="mt-2 rounded border px-3 py-1 text-sm aria-pressed:bg-gray-100" type="button"
+              aria-pressed={newColor === null} onClick={() => setNewColor(null)} disabled={locked}>Sem cor</button>
           </div>
 
           <button
@@ -306,6 +331,16 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
               <option value="active">Ativas ({active.length})</option>
               <option value="archived">Arquivadas ({archived.length})</option>
               <option value="all">Todas ({sorted.length})</option>
+            </select>
+          </label>
+
+          <label className="flex flex-wrap items-center gap-2 text-sm">
+            Ordem de exibição
+            <select className="rounded border px-3 py-1" value={displayOrder} disabled={!!editingId}
+              onChange={event => setDisplayOrder(event.currentTarget.value as CategoryDisplayOrder)}>
+              <option value="manual">Ordem do grupo</option>
+              <option value="name-asc">Nome: A a Z</option>
+              <option value="name-desc">Nome: Z a A</option>
             </select>
           </label>
 
@@ -337,13 +372,13 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       {/* Active */}
       {showActive && <div className="border rounded p-4 space-y-3">
         <div className="font-semibold">Categorias ativas</div>
-        <p id={orderingHelpId} className="text-xs opacity-70">{hasQuery ? 'Limpe a busca para reordenar as categorias.' : 'As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.'}</p>
+        <p id={orderingHelpId} className="text-xs opacity-70">{!manualOrder ? 'A ordem por nome só muda a exibição. Selecione Ordem do grupo para mover categorias.' : hasQuery ? 'Limpe a busca para reordenar as categorias.' : 'As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.'}</p>
 
         {visibleActive.length === 0 ? (
           !loading && !loadError && <div className="opacity-70">{hasQuery ? 'Nenhuma categoria ativa corresponde à busca.' : 'Nenhuma categoria ativa.'}</div>
         ) : (
           <div className="space-y-2">
-            {visibleActive.map((c) => {
+            {activeDisplayRows.map((c) => {
               const position = activePosition.get(c.id);
               const index = (position ?? 0) - 1;
               const isEditing = editingId === c.id;
@@ -355,7 +390,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                   <div className="min-w-0 flex items-center gap-3">
                     <div
                       className="w-3 h-3 rounded"
-                      style={{ backgroundColor: c.color ?? '#64748B' }}
+                      style={{ backgroundColor: c.color ?? 'transparent', border: c.color == null ? '1px solid #64748b' : undefined }}
                       aria-hidden
                     />
                     {isEditing ? (
@@ -378,12 +413,15 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         <input
                           className="border rounded px-3 py-2"
                           type="color"
-                          value={editColor}
-                          onChange={(e) => setEditColor(e.target.value)}
+                          value={categoryInputColor(editColor)}
+                          onChange={(e) => { setEditColor(e.target.value); setEditColorChanged(true); }}
                           aria-label="Cor da categoria em edição"
                           disabled={locked}
                         />
-                        <CategoryColorPresets label="Sugestões de cor para a categoria em edição" value={editColor} onChange={setEditColor} disabled={locked} />
+                        <CategoryColorPresets label="Sugestões de cor para a categoria em edição" value={editColor ?? ''}
+                          onChange={(color) => { setEditColor(color); setEditColorChanged(true); }} disabled={locked} />
+                        <button className="rounded border px-3 py-1 text-sm aria-pressed:bg-gray-100" type="button"
+                          aria-pressed={editColor === null} onClick={() => setEditColor(null)} disabled={locked}>Sem cor</button>
                       </div>
                     ) : (
                       <div className="min-w-0">
@@ -401,7 +439,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       aria-label={`Subir ${c.name}`}
                       aria-describedby={orderingHelpId}
                       type="button"
-                      disabled={hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'up')}
+                      disabled={!manualOrder || hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'up')}
                     >
                       ↑
                     </button>
@@ -412,7 +450,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       aria-label={`Descer ${c.name}`}
                       aria-describedby={orderingHelpId}
                       type="button"
-                      disabled={hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'down')}
+                      disabled={!manualOrder || hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'down')}
                     >
                       ↓
                     </button>
@@ -476,7 +514,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             !loading && !loadError && <div className="opacity-70">{hasQuery ? 'Nenhuma categoria arquivada corresponde à busca.' : 'Nenhuma categoria arquivada.'}</div>
           ) : (
             <div className="space-y-2">
-              {visibleArchived.map((c) => {
+              {archivedDisplayRows.map((c) => {
                 const rowBusy = busyId === c.id;
 
                 return (
@@ -484,7 +522,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                     <div className="min-w-0 flex items-center gap-3">
                       <div
                         className="w-3 h-3 rounded"
-                        style={{ backgroundColor: c.color ?? '#64748B' }}
+                        style={{ backgroundColor: c.color ?? 'transparent', border: c.color == null ? '1px solid #64748b' : undefined }}
                         aria-hidden
                       />
                       <div className="min-w-0">
