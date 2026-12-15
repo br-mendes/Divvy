@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 12/12/2026.** A versão pública está em [7993b2d](https://github.com/br-mendes/Divvy/commit/7993b2d). A reestruturação segue no [PR 95](https://github.com/br-mendes/Divvy/pull/95), em rascunho. Bruno ainda precisa aprovar a publicação. A alteração de RLS já aplicada ao banco está identificada abaixo.
+**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #132](https://github.com/br-mendes/Divvy/pull/132) foi publicado após aprovação de Bruno, no commit [c36688b](https://github.com/br-mendes/Divvy/commit/c36688baf2d2cbba344d0181e0b01770efe0c2c3), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -15,6 +15,10 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 | GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 15/12/2026 — Navegação e conferência
+
+A próxima rodada cobre [navegação móvel, cadastro, rateios, recorrências e cópia de sugestões](rodada-recorrencias-rateio-cadastro.md). Ela usa uma única branch temporária e só é publicada após aprovação do SHA testado. A base não precisa de migração e não há novo recurso pago.
 
 ## 12/12/2026 — Recuperação de produção
 
@@ -56,7 +60,7 @@ Os itens abaixo aguardam homologação e aprovação. O código em `refactor/div
 
 O [GitHub Actions do commit 3441fac](https://github.com/br-mendes/Divvy/actions/runs/49015094903) aprovou os 11 testes automatizados, a checagem de tipos, a compilação e o ensaio PostgreSQL. Em ambiente descartável, foram verificados o bloqueio de grupos distintos, os convites, a saída do membro, o impedimento de saída do criador, as datas fechadas, a reversão após falha de inserção e a recusa de migração com participante não revisado. O teste de Storage usou objetos simulados. O resultado vale para aquela revisão. Verificar a execução do último commit antes de aprovar.
 
-## Próximas entregas em ordem
+## Plano de 12/12/2026 (registro histórico)
 
 1. **Recuperação real.** Fazer backup criptografado em destino privado e confirmar a franquia gratuita. Incluir dados e esquema, dependências de Auth, Storage, permissões, funções e configurações. Restaurar em ambiente isolado e comparar contagens, hashes, vínculos e totais. Não há cópia real restaurada e aprovada até esta revisão.
 2. **Banco de homologação.** Atualizar a comparação com [reconcile_members.sql](../supabase/reconcile_members.sql). Conferir o registro de RLS. Ensaiar primeiro a migration financeira `20261212160000` e depois a ponte de membros `20261212163000`. Parar diante de divergências. Não executar em lote os SQLs históricos.
