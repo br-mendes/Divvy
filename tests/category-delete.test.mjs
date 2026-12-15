@@ -12,6 +12,9 @@ const hooks = registerHooks({
     if (specifier === '@/app/api/_utils/divvy') {
       return next(moduleUrl('export const requireMemberOrCreator = async () => ({ok:true}); export const slugify = x => x'), context);
     }
+    if (specifier === '@/lib/category-input') {
+      return next(new URL('../lib/category-input.ts', import.meta.url).href, context);
+    }
     if (specifier === '@/app/api/_utils/categories-schema') {
       return next(new URL('../app/api/_utils/categories-schema.ts', import.meta.url).href, context);
     }
@@ -105,5 +108,33 @@ test('cria categoria sem sobrescrever ordenação padrão ou enviar colunas inex
       ['insert',{divvyid:'group',name:'Nova categoria',slug:'Nova categoria',icon:null,color:null,isarchived:false}],['select','*'],
     ]);
     assert.equal(queries.flatMap(x=>x.calls).filter(x=>x[0]==='insert').length,1);
+  } finally { delete globalThis.categoryFixture; }
+});
+
+test('rejeita ordenação e tipos inválidos antes de consultar ou gravar',async()=>{
+  const calls=fixture();
+  try {
+    for (const [handler,method] of [[POST,'POST'],[PATCH,'PATCH']]) {
+      for(const data of [{sortorder:2147483648},{sortorder:-2147483649},{sortorder:'1'},{sortorder:1.2},{sortorder:null},{isarchived:'false'},{color:45}]) {
+        const response=await handler(request(method,{name:'Categoria fictícia',...data}),ctx);
+        assert.equal(response.status,400);
+        assert.equal((await response.json()).ok,false);
+      }
+      const malformed=await handler(new Request('https://example.test',{method,body:'{bad'}),ctx);
+      assert.equal(malformed.status,400);
+    }
+    assert.deepEqual(calls,[]);
+  } finally { delete globalThis.categoryFixture; }
+});
+
+test('edição supõe booleano literal, criação mantém categoria ativa',async()=>{
+  const calls=fixture();
+  try {
+    assert.equal((await PATCH(request('PATCH',{isarchived:false,sortorder:-2147483648}),ctx)).status,200);
+    assert.equal(calls.at(-1).calls[0][1].isarchived,false);
+    assert.equal(calls.at(-1).calls[0][1].sortorder,-2147483648);
+    assert.equal((await POST(request('POST',{name:'Categoria',isarchived:true,sortorder:2147483647}),ctx)).status,200);
+    assert.equal(calls.at(-1).calls[0][1].isarchived,false);
+    assert.equal(calls.at(-1).calls[0][1].sortorder,2147483647);
   } finally { delete globalThis.categoryFixture; }
 });

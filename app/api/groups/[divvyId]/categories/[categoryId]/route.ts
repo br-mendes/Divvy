@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/app/api/_utils/supabase';
 import { requireMemberOrCreator, slugify } from '@/app/api/_utils/divvy';
 import { pickCategoriesSchema } from '@/app/api/_utils/categories-schema';
+import { parseCategoryInput } from '@/lib/category-input';
 
 export const dynamic = 'force-dynamic';
 
@@ -41,33 +42,13 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ divvyId: stri
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
+  const input = parseCategoryInput(await req.json().catch(() => null), 'update', slugify);
+  if (!input.ok) return NextResponse.json({ ok: false, error: input.error }, { status: 400 });
+
   const picked = await pickCategoriesSchema(supabase, 'update');
   if (!picked?.timeColumn) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
 
-  let body: any = {};
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
-
-  const patch: any = {};
-  if (body?.name !== undefined) {
-    const name = String(body.name ?? '').trim();
-    if (!name) return NextResponse.json({ ok: false, error: 'Name cannot be empty' }, { status: 400 });
-    patch.name = name;
-    patch.slug = slugify(String(body?.slug ?? name));
-  }
-  if (body?.color !== undefined) patch.color = body.color ?? null;
-  if (body?.icon !== undefined) patch.icon = body.icon ?? null;
-  if (body?.isarchived !== undefined) patch.isarchived = Boolean(body.isarchived);
-  if (body?.sortorder !== undefined) patch.sortorder = Number(body.sortorder);
-
-  if (Object.keys(patch).length === 0) {
-    return NextResponse.json({ ok: false, error: 'No fields to update' }, { status: 400 });
-  }
-
-  patch[picked.timeColumn] = new Date().toISOString();
+  const patch = { ...input.value, [picked.timeColumn]: new Date().toISOString() };
 
   const { data, error } = await supabase
     .from(picked.table)
