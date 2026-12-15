@@ -9,3 +9,13 @@ export async function updatePaymentMethod(db: SupabaseClient, id: string, ownerI
     .select()
     .single();
 }
+
+// Confirm the deleted row without returning account information.
+export async function deletePaymentMethod(db: SupabaseClient, id: string, ownerId: string) {
+  return db.from('payment_methods')
+    .delete()
+    .eq('id', id)
+    .eq('user_id', ownerId)
+    .select('id')
+    .maybeSingle();
+}

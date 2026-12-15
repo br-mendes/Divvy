@@ -10,7 +10,7 @@ import { Modal } from '../ui/Modal';
 import { PaymentMethod } from '../../types';
 import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react';
 import { POPULAR_BANKS } from '../../lib/constants';
-import { updatePaymentMethod } from '../../lib/paymentMethods';
+import { deletePaymentMethod, updatePaymentMethod } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
 
 export default function PaymentMethodsForm() {
@@ -55,12 +55,13 @@ export default function PaymentMethodsForm() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!confirm('Tem certeza que deseja remover este método de pagamento?')) return;
+    if (!user || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
     try {
-      const { error } = await supabase.from('payment_methods').delete().eq('id', id);
+      const { data, error } = await deletePaymentMethod(supabase, id, user.id);
       if (error) throw error;
+      if (data?.id !== id) throw new Error('Método não encontrado ou remoção não permitida.');
       toast.success('Removido com sucesso.');
-      setMethods(methods.filter(m => m.id !== id));
+      setMethods(current => current.filter(m => m.id !== id));
     } catch (err: any) {
       toast.error('Erro ao remover: ' + err.message);
     }

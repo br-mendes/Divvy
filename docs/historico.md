@@ -363,3 +363,21 @@ em cascata. Um gatilho novo não pode impedir a exclusão de contas,
 reintroduzir identificadores desnecessários ou registrar chaves Pix,
 documentos ou dados bancários. É preciso definir retenção e testar a
 exclusão de conta antes de ativá-lo.
+
+## 14/12/2026 — Validação de categorias e remoção de métodos
+
+O PR #113 foi publicado nos dois domínios sem alterar banco, permissões
+ou auditoria; a branch integrada foi descartada. A remoção de um método
+agora exige confirmação do ID removido, consulta pelo método e dono, e
+não retorna os dados bancários. A interface mantém a linha se a remoção
+não acontecer. A validação de categorias rejeita valores fora do contrato
+antes da escrita, sem alteração de papéis.
+
+A auditoria continua fora do banco live neste lote: o ensaio de exclusão
+de conta usa somente dados fictícios, e não altera a política de retenção.
+
+O ensaio confirma que um gatilho genérico de remoção pode reverter
+a exclusão da conta. No caminho alternativo, a remoção explícita e
+o evento mínimo são atômicos, e a conta excluída leva consigo
+os métodos e eventos antigos. O ensaio não reproduz autenticação
+ou concorrência real, não cria um endpoint e não instala retenção nova.

@@ -3,6 +3,7 @@ import { NextResponse } from 'next/server';
 import { requireUser } from '@/app/api/_utils/supabase';
 import { requireMemberOrCreator, slugify } from '@/app/api/_utils/divvy';
 import { pickCategoriesSchema } from '@/app/api/_utils/categories-schema';
+import { parseCategoryInput } from '@/lib/category-input';
 
 export const dynamic = 'force-dynamic';
 
@@ -45,36 +46,16 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
+  const input = parseCategoryInput(await req.json().catch(() => null), 'create', slugify);
+  if (!input.ok) return NextResponse.json({ ok: false, error: input.error }, { status: 400 });
+
   const picked = await pickCategoriesSchema(supabase);
   if (!picked) {
     return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
   }
 
-  let body: any = {};
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
+  const payload = { ...input.value, [picked.divvyCol]: divvyId };
 
-  const name = String(body?.name ?? '').trim();
-  if (!name) {
-    return NextResponse.json({ ok: false, error: 'Missing name' }, { status: 400 });
-  }
-
-  const color = body?.color ?? null;
-  const icon = body?.icon ?? null;
-  const slug = slugify(String(body?.slug ?? name));
-
-  const payload = {
-    [picked.divvyCol]: divvyId,
-    name,
-    slug,
-    icon,
-    color,
-    isarchived: false,
-    ...(Number.isSafeInteger(body?.sortorder) ? { sortorder: body.sortorder } : {}),
-  };
   const { data, error } = await supabase.from(picked.table).insert(payload).select('*').single();
   if (error || !data) return NextResponse.json({ ok: false, error: error?.message ?? 'Não foi possível criar a categoria.' }, { status: 500 });
   return NextResponse.json({ ok: true, category: data, source: picked });
