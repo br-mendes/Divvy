@@ -25,6 +25,7 @@ psql -X -v ON_ERROR_STOP=1 \
   -f supabase/migrations/20261212163000_membership_bridge.sql -f tests/db/members.sql -f tests/db/atomic.sql -f tests/db/recurring.sql -f tests/db/payments.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/db/recurrence-eligibility.sql -f tests/db/financial-closure-dashboard.sql
 bash tests/db/financial-closure-concurrency.sh
+psql -X -v ON_ERROR_STOP=1 -f tests/db/confirmed-group-settlement.sql
 bash tests/db/recovery.sh
 
 bash tests/db/retire-broadcastmessages.sh

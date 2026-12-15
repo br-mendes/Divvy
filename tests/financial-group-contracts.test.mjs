@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import {parseMonthlyObligations,coversAllActiveGroups,formatDebtCents} from '../lib/dashboardMonthlyObligations.ts';
-import {confirmedGroupClosure,archiveFailure} from '../lib/groupClosure.ts';
 import { registerHooks } from 'node:module';
 const hook=registerHooks({resolve(s,c,n){return s.startsWith('./')&&!s.endsWith('.ts')?n(s+'.ts',c):n(s,c);}});
 const {recurrenceProjection,fixedGroupType}=await import('../lib/recurrenceProjection.ts');
+const {confirmedGroupClosure,archiveFailure}=await import('../lib/groupClosure.ts');
 hook.deregister();
 const group={id:'g',name:'Grupo',bookedDebtCents:5975,projectedRecurrenceCents:500};
 test('monthly summary retains exact cents, active scope and unavailable state',()=>{
