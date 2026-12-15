@@ -1,33 +1,34 @@
 'use client';
 
-import { useCollectionRead } from './useCollectionRead';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import Link from 'next/link';
 import { periodHistoryView, type PeriodHistoryOrder, type PeriodHistoryStatus } from '@/lib/periodHistory';
 import { periodClosedAtLabel } from '@/lib/periodClosedAt';
 import { overlappingClosedPeriods, periodObservedAfterUncertainWrite } from '@/lib/periodHistoryRecovery';
 import { createMutationGate } from '@/lib/mutationGate';
 import { confirmsPeriodChange, displayPeriodDay, historicalPeriodRange, selectedClosingRange } from '@/lib/periodPanel';
+import { periodHistoryHttpFailure, verifiedPeriodHistory, type PeriodHistoryRead } from '@/lib/periodHistoryRead';
 import { useGroupPeriod } from './useGroupPeriod';
 import { useSearchParams } from 'next/navigation';
 import { periodDestination, periodOverlapsMonth, periodReviewMatches, type Review } from '@/lib/periodHistoryNavigation';
 
-type Period = {
-  id: string;
-  period_from: string;
-  period_to: string;
-  status: 'closed' | 'open';
-  closed_at: string | null;
-  reopened_at?: string | null;
-  snapshot: any;
-};
-
 export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const searchParams = useSearchParams();
   const { setPeriod } = useGroupPeriod();
-  const { state, reload } = useCollectionRead<Period>(
-    `/api/groups/${divvyId}/periods`, 'periods', 'No periods table found.',
-  );
+  const endpoint='/api/groups/'+encodeURIComponent(divvyId)+'/periods';
+  const [revision, reload] = useReducer((n:number)=>n+1,0);
+  const [result,setResult] = useState<{group:string; revision:number; read:PeriodHistoryRead}>();
+  const state: PeriodHistoryRead = result?.group === divvyId && result.revision === revision
+    ? result.read : {kind:'loading'};
+  useEffect(()=>{
+    const controller=new AbortController();
+    const store=(read:PeriodHistoryRead)=>{if (!controller.signal.aborted) setResult({group:divvyId,revision,read});};
+    void fetch(endpoint,{cache:'no-store',signal:controller.signal}).then(async response=>{
+      if (!response.ok) { store(periodHistoryHttpFailure(response.status)); return; }
+      store(verifiedPeriodHistory(await response.json().catch(()=>null), divvyId));
+    }).catch(()=>store({kind:'error'}));
+    return ()=>controller.abort();
+  },[divvyId,endpoint,revision]);
 
   const selected = selectedClosingRange(new URLSearchParams(searchParams.toString()));
   const write = useRef(createMutationGate());
@@ -55,7 +56,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const reviewMatches=!!review && periodReviewMatches(review,selected,rows);
   const overlapCount = review?.action === 'reopen'
     ? overlappingClosedPeriods(review.range, rows, historicalPeriodRange, review.id).length : 0;
-  const endpoint='/api/groups/'+encodeURIComponent(divvyId)+'/periods';
+  const readRestricted = state.kind==='session'||state.kind==='forbidden'||state.kind==='unavailable';
   function beginReview(next:Review, source:HTMLButtonElement) {
     trigger.current=source;
     setFeedback(null);
@@ -121,7 +122,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         {selected && state.kind==='ready' && !canClose && <p className="text-sm">Já existe um período fechado com essas mesmas datas.</p>}
       </div>
 
-      {review && <section className="space-y-2 rounded border border-amber-400 p-4" aria-labelledby={reviewId}>
+      {review && !readRestricted && <section className="space-y-2 rounded border border-amber-400 p-4" aria-labelledby={reviewId}>
         <h3 id={reviewId} ref={heading} tabIndex={-1} className="font-semibold">{review.action==='close'?'Revisar fechamento do período':'Revisar reabertura do período'}</h3>
         <p className="text-sm">{displayPeriodDay(review.range.from)} a {displayPeriodDay(review.range.to)}.</p>
         <p className="text-sm">Esta ação não conclui o grupo. Depois de confirmar, confira a situação das despesas nesse intervalo.</p>
@@ -141,7 +142,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         </div>
       </section>}
       {busy && <p role="status" className="text-sm">Registrando alteração…</p>}
-      {uncertain && <section className="space-y-2 rounded border border-amber-400 p-4" aria-labelledby={recoveryId}>
+      {uncertain && !readRestricted && <section className="space-y-2 rounded border border-amber-400 p-4" aria-labelledby={recoveryId}>
         <h3 id={recoveryId} tabIndex={-1} ref={recoveryHeading} className="font-semibold">Confira o período antes de tentar de novo</h3>
         <p className="text-sm">O envio para {uncertain.action === 'close' ? 'fechar' : 'reabrir'} o período de {displayPeriodDay(uncertain.range.from)} a {displayPeriodDay(uncertain.range.to)} não foi confirmado. Consultar o histórico não repete a alteração.</p>
         <p role="status" className="text-sm">{observed === 'closed' ? 'O histórico atualizado mostra o período como fechado.'
@@ -189,11 +190,20 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         </div>}
         {state.kind === 'loading' ? (
           <div role="status">Carregando períodos…</div>
-        ) : state.kind === 'error' || state.kind === 'forbidden' ? (
+        ) : state.kind === 'session' ? (
+          <div role="alert" className="space-y-2">
+            <p>Entre novamente para consultar os períodos. Depois, volte a esta guia e clique em Recarregar.</p>
+            <Link href="/auth/login" target="_blank" rel="noopener" className="underline">Abrir login em outra guia</Link>
+          </div>
+        ) : state.kind === 'forbidden' ? (
+          <div role="alert">A conta atual não tem acesso aos períodos deste grupo. Confira a conta ou a participação no grupo.</div>
+        ) : state.kind === 'invalid' ? (
+          <div role="alert">O histórico veio incompleto ou não pôde ser conferido. Recarregue antes de fechar ou reabrir um período.</div>
+        ) : state.kind === 'error' ? (
           <div role="alert">Não foi possível carregar os períodos. Clique em Recarregar.</div>
         ) : state.kind === 'unavailable' ? (
-          <div role="status">O histórico de períodos não está disponível neste ambiente.</div>
-        ) : state.rows.length === 0 ? (
+          <div role="status">O histórico de períodos não está disponível para este grupo.</div>
+        ) : state.kind !== 'ready' ? null : state.rows.length === 0 ? (
           <div className="opacity-70">Nenhum período registrado.</div>
         ) : (
           visible.length === 0 ? <div className="space-x-2">

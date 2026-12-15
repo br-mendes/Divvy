@@ -5,6 +5,7 @@ import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
 import { categoryArchiveDestination, categoryDeletionUnconfirmed, categoryDisplayRows, categoryPanelView, type CategoryDisplayOrder, type CategoryVisibility } from '@/lib/categoryPanelView';
+import { categoryEditReceipt, currentCategoryDraft } from '@/lib/categoryEditRecovery';
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categoryMoveOptions } from '@/lib/categoryInteractionView';
 import { categorySwapAt } from '@/lib/categoryReorder';
@@ -97,6 +98,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const editAction = useRef<HTMLButtonElement | null>(null);
   const searchRef = useRef<HTMLInputElement | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editConflict, setEditConflict] = useState<Category | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState<string | null>(null);
   const [editColorChanged, setEditColorChanged] = useState(false);
@@ -151,7 +153,23 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     setLoadError(null);
     try {
       const rows = await loadCategoryRows(endpoint, controller.signal);
-      if (!controller.signal.aborted) setItems(rows as Category[]);
+      if (controller.signal.aborted) return;
+      const refreshed = rows as Category[];
+      setItems(refreshed);
+      if (editOriginal.current) {
+        const draft = currentCategoryDraft(editOriginal.current, refreshed);
+        if (draft.kind === 'unavailable') {
+          cancelEdit();
+          setNotice({type:'info',message:'A categoria não está mais ativa na lista. A edição foi encerrada sem reenviar o rascunho.'});
+        } else if (draft.kind === 'changed') {
+          setEditConflict(draft.current);
+          const next = categoryRevealFilters(draft.current.name, query, visibility);
+          setQuery(next.query);
+          setVisibility(next.visibility);
+        } else {
+          setEditConflict(null);
+        }
+      }
     } catch (error) {
       if (!controller.signal.aborted) setLoadError(friendlyError(error));
     } finally {
@@ -215,6 +233,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   function startEdit(c: Category) {
     editOriginal.current = c;
     setEditingId(c.id);
+    setEditConflict(null);
     setEditName(c.name);
     setEditColor(c.color == null ? null : categoryInputColor(c.color));
     setEditColorChanged(false);
@@ -226,12 +245,14 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (editOriginal.current) setReturnToEdit(editOriginal.current.id);
     editOriginal.current = null;
     setEditingId(null);
+    setEditConflict(null);
     setEditName('');
     setEditColor(null);
     setEditColorChanged(false);
   }
 
   async function saveEdit(categoryId: string) {
+    if (locked || editConflict) return;
     const name = editName.trim();
     if (!name) {
       setNotice({type:'error',message:'O nome não pode ser vazio.'});
@@ -245,7 +266,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     const patch = categoryEditPatch(original, name, editColor, editColorChanged);
     if (!Object.keys(patch).length) { cancelEdit(); return; }
     await mutate(categoryId,async()=>{
-      await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',patch);
+      const result = await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',patch);
+      if (!categoryEditReceipt(result, categoryId, divvyId, patch)) {
+        throw new Error('A edição não foi confirmada. Confira a lista atualizada antes de reenviar.');
+      }
       if (patch.name) {
         const next = categoryRevealFilters(patch.name, query, visibility);
         setQuery(next.query);
@@ -253,7 +277,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       }
       cancelEdit();
       setNotice({type:'success',message:'Categoria atualizada.'});
-    });
+    }, true);
   }
 
   async function toggleArchive(c: Category) {
@@ -459,6 +483,12 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         <button className="rounded border px-3 py-1 text-sm aria-pressed:bg-gray-100" type="button"
                           aria-pressed={editColor === null} onClick={() => { setEditColor(null); setEditColorChanged(true); }} disabled={locked}>Sem cor</button>
                         <div className="w-full"><CategoryDraftPreview name={editName} color={editColor} /></div>
+                        {editConflict && <div className="w-full space-y-2 rounded border border-amber-300 p-2">
+                          <p role="alert" className="text-sm">A categoria mudou desde o início da edição. Versão atual: “{editConflict.name}”.</p>
+                          <button type="button" disabled={locked}
+                            className="rounded border px-3 py-1 text-sm"
+                            onClick={() => startEdit(editConflict)}>Descartar rascunho e carregar versão atual</button>
+                        </div>}
                       </div>
                     ) : (
                       <div className="min-w-0">
@@ -499,11 +529,11 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-1"
                           onClick={() => saveEdit(c.id)}
                           type="button"
-                          disabled={locked}
+                          disabled={locked || editConflict !== null}
                         >
                           {rowBusy ? 'Salvando...' : 'Salvar'}
                         </button>
-                        <button className="border rounded px-3 py-1" onClick={cancelEdit} disabled={locked} type="button">
+                        <button className="border rounded px-3 py-1" onClick={cancelEdit} disabled={requestPending} type="button">
                           Cancelar
                         </button>
                       </>
