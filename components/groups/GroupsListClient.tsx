@@ -4,13 +4,14 @@ import Link from 'next/link';
 import * as React from 'react';
 
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
-import { searchGroups } from '@/lib/groupSearch';
+import { filterGroupStatus, searchGroups, type GroupStatus } from '@/lib/groupSearch';
 
 export default function GroupsListClient() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
   const [query, setQuery] = React.useState('');
+  const [status, setStatus] = React.useState<GroupStatus>('all');
   const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
@@ -34,7 +35,8 @@ export default function GroupsListClient() {
     return () => controller.abort();
   }, [attempt]);
 
-  const visible = React.useMemo(() => searchGroups(groups, query), [groups, query]);
+  const visible = React.useMemo(() => searchGroups(filterGroupStatus(groups, status), query), [groups, query, status]);
+  const hasFilters = Boolean(query.trim()) || status !== 'all';
 
   if (loading) {
     return <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando grupos…</div>;
@@ -71,7 +73,8 @@ export default function GroupsListClient() {
 
   return (
     <div className="space-y-4">
-      <label className="block max-w-md text-sm font-medium">
+      <div className="grid max-w-2xl gap-3 sm:grid-cols-[2fr_1fr]">
+      <label className="block text-sm font-medium">
         Buscar grupos
         <input
           type="search"
@@ -81,11 +84,24 @@ export default function GroupsListClient() {
           placeholder="Nome ou descrição"
         />
       </label>
-      {query.trim() && <p role="status" className="text-sm text-gray-600">
-        {visible.length === 0 ? 'Nenhum grupo corresponde à busca.' :
+      <label className="block text-sm font-medium">
+        Status do grupo
+        <select className="mt-1 block w-full rounded-md border bg-white px-3 py-2"
+          value={status} onChange={event => setStatus(event.target.value as GroupStatus)}>
+          <option value="all">Todos</option>
+          <option value="active">Ativos</option>
+          <option value="archived">Arquivados</option>
+        </select>
+      </label>
+      </div>
+      {hasFilters && <p role="status" className="text-sm text-gray-600">
+        {visible.length === 0 ? 'Nenhum grupo corresponde aos filtros.' :
           visible.length === 1 ? '1 grupo encontrado.' : `${visible.length} grupos encontrados.`}
       </p>}
-      {visible.length === 0 && <button type="button" className="rounded-md border px-3 py-2" onClick={() => setQuery('')}>Limpar busca</button>}
+      {hasFilters && <button type="button" className="rounded-md border px-3 py-2" onClick={() => {
+        setQuery('');
+        setStatus('all');
+      }}>Limpar filtros</button>}
       <div className="grid gap-4 md:grid-cols-2">
       {visible.map((g) => (
         <Link
@@ -96,6 +112,7 @@ export default function GroupsListClient() {
           <div className="flex items-start justify-between gap-3">
             <div className="min-w-0">
               <div className="truncate text-lg font-semibold text-gray-900">{g.name || 'Grupo sem nome'}</div>
+              {g.isarchived === true && <span className="inline-block rounded bg-gray-100 px-2 py-0.5 text-xs text-gray-700">Arquivado</span>}
               <div className="mt-1 line-clamp-2 text-sm text-gray-600">{g.description || 'Sem descrição.'}</div>
             </div>
             <div className="shrink-0 text-right text-xs text-gray-500">
