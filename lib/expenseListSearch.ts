@@ -1,3 +1,5 @@
+import { displayedExpenseCategory } from './expenseDisplay';
+
 type SearchableExpense = {
   description?: string | null;
   category?: string | null;
@@ -12,7 +14,7 @@ export function filterListedExpenses<T extends SearchableExpense>(
   if (!tokens.length) return rows;
   return rows.filter(row => {
     const payer = row.paidByUserId ? payerNames.get(row.paidByUserId) : '';
-    const text = normalize([row.description, row.category, payer].map(value => typeof value === 'string' ? value : '').join(' '));
+    const text = normalize([row.description, row.category, displayedExpenseCategory(row.category), payer].map(value => typeof value === 'string' ? value : '').join(' '));
     return tokens.every(token => text.includes(token));
   });
 }

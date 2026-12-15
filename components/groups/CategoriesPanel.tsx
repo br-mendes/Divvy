@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
+import { searchGroups } from '@/lib/groupSearch';
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -53,6 +54,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [notice, setNotice] = useState<NoticeState>(null);
 
   const [showArchived, setShowArchived] = useState(false);
+  const [query, setQuery] = useState('');
 
   // create
   const [newName, setNewName] = useState('');
@@ -82,6 +84,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
   const active = useMemo(() => sorted.filter((x) => !x.isarchived), [sorted]);
   const archived = useMemo(() => sorted.filter((x) => x.isarchived), [sorted]);
+  const hasQuery = query.trim() !== '';
+  const visibleActive = useMemo(() => searchGroups(active, query), [active, query]);
+  const visibleArchived = useMemo(() => searchGroups(archived, query), [archived, query]);
+  const displayed = visibleActive.length + (showArchived ? visibleArchived.length : 0);
 
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
   const requestPending = loading || creating || busyId !== null;
@@ -199,6 +205,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }
 
   async function move(categoryId: string, dir: 'up' | 'down') {
+    if (hasQuery) return;
     const swap = categorySwapAt(active, active.findIndex(x => x.id === categoryId), dir);
     if (!swap) return;
     await mutate(categoryId,async()=>{
@@ -274,16 +281,30 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         </div>
       </div>
 
+      <div className="space-y-2">
+        <label className="block max-w-md text-sm font-medium">Buscar categorias
+          <input className="mt-1 block w-full rounded border px-3 py-2" type="search" value={query}
+            placeholder="Nome da categoria" disabled={!!editingId} onChange={event => setQuery(event.target.value)} />
+        </label>
+        {hasQuery && <button className="rounded border px-3 py-1" type="button" disabled={!!editingId}
+          onClick={() => setQuery('')}>Limpar busca</button>}
+        {hasQuery && !loading && !loadError && <p role="status" className="text-sm text-gray-600">
+          {displayed} {displayed === 1 ? 'categoria exibida' : 'categorias exibidas'}.
+          {!showArchived && visibleArchived.length > 0 ? ' Há resultados arquivados. Marque Mostrar arquivadas para vê-los.' : ''}
+        </p>}
+      </div>
+
       {/* Active */}
       <div className="border rounded p-4 space-y-3">
         <div className="font-semibold">Categorias ativas</div>
-        <p id={orderingHelpId} className="text-xs opacity-70">As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.</p>
+        <p id={orderingHelpId} className="text-xs opacity-70">{hasQuery ? 'Limpe a busca para reordenar as categorias.' : 'As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.'}</p>
 
-        {active.length === 0 ? (
-          !loading && !loadError && <div className="opacity-70">Nenhuma categoria ativa.</div>
+        {visibleActive.length === 0 ? (
+          !loading && !loadError && <div className="opacity-70">{hasQuery ? 'Nenhuma categoria ativa corresponde à busca.' : 'Nenhuma categoria ativa.'}</div>
         ) : (
           <div className="space-y-2">
-            {active.map((c, index) => {
+            {visibleActive.map((c) => {
+              const index = active.findIndex(row => row.id === c.id);
               const isEditing = editingId === c.id;
               const rowBusy = busyId === c.id;
 
@@ -336,7 +357,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       aria-label={`Subir ${c.name}`}
                       aria-describedby={orderingHelpId}
                       type="button"
-                      disabled={locked || !!editingId || !categorySwapAt(active, index, 'up')}
+                      disabled={hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'up')}
                     >
                       ↑
                     </button>
@@ -347,7 +368,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       aria-label={`Descer ${c.name}`}
                       aria-describedby={orderingHelpId}
                       type="button"
-                      disabled={locked || !!editingId || !categorySwapAt(active, index, 'down')}
+                      disabled={hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'down')}
                     >
                       ↓
                     </button>
@@ -407,11 +428,11 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         <div className="border rounded p-4 space-y-3">
           <div className="font-semibold">Arquivadas</div>
 
-          {archived.length === 0 ? (
-            !loading && !loadError && <div className="opacity-70">Nenhuma categoria arquivada.</div>
+          {visibleArchived.length === 0 ? (
+            !loading && !loadError && <div className="opacity-70">{hasQuery ? 'Nenhuma categoria arquivada corresponde à busca.' : 'Nenhuma categoria arquivada.'}</div>
           ) : (
             <div className="space-y-2">
-              {archived.map((c) => {
+              {visibleArchived.map((c) => {
                 const rowBusy = busyId === c.id;
 
                 return (

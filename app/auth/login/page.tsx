@@ -1,7 +1,7 @@
 'use client';
 import { sanitizeNextPath } from '@/lib/getURL';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Button from '@/components/common/Button';
@@ -9,47 +9,62 @@ import Input from '@/components/common/Input';
 import Link from 'next/link';
 import { toast } from 'react-hot-toast';
 
+type LoginMethod = 'password' | 'google';
+
+function loginDestination() {
+  const params = new URLSearchParams(window.location.search);
+  return sanitizeNextPath(params.get('redirect') || params.get('next'));
+}
+
 export default function LoginPage() {
   const router = useRouter();
   const { login, signInWithGoogle } = useAuth();
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [googleLoading, setGoogleLoading] = useState(false);
+  const inFlight = useRef<LoginMethod | null>(null);
+  const [pending, setPending] = useState<LoginMethod | null>(null);
+  const [formError, setFormError] = useState('');
+  const loading = pending === 'password';
+  const googleLoading = pending === 'google';
   const [idleNotice, setIdleNotice] = useState(false);
   useEffect(() => {
     setIdleNotice(new URLSearchParams(window.location.search).get('reason') === 'inactivity');
   }, []);
 
 
+  function begin(method: LoginMethod) {
+    if (inFlight.current) return false;
+    inFlight.current = method;
+    setPending(method);
+    setFormError('');
+    return true;
+  }
+  function finish() {
+    inFlight.current = null;
+    setPending(null);
+  }
+
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
-    setLoading(true);
+    if (!begin('password')) return;
     try {
-      await login(email, password);
+      const next = loginDestination();
+      await login(email.trim(), password);
       toast.success('Login realizado com sucesso!');
-      const sp = new URLSearchParams(window.location.search);
-      const redirect = sp.get('redirect') || sp.get('next') || '/dashboard';
-      router.replace(sanitizeNextPath(redirect));
-    } catch (err: any) {
-      console.error('Login error:', err);
-      toast.error(err?.message || 'Erro ao fazer login. Verifique suas credenciais.');
-    } finally {
-      setLoading(false);
+      router.replace(next);
+    } catch {
+      setFormError('Não foi possível entrar. Confira seu e-mail e senha ou tente novamente.');
+      finish();
     }
   }
 
   async function handleGoogleLogin() {
-    setGoogleLoading(true);
+    if (!begin('google')) return;
     try {
-      const sp = new URLSearchParams(window.location.search);
-      const next = sp.get('redirect') || sp.get('next') || '/dashboard';
-      await signInWithGoogle(next);
-      // Don't set loading to false here - let the callback handle it
-    } catch (err: any) {
-      console.error('Google login error:', err);
-      toast.error(err.message || 'Erro ao entrar com Google. Tente novamente.');
-      setGoogleLoading(false);
+      await signInWithGoogle(loginDestination());
+    } catch {
+      setFormError('Não foi possível iniciar o login com Google. Tente novamente ou use e-mail e senha.');
+      finish();
     }
   }
 
@@ -64,10 +79,13 @@ export default function LoginPage() {
         </p>
       )}
 
-      <form onSubmit={handleLogin} className="space-y-4">
+      {formError && <p role="alert" className="mb-4 text-sm text-red-700">{formError}</p>}
+      <form onSubmit={handleLogin} className="space-y-4" aria-busy={pending !== null}>
         <Input
           label="Email"
           type="email"
+          name="email"
+          autoComplete="username"
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="seu@email.com"
@@ -76,13 +94,15 @@ export default function LoginPage() {
         <Input
           label="Senha"
           type="password"
+          name="password"
+          autoComplete="current-password"
           value={password}
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"
           showPasswordToggle
           required
         />
-        <Button type="submit" fullWidth loading={loading}>
+        <Button type="submit" fullWidth loading={loading} disabled={pending !== null}>
           Fazer login
         </Button>
       </form>
@@ -102,6 +122,7 @@ export default function LoginPage() {
         fullWidth
         onClick={handleGoogleLogin}
         loading={googleLoading}
+        disabled={pending !== null}
         className="flex items-center justify-center gap-3 border-gray-300 hover:border-brand-300 transition-all"
       >
         {!googleLoading ? (
