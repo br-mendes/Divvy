@@ -1,5 +1,6 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect,useId,useReducer,useRef,useState,type FormEvent } from 'react';
 import { createMutationGate } from '@/lib/mutationGate';
 import { readMemberRemoval, verifyMemberGone } from '@/lib/memberRemoval';
@@ -22,6 +23,7 @@ const memberRoles = {
 } as const;
 
 type MemberRole = keyof typeof memberRoles;
+type ContactFilter = 'all' | 'with-email' | 'without-email';
 type RoleFilter = 'all' | MemberRole;
 
 function memberRoleKey(role: string): MemberRole {
@@ -55,6 +57,11 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   const viewerId=state.kind==='ready'?state.userId:undefined;
   const [order,setOrder]=useState<MemberOrder>('default');
 
+  const [contact,setContact]=useState<ContactFilter>('all');
+  const searchInput=useRef<HTMLInputElement>(null);
+  const contactMatches=(email:string|null)=>contact==='all' ||
+    (contact==='with-email' ? Boolean(email?.trim()) : !email?.trim());
+
   const searchId = useId();
   const [search, setSearch] = useState({ divvyId, value: '' });
   const [roleSelection, setRoleSelection] = useState<{ divvyId: string; value: RoleFilter }>({ divvyId, value: 'all' });
@@ -65,10 +72,19 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   const roleCounts: Record<MemberRole, number> = { owner: 0, admin: 0, member: 0, unknown: 0 };
   const matching = members.filter((member) => {
     const searchText = normalizeMemberSearch([member.email, memberRoleLabel(member.role), member.role].join(' '));
-    return terms.every((term) => searchText.includes(term));
+    return contactMatches(member.email) && terms.every((term) => searchText.includes(term));
   });
   for (const member of matching) roleCounts[memberRoleKey(member.role)] += 1;
   const visibleMembers = sortMemberRows(roleFilter === 'all' ? matching : matching.filter((member) => memberRoleKey(member.role) === roleFilter),order);
+
+  const hasFilters=Boolean(query) || roleFilter !== 'all' || contact !== 'all' || order !== 'default';
+  function resetFilters() {
+    setSearch({divvyId,value:''});
+    setRoleSelection({divvyId,value:'all'});
+    setContact('all');
+    setOrder('default');
+    searchInput.current?.focus();
+  }
 
   const gate = useRef(createMutationGate());
   const [removing, setRemoving] = useState<string | null>(null);
@@ -122,7 +138,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Membros</h2>
-        <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading' || removing !== null}>
+        <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading' || state.kind === 'signed-out' || state.kind === 'unavailable' || removing !== null}>
           Recarregar
         </button>
       </div>
@@ -130,6 +146,13 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
       {notice && <p role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.message}</p>}
       {state.kind === 'loading' ? (
         <p role="status">Carregando membros…</p>
+      ) : state.kind === 'signed-out' ? (
+        <div className="space-y-2">
+          <p role="alert">Sua sessão terminou. Entre novamente para consultar os membros.</p>
+          <Link className="underline" href={'/auth/login?'+new URLSearchParams({redirect:'/groups/'+encodeURIComponent(divvyId)+'?tab=members'})}>Voltar ao login</Link>
+        </div>
+      ) : state.kind === 'unavailable' ? (
+        <p role="alert">A lista de membros não está disponível para esta conta.</p>
       ) : state.kind !== 'ready' ? (
         <p role="alert">Não foi possível carregar os membros. Clique em Recarregar.</p>
       ) : (
@@ -139,6 +162,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
               <label className="block text-sm font-medium" htmlFor={searchId}>Buscar membros</label>
               <div className="flex flex-wrap items-center gap-2">
                 <input
+                  ref={searchInput}
                   id={searchId}
                   type="search"
                   value={query}
@@ -163,6 +187,14 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                   ))}
                 </select>
               </div>
+              <label className="block text-sm font-medium">E-mail na lista
+                <select value={contact} onChange={event=>setContact(event.currentTarget.value as ContactFilter)}
+                  className="mt-1 block w-full rounded border bg-transparent px-3 py-1 sm:w-auto">
+                  <option value="all">Todos os membros</option>
+                  <option value="with-email">Com e-mail</option>
+                  <option value="without-email">Sem e-mail</option>
+                </select>
+              </label>
               <label className="block text-sm font-medium">Ordenar membros
                 <select value={order} onChange={event=>setOrder(event.currentTarget.value as MemberOrder)}
                   className="mt-1 block w-full rounded border bg-transparent px-3 py-1 sm:w-auto">
@@ -171,10 +203,11 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                   <option value="recent">Entradas mais recentes</option>
                 </select>
               </label>
+              {hasFilters && <button type="button" className="rounded border px-3 py-1" onClick={resetFilters}>Restaurar lista</button>}
             </div>
           )}
           <p id={`${searchId}-count`} role="status" className="text-sm opacity-70">
-            {terms.length || roleFilter !== 'all'
+            {terms.length || roleFilter !== 'all' || contact !== 'all'
               ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
               : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
           </p>
@@ -184,7 +217,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
             return (
             <div key={m.id} className="border rounded p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="break-all font-medium">{m.email || 'Membro sem e-mail cadastrado'}
+                <div className="break-all font-medium">{m.email?.trim() || 'Sem e-mail na lista'}
                   {self && <span className="ml-2 rounded bg-gray-100 px-2 py-1 text-xs text-gray-800">Você</span>}
                 </div>
                 <div className="text-xs opacity-70">

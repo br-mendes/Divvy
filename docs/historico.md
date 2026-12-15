@@ -16,6 +16,12 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Consulta de despesas, membros e pagamentos
+
+O PR #148 foi publicado nos dois domínios e sua branch temporária foi
+removida. O [lote seguinte](despesas-membros-pagamentos.md) melhora listas,
+filtros e a revisão de acertos, sem alteração no banco ou nos acessos.
+
 ## 15/12/2026 — Revisão de períodos, comprovantes e perfil
 
 O PR #147 foi publicado nos dois domínios com as três migrações aplicadas

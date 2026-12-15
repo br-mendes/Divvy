@@ -24,6 +24,8 @@ import ExpenseForm from '@/components/expense/ExpenseForm';
 import { displayedExpenseAmount, displayedExpenseCategory, displayedExpenseDate } from '@/lib/expenseDisplay';
 import { filterListedExpenses, listedExpenseCategoryOptions } from '@/lib/expenseListSearch';
 import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
+import { EXPENSE_CARD_BATCH, expenseCardWindow, expenseLockFilter, expenseMonthlyBreakdown,
+  listExpenseLock, lockedExpenseRows, type ExpenseLockFilter } from '@/lib/expenseListInspection';
 import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, expenseCsvPeriodLabel } from '@/lib/expenseCsv';
@@ -114,6 +116,10 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     if (value) expensesParams.set(key, value);
   }
   const categoryScope = divvyId + '|' + expensesParams.toString();
+  const [expenseLock, setExpenseLock] = React.useState<{ scope: string; value: ExpenseLockFilter }>({scope: categoryScope, value: 'all'});
+  const [expenseWindow, setExpenseWindow] = React.useState({scope: '', limit: EXPENSE_CARD_BATCH});
+  const expenseCards = React.useRef<HTMLDivElement>(null);
+  const nextExpenseFocus = React.useRef<number | null>(null);
   const [expensePayerFilter, setExpensePayerFilter] = React.useState({scope: categoryScope, value: ''});
   const [expenseOrder, setExpenseOrder] = React.useState<{groupId: string; value: ExpenseSort}>({groupId: divvyId, value: 'original'});
   const [expenseCategoryFilter, setExpenseCategoryFilter] = React.useState({scope: categoryScope, value: ''});
@@ -235,11 +241,22 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const expensePayer = expensePayerFilter.scope === categoryScope
     && payerOptions.some(option => option.value === expensePayerFilter.value) ? expensePayerFilter.value : '';
   const expenseOrdering = expenseOrder.groupId === divvyId ? expenseOrder.value : 'original';
-  const hasExpenseFilters = Boolean(expenseQuery.trim() || expenseCategory || expensePayer);
+  const lockFilter = expenseLock.scope === categoryScope ? expenseLock.value : 'all';
+  const hasExpenseFilters = Boolean(expenseQuery.trim() || expenseCategory || expensePayer || lockFilter !== 'all');
   const { rows: matchingExpenses, subtotal: expenseSubtotal } = React.useMemo(() => expenseListView(
-    expenseState.kind === 'ready' ? filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory) : [],
+    expenseState.kind === 'ready'
+      ? lockedExpenseRows(filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory), lockFilter) : [],
     expensePayer, expenseOrdering,
-  ), [expenseState, expenseQuery, emailByUserId, expenseCategory, expensePayer, expenseOrdering]);
+  ), [expenseState, expenseQuery, emailByUserId, expenseCategory, expensePayer, expenseOrdering, lockFilter]);
+  const expenseBreakdown = React.useMemo(() => expenseMonthlyBreakdown(matchingExpenses), [matchingExpenses]);
+  const expenseWindowScope = JSON.stringify([categoryScope, expenseQuery, expenseCategory, expensePayer, expenseOrdering, lockFilter]);
+  const visibleExpenseCards = expenseCardWindow(matchingExpenses, expenseWindowScope, expenseWindow);
+  React.useEffect(() => {
+    const index = nextExpenseFocus.current;
+    if (index === null) return;
+    nextExpenseFocus.current = null;
+    (expenseCards.current?.children.item(index) as HTMLElement | null)?.focus();
+  }, [expenseWindow]);
 
 
   return (
@@ -412,6 +429,17 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                     </select>
                   </label>
                   <label className="block text-sm font-medium">
+                    Bloqueio da despesa
+                    <select className="mt-1 block rounded border border-gray-300 bg-white px-3 py-2 text-sm"
+                      value={lockFilter} aria-describedby="expense-list-search-help"
+                      onChange={event => setExpenseLock({scope: categoryScope, value: expenseLockFilter(event.currentTarget.value)})}>
+                      <option value="all">Qualquer situação</option>
+                      <option value="locked">Bloqueadas</option>
+                      <option value="unlocked">Não bloqueadas</option>
+                      <option value="unknown">Situação não informada</option>
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium">
                     Ordenar despesas
                     <select className="mt-1 block rounded border border-gray-300 bg-white px-3 py-2 text-sm"
                       value={expenseOrdering} aria-describedby="expense-list-search-help"
@@ -427,6 +455,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                       setExpenseSearch({groupId: divvyId, text: ''});
                       setExpenseCategoryFilter({scope: categoryScope, value: ''});
                       setExpensePayerFilter({scope: categoryScope, value: ''});
+                      setExpenseLock({scope: categoryScope, value: 'all'});
                     }}>Limpar filtros da lista</button>}
                 </div>
                 <p id="expense-list-search-help" className="text-xs text-gray-600">
@@ -435,23 +464,34 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                 <div role="status" className="rounded border border-gray-200 bg-gray-50 p-2 text-sm text-gray-700">
                   {matchingExpenses.length === 0 ? 'Nenhuma das despesas exibidas corresponde aos filtros.' : <>
                     <p>{matchingExpenses.length} de {expenseState.rows.length} despesas carregadas na lista.</p>
-                    <p><strong>Total das despesas exibidas:</strong> {expenseSubtotal === null
+                    <p><strong>Total dos resultados:</strong> {expenseSubtotal === null
                       ? 'Indisponível para esta lista.' : formatExpenseAmount(expenseSubtotal)}</p>
                   </>}
                 </div>
+                {!!expenseBreakdown.length && <details className="rounded border border-gray-200 p-2 text-sm">
+                  <summary className="cursor-pointer font-medium">Totais dos resultados por mês</summary>
+                  <p className="mt-2 text-gray-600">Inclui todos os resultados dos filtros, mesmo os cartões ainda não exibidos. O mês usa a data registrada na despesa.</p>
+                  <dl className="mt-2 space-y-2">
+                    {expenseBreakdown.map(month => <div key={month.month || 'unknown'} className="flex flex-wrap justify-between gap-x-4">
+                      <dt>{month.label} · {month.count} {month.count === 1 ? 'despesa' : 'despesas'}</dt>
+                      <dd>{month.cents === null ? 'Total indisponível' : formatExpenseAmount(month.cents)}</dd>
+                    </div>)}
+                  </dl>
+                </details>}
               </div>
-              {matchingExpenses.map((e) => {
+              <div ref={expenseCards} className="space-y-3">
+              {visibleExpenseCards.rows.map((e) => {
                 const amount = displayedExpenseAmount(e.amount);
                 const category = displayedExpenseCategory(e.category);
                 return (
-                <article key={e.id} className="border rounded p-3">
+                <article key={e.id} tabIndex={-1} className="border rounded p-3 focus-visible:ring-2 focus-visible:ring-gray-600">
                   <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{e.description || 'Sem descrição'}</div>
                     <div className="text-xs text-gray-500">
                       {displayedExpenseDate(e.date)}
                       {category ? ` • ${category}` : ''}
-                      {e.locked ? ' • bloqueada' : ''}
+                      {listExpenseLock(e.locked) === 'locked' ? ' • bloqueada' : listExpenseLock(e.locked) === 'unknown' ? ' • bloqueio não informado' : ''}
                     </div>
                     {e.paidByUserId ? (
                       <div className="text-xs text-gray-500">
@@ -469,6 +509,17 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                 </article>
                 );
               })}
+              </div>
+              {(visibleExpenseCards.remaining > 0 || visibleExpenseCards.rows.length > EXPENSE_CARD_BATCH) && (
+                <p className="text-sm text-gray-600" role="status">
+                  {visibleExpenseCards.rows.length} de {matchingExpenses.length} cartões exibidos.
+                </p>
+              )}
+              {visibleExpenseCards.remaining > 0 && <button type="button" className="rounded border px-3 py-2 text-sm"
+                onClick={() => {
+                  nextExpenseFocus.current = visibleExpenseCards.rows.length;
+                  setExpenseWindow({scope: expenseWindowScope, limit: visibleExpenseCards.nextLimit});
+                }}>Mostrar mais despesas ({Math.min(EXPENSE_CARD_BATCH, visibleExpenseCards.remaining)})</button>}
             </div>
           )}
 
