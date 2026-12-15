@@ -1,7 +1,9 @@
 
 import type { createMutationGate } from '@/lib/mutationGate';
 import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useId } from 'react';
+import { localDateISO } from '@/lib/groupPeriod';
+import { expenseWriteResult } from '@/lib/expenseWriteResult';
 
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -14,18 +16,20 @@ interface ExpenseFormProps {
   members: DivvyMember[];
   onSuccess: () => void;
   onCancel: () => void;
+  onReview: () => void;
   initialData?: Expense;
   submissionGate: ReturnType<typeof createMutationGate>;
 }
 
-export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, initialData, submissionGate }: ExpenseFormProps) {
+export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onReview, initialData, submissionGate }: ExpenseFormProps) {
   const { user } = useAuth();
+  const formId = useId();
   
   // Form State
   const [description, setDescription] = useState('');
   const [amount, setAmount] = useState('');
   const [category, setCategory] = useState('food');
-  const [date, setDate] = useState(new Date().toISOString().split('T')[0]);
+  const [date, setDate] = useState(() => localDateISO(new Date()));
   const [payerId, setPayerId] = useState('');
   
   // Split State
@@ -35,6 +39,8 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
   const [manualPercentages, setManualPercentages] = useState<Record<string, string>>({});
   
   const [loading, setLoading] = useState(false);
+  const [saveError, setSaveError] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   const amountValue = amount ? parseInt(amount, 10) / 100 : 0;
 
   const [ready, setReady] = useState(!initialData);
@@ -99,26 +105,33 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submissionGate.busy) return;
+    if (submissionGate.busy || uncertain || !ready) return;
+    setSaveError('');
     const val = amountValue;
     
-    if (isNaN(val) || val <= 0 || !description.trim() || !payerId) {
-        toast.error("Preencha os campos obrigatórios.");
+    if (!Number.isFinite(val) || val <= 0 || !description.trim() || !payerId || !date) {
+        setSaveError("Preencha os campos obrigatórios.");
         return;
+    }
+
+    const splitsPayload = allocation;
+    if (!splitsPayload) {
+      setSaveError(splitType === 'percentage'
+        ? 'A soma das porcentagens deve ser 100%.'
+        : 'Confira os participantes e a soma exata dos valores.');
+      return;
     }
 
     const finish = submissionGate.begin();
     if (!finish) return;
     setLoading(true);
 
-    try {
-      if (!ready) throw new Error('Aguarde o carregamento do rateio.');
-      const splitsPayload = allocation;
-      if (!splitsPayload) throw new Error(splitType === 'percentage'
-        ? 'A soma das porcentagens deve ser 100%.'
-        : 'Confira os participantes e a soma exata dos valores.');
+    function unconfirmed() {
+      setUncertain(true);
+      setSaveError('Não foi possível confirmar o salvamento. Confira se a despesa já consta na lista antes de tentar de novo.');
+    }
 
-      // 2. Send to API (group-scoped)
+    try {
       const endpoint = initialData
         ? `/api/groups/${divvyId}/expenses/${initialData.id}`
         : `/api/groups/${divvyId}/expenses`;
@@ -138,17 +151,17 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
           })
       });
 
-      const result = await response.json();
-
-      if (!response.ok) {
-          throw new Error(result.error || 'Erro ao processar despesa');
+      const result = expenseWriteResult(response.status, await response.json().catch(() => null), divvyId, initialData?.id);
+      if (result.kind === 'rejected') {
+        setSaveError(result.message);
+      } else if (result.kind === 'uncertain') {
+        unconfirmed();
+      } else {
+        toast.success(initialData ? 'Despesa atualizada!' : 'Despesa salva!');
+        onSuccess();
       }
-
-      toast.success(initialData ? 'Despesa atualizada!' : 'Despesa salva!');
-      onSuccess();
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err.message || "Erro ao salvar despesa.");
+    } catch {
+      unconfirmed();
     } finally {
       finish();
       setLoading(false);
@@ -157,15 +170,16 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
 
   return (
     <form onSubmit={handleSubmit} aria-busy={loading}>
-      <fieldset className="min-w-0 space-y-6" disabled={loading}>
+      <fieldset className="min-w-0 space-y-6" disabled={loading || uncertain}>
       {/* Basic Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
          <div className="md:col-span-2">
-            <Input label="Descrição *" value={description} onChange={e => setDescription(e.target.value)} placeholder="Ex: Jantar Pizza" required />
+            <Input id={`${formId}-description`} label="Descrição *" value={description} onChange={e => setDescription(e.target.value)} placeholder="Ex: Jantar Pizza" required />
          </div>
          
          <div>
           <Input
+            id={`${formId}-amount`}
             label="Valor (somente números) *"
             type="text"
             inputMode="numeric"
@@ -179,11 +193,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
           </p>
          </div>
          
-         <Input label="Data" type="date" value={date} onChange={e => setDate(e.target.value)} />
+         <Input id={`${formId}-date`} label="Data" type="date" required value={date} onChange={e => setDate(e.target.value)} />
          
          <div>
-            <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Categoria</label>
-            <select 
+            <label htmlFor={`${formId}-category`} className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Categoria</label>
+            <select id={`${formId}-category`}
                 className="w-full rounded-lg border border-gray-300 dark:border-dark-600 px-3 py-2 bg-white dark:bg-dark-800 text-gray-900 dark:text-white" 
                 value={category} 
                 onChange={e => setCategory(e.target.value)}
@@ -199,8 +213,8 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
          </div>
          
          <div>
-            <label className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Quem pagou?</label>
-            <select 
+            <label htmlFor={`${formId}-payer`} className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Quem pagou?</label>
+            <select id={`${formId}-payer`}
                 className="w-full rounded-lg border border-gray-300 dark:border-dark-600 px-3 py-2 bg-white dark:bg-dark-800 text-gray-900 dark:text-white" 
                 value={payerId} 
                 onChange={e => setPayerId(e.target.value)}
@@ -222,6 +236,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
               <button 
                 key={t} 
                 type="button" 
+                aria-pressed={splitType === t}
                 onClick={() => setSplitType(t as any)} 
                 className={`px-4 py-1.5 rounded-md text-sm font-medium transition-all ${
                     splitType === t 
@@ -240,7 +255,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
                      <div className="flex items-center gap-3">
                          {splitType === 'equal' && (
                              <input 
-                                type="checkbox" 
+                                type="checkbox" aria-label={`Incluir ${getMemberName(m.userid)} no rateio`}
                                 checked={selectedParticipants.has(m.userid)} 
                                 onChange={() => { 
                                     const s = new Set(selectedParticipants); 
@@ -266,7 +281,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
                      {splitType === 'exact' && (
                          <Input 
                             type="number" 
-                            step="0.01" 
+                            step="0.01" aria-label={`Valor de ${getMemberName(m.userid)}`}
                             value={manualAmounts[m.userid] || ''} 
                             onChange={e => setManualAmounts({ ...manualAmounts, [m.userid]: e.target.value })} 
                             className="w-24 text-right text-sm py-1" 
@@ -281,7 +296,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
                              </span>
                              <div className="relative">
                                 <input 
-                                    type="number" step="0.01" min="0" max="100"
+                                    type="number" step="0.01" min="0" max="100" aria-label={`Percentual de ${getMemberName(m.userid)}`}
                                     value={manualPercentages[m.userid] || ''} 
                                     onChange={e => setManualPercentages({ ...manualPercentages, [m.userid]: e.target.value })} 
                                     className="w-16 p-1 border rounded text-right text-sm pr-6 focus:ring-brand-500 focus:border-brand-500" 
@@ -296,13 +311,16 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
          </div>
       </div>
 
-      <div className="flex justify-end gap-3 pt-4 border-t border-gray-100 dark:border-dark-700">
-        <Button type="button" variant="outline" onClick={onCancel} disabled={loading}>Cancelar</Button>
-        <Button type="submit" disabled={!ready} isLoading={loading}>
-            {initialData ? 'Atualizar Despesa' : 'Salvar Despesa'}
+      </fieldset>
+      {saveError && <p role="alert" className="mt-3 text-sm text-red-700">{saveError}</p>}
+      <div className="mt-3 flex justify-end gap-3 border-t border-gray-100 pt-4 dark:border-dark-700">
+        <Button type="button" variant="outline" onClick={uncertain ? onReview : onCancel} disabled={loading}>
+          {uncertain ? 'Fechar e conferir' : 'Cancelar'}
+        </Button>
+        <Button type="submit" disabled={!ready || uncertain} isLoading={loading}>
+          {initialData ? 'Atualizar Despesa' : 'Salvar Despesa'}
         </Button>
       </div>
-      </fieldset>
     </form>
   );
 }

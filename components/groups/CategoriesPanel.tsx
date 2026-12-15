@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
@@ -41,6 +41,9 @@ function friendlyError(raw: any) {
 }
 
 export function CategoriesPanel({ divvyId }: { divvyId: string }) {
+  const panelId = useId();
+  const createNameId = panelId + '-new-name';
+  const orderingHelpId = panelId + '-ordering-help';
   const [items, setItems] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -208,14 +211,17 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
         <div className="grid gap-2 md:grid-cols-3 items-end">
           <div className="md:col-span-2">
-            <div className="text-xs opacity-70 mb-1">Nome</div>
+            <label htmlFor={createNameId} className="block text-xs opacity-70 mb-1">Nome</label>
             <input
               className="border rounded px-3 py-2 w-full"
+              id={createNameId}
               value={newName}
               onChange={(e) => setNewName(e.target.value)}
               placeholder="Ex.: Mercado"
               onKeyDown={(e) => {
-                if (e.key === 'Enter') createCategory();
+                if (e.nativeEvent.isComposing || locked || e.key !== 'Enter') return;
+                e.preventDefault();
+                void createCategory();
               }}
             />
           </div>
@@ -260,7 +266,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       {/* Active */}
       <div className="border rounded p-4 space-y-3">
         <div className="font-semibold">Categorias ativas</div>
-        <p id="category-order-help" className="text-xs opacity-70">As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.</p>
+        <p id={orderingHelpId} className="text-xs opacity-70">As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.</p>
 
         {active.length === 0 ? (
           !loading && !loadError && <div className="opacity-70">Nenhuma categoria ativa.</div>
@@ -282,10 +288,15 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       <div className="flex flex-wrap items-center gap-2">
                         <input
                           className="border rounded px-3 py-2"
+                          aria-label="Nome da categoria em edição"
                           value={editName}
                           onChange={(e) => setEditName(e.target.value)}
                           onKeyDown={(e) => {
-                            if (e.key === 'Enter') saveEdit(c.id);
+                            if (e.nativeEvent.isComposing) return;
+                            if (e.key === 'Enter' && !locked) {
+                              e.preventDefault();
+                              void saveEdit(c.id);
+                            }
                             if (e.key === 'Escape' && !write.current.busy) cancelEdit();
                           }}
                           autoFocus
@@ -295,7 +306,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           type="color"
                           value={editColor}
                           onChange={(e) => setEditColor(e.target.value)}
-                          aria-label="Cor da categoria"
+                          aria-label="Cor da categoria em edição"
                         />
                       </div>
                     ) : (
@@ -312,7 +323,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'up')}
                       title="Subir"
                       aria-label={`Subir ${c.name}`}
-                      aria-describedby="category-order-help"
+                      aria-describedby={orderingHelpId}
                       type="button"
                       disabled={locked || !!editingId || !categorySwapAt(active, index, 'up')}
                     >
@@ -323,7 +334,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'down')}
                       title="Descer"
                       aria-label={`Descer ${c.name}`}
-                      aria-describedby="category-order-help"
+                      aria-describedby={orderingHelpId}
                       type="button"
                       disabled={locked || !!editingId || !categorySwapAt(active, index, 'down')}
                     >
