@@ -34,3 +34,16 @@ test('invalid date or row fails atomically rather than rendering a partial list'
   assert.equal(readRecurringListing({...payload,truncated:'false'}),null);
   assert.equal(readRecurringListing(null),null);
 });
+
+test('recusa recorrência duplicada mesmo se o UUID estiver escrito em outra caixa', () => {
+  const first = {...row,id:'aaaaaaaa-0000-0000-0000-000000000001'};
+  assert.equal(readRecurringListing({...payload,schedules:[first,first]}),null);
+  assert.equal(readRecurringListing({...payload,schedules:[first,{...first,id:first.id.toUpperCase()}]}),null);
+  assert.ok(readRecurringListing({...payload,schedules:[first,{...first,id}]}));
+});
+
+test('recusa participante repetido para não estimar o rateio com a mesma pessoa duas vezes', () => {
+  const participant = 'aaaaaaaa-0000-0000-0000-000000000001';
+  assert.equal(readRecurringListing({...payload,schedules:[{...row,participant_ids:[participant,participant.toUpperCase()]}]}),null);
+  assert.ok(readRecurringListing({...payload,schedules:[{...row,participant_ids:[participant,id]}]}));
+});

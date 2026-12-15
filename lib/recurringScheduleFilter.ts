@@ -1,9 +1,19 @@
-export type RecurringView = 'all' | 'due' | 'upcoming' | 'paused';
+export type RecurringView = 'all' | 'due' | 'overdue' | 'today' | 'upcoming' | 'paused';
 
 export function recurringView<T extends {active:boolean;next_on:string}>(rows: T[], view: RecurringView, today: string): T[] {
   if (view === 'all') return rows;
   if (view === 'paused') return rows.filter(row => !row.active);
-  return rows.filter(row => row.active && (view === 'due' ? row.next_on <= today : row.next_on > today));
+  return rows.filter(row => {
+    if (!row.active || !today) return false;
+    if (view === 'due') return row.next_on <= today;
+    if (view === 'overdue') return row.next_on < today;
+    if (view === 'today') return row.next_on === today;
+    return row.next_on > today;
+  });
+}
+
+export function recurringCategory<T extends {category:string}>(rows: T[], category: string): T[] {
+  return category ? rows.filter(row => row.category === category) : rows;
 }
 
 export type RecurringSort = 'date' | 'description' | 'amount';

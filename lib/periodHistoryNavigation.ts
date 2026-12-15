@@ -7,6 +7,14 @@ export function periodOverlapsMonth(range: PeriodRange | null, month: string): b
   return range.from.slice(0, 7) <= month && range.to.slice(0, 7) >= month;
 }
 
+export function monthOfSelectedPeriod(range: PeriodRange | null): string {
+  if (!range) return '';
+  const validated = historicalPeriodRange(range.from, range.to);
+  if (!validated) return '';
+  const start = validated.from.slice(0, 7);
+  return validated.to.slice(0, 7) === start ? start : '';
+}
+
 export function periodDestination(groupId: string, range: PeriodRange, tab: 'expenses' | 'balances') {
   return '/groups/' + encodeURIComponent(groupId) + '?' + new URLSearchParams({tab, from:range.from, to:range.to});
 }

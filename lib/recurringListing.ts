@@ -21,6 +21,7 @@ export function isListedSchedule(value: unknown): value is ListedSchedule {
   return uuid(id) && typeof description === 'string' && typeof category === 'string'
     && typeof amount_cents === 'number' && Number.isSafeInteger(amount_cents) && amount_cents > 0
     && Array.isArray(participant_ids) && participant_ids.length > 0 && participant_ids.every(uuid)
+    && new Set(participant_ids.map(id => id.toLowerCase())).size === participant_ids.length
     && typeof frequency === 'string' && Object.prototype.hasOwnProperty.call(frequencies, frequency)
     && typeof every === 'number' && Number.isInteger(every) && every >= 1 && every <= 52
     && calendarDate(next_on) && typeof active === 'boolean';
@@ -30,5 +31,6 @@ export function readRecurringListing(value: unknown) {
   if (!record(value) || !calendarDate(value.today) || typeof value.truncated !== 'boolean'
       || !Array.isArray(value.schedules) || !value.schedules.every(isListedSchedule)) return null;
   const schedules: ListedSchedule[] = value.schedules;
+  if (new Set(schedules.map(schedule => schedule.id.toLowerCase())).size !== schedules.length) return null;
   return { schedules, today: value.today, truncated: value.truncated };
 }
