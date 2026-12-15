@@ -1,6 +1,9 @@
 'use client';
 
 import { useCollectionRead } from './useCollectionRead';
+import { useRef, useState } from 'react';
+import { createMutationGate } from '@/lib/mutationGate';
+import { confirmsPeriodChange, displayPeriodDay, selectedClosingRange } from '@/lib/periodPanel';
 import { useSearchParams } from 'next/navigation';
 
 type Period = {
@@ -18,42 +21,52 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
     `/api/groups/${divvyId}/periods`, 'periods', 'No periods table found.',
   );
 
-  async function closeCurrentRange() {
-    const from = searchParams.get('from') || '';
-    const to = searchParams.get('to') || '';
-    if (!from || !to) {
-      alert('Defina um período (De/Até) no topo do grupo antes de fechar.');
-      return;
+  const selected = selectedClosingRange(new URLSearchParams(searchParams.toString()));
+  const write = useRef(createMutationGate());
+  const [busy, setBusy] = useState(false);
+  const [feedback, setFeedback] = useState<{kind: 'status' | 'alert'; message: string} | null>(null);
+  const actionsBlocked = state.kind !== 'ready' || busy;
+
+  async function changePeriod(path: string, expected: Parameters<typeof confirmsPeriodChange>[1], body?: object) {
+    if (actionsBlocked) return;
+    const finish = write.current.begin();
+    if (!finish) return;
+    setBusy(true);
+    setFeedback(null);
+    try {
+      const res = await fetch(path, body ? {
+        method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
+      } : { method: 'POST' });
+      const receipt = await res.json().catch(() => null);
+      if (!res.ok || !confirmsPeriodChange(receipt, expected)) {
+        setFeedback({kind: 'alert', message: res.status === 401 ? 'Entre novamente para alterar o período.'
+          : res.status === 403 ? 'Apenas administradores podem alterar o período.'
+          : 'Não foi possível confirmar a alteração. Confira o histórico antes de tentar novamente.'});
+      } else {
+        setFeedback({kind: 'status', message: expected.status === 'closed'
+          ? 'Fechamento registrado. Confira o bloqueio das despesas no intervalo.'
+          : 'Reabertura registrada. Confira a situação das despesas no intervalo.'});
+      }
+    } catch {
+      setFeedback({kind: 'alert', message: 'Não foi possível confirmar a alteração. Confira o histórico antes de tentar novamente.'});
+    } finally {
+      reload();
+      setBusy(false);
+      finish();
     }
-
-    const ok = window.confirm(
-      `Fechar período de ${from} até ${to}? Isso bloqueia edições nesse intervalo.`,
-    );
-    if (!ok) return;
-
-    const res = await fetch(`/api/groups/${divvyId}/periods/close`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ from, to }),
-    });
-    const data = await res.json();
-    if (!res.ok) return alert(data.error ?? 'Erro ao fechar período');
-
-    alert('Período fechado com sucesso.');
-    reload();
   }
 
-  async function reopen(periodId: string) {
-    const ok = window.confirm('Reabrir este período? Isso libera edições nesse intervalo.');
-    if (!ok) return;
+  function closeCurrentRange() {
+    if (!selected || actionsBlocked || write.current.busy) return;
+    const period = `${displayPeriodDay(selected.from)} a ${displayPeriodDay(selected.to)}`;
+    if (!window.confirm(`Registrar o fechamento de ${period}? Confira depois o bloqueio das despesas.`)) return;
+    void changePeriod(`/api/groups/${divvyId}/periods/close`, {status: 'closed', range: selected}, selected);
+  }
 
-    const res = await fetch(`/api/groups/${divvyId}/periods/${periodId}/reopen`, {
-      method: 'POST',
-    });
-    const data = await res.json();
-    if (!res.ok) return alert(data.error ?? 'Erro ao reabrir');
-
-    reload();
+  function reopen(periodId: string) {
+    if (actionsBlocked || write.current.busy) return;
+    if (!window.confirm('Registrar a reabertura deste período? Confira depois a situação das despesas.')) return;
+    void changePeriod(`/api/groups/${divvyId}/periods/${periodId}/reopen`, {status:'open', id:periodId});
   }
 
   return (
@@ -61,17 +74,22 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
       <div className="border rounded p-4 space-y-2">
         <div className="font-semibold">Fechar período</div>
         <p className="text-sm opacity-70">
-          Use o seletor de período no topo (De/Até). Depois clique em “Fechar período”.
+          {selected
+            ? `Período selecionado: ${displayPeriodDay(selected.from)} a ${displayPeriodDay(selected.to)}.`
+            : 'Escolha datas válidas no seletor De/Até, com início igual ou anterior ao fim.'}
         </p>
-        <button className="border rounded px-4 py-2" type="button" onClick={closeCurrentRange} disabled={state.kind !== 'ready'}>
+        <button className="border rounded px-4 py-2" type="button" onClick={closeCurrentRange} disabled={actionsBlocked || !selected}>
           Fechar período atual
         </button>
       </div>
 
+      {busy && <p role="status" className="text-sm">Registrando alteração…</p>}
+      {feedback && <p role={feedback.kind} className={feedback.kind === 'alert' ? 'text-sm text-red-700' : 'text-sm'}>{feedback.message}</p>}
+
       <div className="border rounded p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="font-semibold">Histórico de períodos</div>
-          <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading'}>
+          <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={busy || state.kind === 'loading'}>
             Recarregar
           </button>
         </div>
@@ -93,7 +111,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
               >
                 <div className="min-w-0">
                   <div className="font-medium truncate">
-                    {p.period_from} → {p.period_to}
+                    {displayPeriodDay(p.period_from)} a {displayPeriodDay(p.period_to)}
                   </div>
                   <div className="text-xs opacity-70">
                     Status: <b>{p.status === 'closed' ? 'Fechado' : 'Aberto'}</b>
@@ -101,7 +119,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                 </div>
 
                 {p.status === 'closed' ? (
-                  <button className="border rounded px-3 py-1" onClick={() => reopen(p.id)}>
+                  <button className="border rounded px-3 py-1" type="button" disabled={actionsBlocked} onClick={() => reopen(p.id)}>
                     Reabrir
                   </button>
                 ) : (

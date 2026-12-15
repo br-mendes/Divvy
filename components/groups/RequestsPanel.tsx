@@ -1,6 +1,8 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
+import { readCollection } from '@/lib/collectionRead';
+import { matchesRecordedDecision, type RequestDecision } from '@/lib/requestDecision';
 import { useCollectionRead } from './useCollectionRead';
 import { Notice } from '@/components/common/Notice';
 
@@ -23,6 +25,8 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
     null
   );
   const [busyId, setBusyId] = useState<string | null>(null);
+  const sending = useRef(false);
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set());
 
   const emailById = useMemo(() => {
     const m = new Map<string, string>();
@@ -31,14 +35,30 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
   }, [members]);
 
   async function decide(id: string, action: 'approve' | 'reject') {
+    if (sending.current || unconfirmed.has(id) || state.kind !== 'ready' ||
+        !state.rows.some(row => row?.id === id && row.status === 'pending')) return;
+    if (!window.confirm(action === 'approve' ? 'Aprovar esta solicitação? A aprovação pode remover o membro do grupo.' : 'Rejeitar esta solicitação?')) return;
+    sending.current = true;
     setBusyId(id);
     setNotice(null);
-    const res = await fetch(`/api/groups/${divvyId}/requests/${id}/${action}`, { method: 'POST' });
-    const data = await res.json();
-    setBusyId(null);
-    if (!res.ok) return setNotice({ type: 'error', message: String(data.error ?? 'Erro') });
-    setNotice({ type: 'success', message: action === 'approve' ? 'Aprovado.' : 'Rejeitado.' });
-    reload();
+    const decision: RequestDecision = action === 'approve' ? 'approved' : 'rejected';
+    try {
+      await fetch(`/api/groups/${divvyId}/requests/${id}/${action}`, { method: 'POST' }).catch(() => null);
+      const result = await readCollection<ReqRow>(
+        `/api/groups/${divvyId}/requests`, 'requests', new AbortController().signal,
+        'No requests table found.', { divvyId },
+      );
+      if (result?.kind !== 'ready' || !matchesRecordedDecision(result.rows, id, decision)) throw new Error();
+      setNotice({ type: 'info', message: decision === 'approved'
+        ? 'A solicitação consta como aprovada.' : 'A solicitação consta como rejeitada.' });
+    } catch {
+      setUnconfirmed(previous => new Set(previous).add(id));
+      setNotice({ type: 'error', message: 'Não foi possível confirmar a decisão. Confira o pedido e os integrantes antes de tentar novamente.' });
+    } finally {
+      reload();
+      sending.current = false;
+      setBusyId(null);
+    }
   }
 
   return (
@@ -84,7 +104,7 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
                   <button
                     className="border rounded px-3 py-1"
                     type="button"
-                    disabled={busyId === r.id}
+                    disabled={busyId !== null || unconfirmed.has(r.id)}
                     onClick={() => decide(r.id, 'approve')}
                   >
                     {busyId === r.id ? '...' : 'Aprovar'}
@@ -92,7 +112,7 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
                   <button
                     className="border rounded px-3 py-1"
                     type="button"
-                    disabled={busyId === r.id}
+                    disabled={busyId !== null || unconfirmed.has(r.id)}
                     onClick={() => decide(r.id, 'reject')}
                   >
                     Rejeitar

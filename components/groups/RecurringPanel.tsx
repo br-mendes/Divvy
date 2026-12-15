@@ -3,7 +3,8 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
-import { frequencies, recurringCategories } from '@/lib/recurrence';
+import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
+import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
 
 type Member = { userid: string; email: string | null };
@@ -25,8 +26,9 @@ export function RecurringPanel({ divvyId, members, archived }: {
   const mutation = useRef(createMutationGate());
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
+  const [uncertain, setUncertain] = useState(false);
   const [refresh, setRefresh] = useState(0);
-  const writingBlocked = financialActionsBlocked({ archived, busy, loading, loadError });
+  const writingBlocked = uncertain || financialActionsBlocked({ archived, busy, loading, loadError });
 
   function reload() {
     setLoading(true);
@@ -58,24 +60,29 @@ export function RecurringPanel({ divvyId, members, archived }: {
     return () => controller.abort();
   }, [endpoint, refresh]);
 
-  async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, success: string) {
+  async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, expected: RecurringAction, success: string) {
     if (writingBlocked) return false;
     const finish = mutation.current.begin();
     if (!finish) return false;
     setBusy(true);
     setError('');
     setNotice('');
+    const unconfirmed = () => {
+      setUncertain(true);
+      setError('Não foi possível confirmar a operação. Confira a lista e as despesas do grupo antes de tentar novamente.');
+      return false;
+    };
     try {
       const response = await fetch(endpoint, {
         method, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(payload),
       });
-      const data = await response.json();
-      if (!response.ok) throw new Error(data.message || 'Não foi possível concluir a operação.');
+      const result = recurringReceipt(response.status, await response.json().catch(() => null), expected);
+      if (result.kind === 'uncertain') return unconfirmed();
+      if (result.kind === 'rejected') { setError(result.message); return false; }
       setNotice(success);
       return true;
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Não foi possível concluir a operação.');
-      return false;
+    } catch {
+      return unconfirmed();
     } finally {
       reload();
       finish();
@@ -86,10 +93,17 @@ export function RecurringPanel({ divvyId, members, archived }: {
     e.preventDefault();
     const form = e.currentTarget;
     const data = new FormData(form);
-    const ok = await act('POST', {
+    const payload = {
       action: 'create', description: data.get('description'), amount: data.get('amount'),
       startOn: data.get('startOn'), frequency: data.get('frequency'), every: data.get('every'),
       category: data.get('category'), participants: data.getAll('participants'),
+    };
+    const parsed = parseSchedule(payload);
+    if (!parsed) { setError('Confira o valor, a data e os participantes do rateio.'); return; }
+    const ok = await act('POST', payload, {
+      type: 'create', description: parsed.description, category: parsed.category,
+      frequency: parsed.frequency, every: parsed.every, amountCents: parsed.amount_cents,
+      startOn: parsed.start_on, participants: parsed.participant_ids,
     }, 'Recorrência cadastrada.');
     if (ok) form.reset();
   }
@@ -102,6 +116,8 @@ export function RecurringPanel({ divvyId, members, archived }: {
         </p>
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
+      {uncertain && !loading && !loadError && <button type="button" className={button}
+        onClick={() => { setUncertain(false); setError(''); }}>Já conferi a lista</button>}
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {loading && <p role="status">Carregando recorrências…</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{loadError} {archived ? 'Atualize a lista para tentar novamente.' : 'Atualize a lista para voltar a editar.'}</p>}
@@ -146,10 +162,13 @@ export function RecurringPanel({ divvyId, members, archived }: {
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
           <div className="flex flex-wrap gap-2">
             {s.active && <button type="button" className={button} disabled={writingBlocked || !today || s.next_on > today}
-              onClick={() => void act('POST', { action: 'generate', id: s.id, due: s.next_on },
-                'Despesa lançada. O próximo vencimento foi atualizado.')}>Lançar vencimento</button>}
+              onClick={() => {
+                if (!window.confirm(`Lançar o vencimento de ${display(s.next_on)} para “${s.description}”?`)) return;
+                void act('POST', { action: 'generate', id: s.id, due: s.next_on },
+                  { type: 'generate', group: divvyId, due: s.next_on }, 'Despesa do vencimento lançada.');
+              }}>Lançar vencimento</button>}
             <button type="button" className={button} disabled={writingBlocked}
-              onClick={() => void act('PATCH', { id: s.id, active: !s.active },
+              onClick={() => void act('PATCH', { id: s.id, active: !s.active }, { type: 'toggle', id: s.id, active: !s.active },
                 s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
           </div>
         </article>
