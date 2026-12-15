@@ -1,13 +1,14 @@
 'use client';
 
+import Link from 'next/link';
 import { useEffect,useId,useState } from 'react';
 import { dashboardMonthLabel,formatDebtCents } from '@/lib/dashboardMonthlyObligations';
 import { recurrenceProjection } from '@/lib/recurrenceProjection';
-import { recurrenceMonthView } from '@/lib/recurrenceDetailView';
+import { recurrenceMonthView,recurrenceProjectionReadState,setRecurrenceMonthsOpen,visibleProjectionAmount } from '@/lib/recurrenceDetailView';
 import { monthlyRecurrenceBreakdown } from '@/lib/recurrencePresentation';
 
 type Rows=NonNullable<ReturnType<typeof recurrenceProjection>>;
-type State={kind:'loading'|'error'}|{kind:'ready';rows:Rows};
+type State={kind:'loading'|ReturnType<typeof recurrenceProjectionReadState>}|{kind:'ready';rows:Rows};
 type Props={divvyId:string;members:{userid:string;email?:string|null}[]};
 
 export function ClosedRecurrenceProjection({divvyId,members}:Props) {
@@ -22,8 +23,13 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
     const controller=new AbortController();
     void fetch('/api/groups/'+encodeURIComponent(divvyId)+'/recurrence-projection',{cache:'no-store',signal:controller.signal})
       .then(async r=>{
+        if (controller.signal.aborted) return;
+        if (!r.ok) {
+          setState({kind:recurrenceProjectionReadState(r.status)});
+          return;
+        }
         const v=await r.json().catch(()=>null);
-        if (!r.ok||v?.ok!==true||!Array.isArray(v.rows)) throw Error('Not available');
+        if (v?.ok!==true||!Array.isArray(v.rows)) throw Error('Not available');
         const rows=recurrenceProjection(v.rows.map((row:Record<string,unknown>)=>({month:row?.month,member_id:row?.memberId,amount_cents:row?.cents})));
         if (!rows) throw Error('Incomplete');
         if (!controller.signal.aborted) setState({kind:'ready',rows});
@@ -37,13 +43,27 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
   const knownMonths=verified ? [...new Set(state.rows.map(row=>row.month))] : [];
   const selectedMonth = knownMonths.includes(monthFilter) ? monthFilter : '';
   const displayedMonths = recurrenceMonthView(breakdown.months, selectedMonth);
+  const displayedKeys=displayedMonths.map(({month})=>month);
+  function reload() {
+    setState({kind:'loading'});
+    setRetry(n=>n+1);
+  }
   return <section className="my-4 space-y-3 rounded border p-4" aria-label="Previsão de recorrências após encerramento">
-    <h2 className="font-semibold">Previsão das próximas recorrências</h2>
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 className="font-semibold">Previsão das próximas recorrências</h2>
+      {verified&&<button type="button" className="rounded border px-3 py-2 text-sm" onClick={reload}>Atualizar previsão</button>}
+    </div>
     <p className="text-sm text-gray-600">Estimativa por membro, do mês de referência do fechamento aos 11 meses seguintes. Não cria despesas nem altera saldos.</p>
     {state.kind==='loading'&&<p role="status">Carregando previsão…</p>}
-    {(state.kind==='error'||state.kind==='ready'&&!verified)&&<div className="space-y-2">
+    {state.kind==='session'&&<div className="space-y-2">
+      <p role="alert">Sua sessão terminou. Entre novamente para consultar a previsão.</p>
+      <Link className="underline" href={'/auth/login?redirect='+encodeURIComponent('/groups/'+encodeURIComponent(divvyId))}>Entrar novamente para ver a previsão</Link>
+    </div>}
+    {state.kind==='forbidden'&&<p role="alert">Sua conta não tem acesso à previsão deste grupo.</p>}
+    {state.kind==='unavailable'&&<p role="alert">A previsão de recorrências não está disponível para este grupo.</p>}
+    {(state.kind==='error' ||state.kind==='ready'&&!verified)&&<div className="space-y-2">
       <p role="alert">Não foi possível conferir a previsão completa.</p>
-      <button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>{setState({kind:'loading'});setRetry(n=>n+1);}}>Tentar novamente</button>
+      <button type="button" className="rounded border px-3 py-2 text-sm" onClick={reload}>Tentar novamente</button>
     </div>}
     {verified&&state.rows.length===0&&<p role="status">Nenhuma recorrência prevista neste intervalo.</p>}
     {verified&&state.rows.length>0&&<>
@@ -69,24 +89,27 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
       <p role="status" className="text-sm text-gray-600">{breakdown.months.length
         ? (selectedMember?'Total previsto para este integrante no intervalo completo: ':'Total previsto no grupo no intervalo completo: ')+formatDebtCents(breakdown.visibleTotal)
         : 'Nenhuma recorrência prevista para este integrante neste intervalo.'}</p>
+      {selectedMonth&&displayedMonths.length>0&&<p role="status" className="text-sm text-gray-600">
+        Total previsto no mês selecionado: {formatDebtCents(visibleProjectionAmount(displayedMonths))}.
+      </p>}
+      {(selectedMember||selectedMonth)&&<button type="button" className="rounded border px-3 py-2 text-sm"
+        onClick={()=>{setMemberFilter('');setMonthFilter('');}}>Limpar filtros da previsão</button>}
       {selectedMonth && displayedMonths.length===0 && breakdown.months.length>0
         && <p role="status" className="text-sm text-gray-600">Nenhuma recorrência prevista para este integrante no mês escolhido.</p>}
       {displayedMonths.length>1&&<div className="flex flex-wrap gap-2">
         <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
           disabled={displayedMonths.every(({month})=>openMonths.has(month))}
-          onClick={()=>setOpenMonths(new Set(displayedMonths.map(({month})=>month)))}>Expandir meses</button>
+          onClick={()=>setOpenMonths(previous=>setRecurrenceMonthsOpen(previous,displayedKeys,true))}>Expandir meses exibidos</button>
         <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
           disabled={!displayedMonths.some(({month})=>openMonths.has(month))}
-          onClick={()=>setOpenMonths(new Set())}>Recolher meses</button>
+          onClick={()=>setOpenMonths(previous=>setRecurrenceMonthsOpen(previous,displayedKeys,false))}>Recolher meses exibidos</button>
       </div>}
       {displayedMonths.map(({month,rows,cents})=><details key={month} open={openMonths.has(month)}
         onToggle={event=>{
           const open=event.currentTarget.open;
           setOpenMonths(previous=>{
             if (previous.has(month)===open) return previous;
-            const next=new Set(previous);
-            if (open) next.add(month); else next.delete(month);
-            return next;
+            return setRecurrenceMonthsOpen(previous,[month],open);
           });
         }} className="rounded border p-2">
         <summary className="cursor-pointer capitalize">{dashboardMonthLabel(month)}: {formatDebtCents(cents)}</summary>
