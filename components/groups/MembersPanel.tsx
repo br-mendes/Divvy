@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect,useId,useReducer,useRef,useState,type FormEvent } from 'react';
 import { createMutationGate } from '@/lib/mutationGate';
-import { readMemberRemoval, verifyMemberGone } from '@/lib/memberRemoval';
+import { readMemberRemoval, readVerifiedMemberIds, verifyMemberGone } from '@/lib/memberRemoval';
 import { readGroupOverview,type GroupOverview } from '@/lib/groupOverview';
 import { isMemberSelf, joinedLabel, sortMemberRows, type MemberOrder } from '@/lib/memberPanelView';
 
@@ -87,6 +87,9 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   }
 
   const gate = useRef(createMutationGate());
+  const [uncertain, setUncertain] = useState<ReadonlySet<string>>(() => new Set());
+  const [confirmedAbsent, setConfirmedAbsent] = useState<ReadonlySet<string>>(() => new Set());
+  const [checking, setChecking] = useState(false);
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
 
@@ -99,9 +102,35 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   useEffect(()=>{
     if(target && !modal.current?.open) modal.current?.showModal();
   },[target]);
+  async function recheckRemovals() {
+    if (state.kind !== 'ready' || !uncertain.size) return;
+    const finish = gate.current.begin();
+    if (!finish) return;
+    setChecking(true);
+    try {
+      const response = await fetch(`/api/groups/${encodeURIComponent(divvyId)}`, {cache:'no-store'});
+      const ids = await readVerifiedMemberIds(response,divvyId);
+      const absent = ids ? [...uncertain].filter(id => !ids.has(id.toLowerCase())) : [];
+      if (absent.length) {
+        setConfirmedAbsent(previous => new Set([...previous,...absent]));
+        setUncertain(previous => new Set([...previous].filter(id => !absent.includes(id))));
+      }
+      setNotice(absent.length
+        ? {kind:'success',message:`${absent.length} de ${uncertain.size} pessoas não constam mais na lista conferida. Nenhum pedido foi reenviado.`}
+        : {kind:'error',message:'A lista ainda não confirmou a saída. Nenhum pedido foi reenviado.'});
+    } catch {
+      setNotice({kind:'error',message:'Não foi possível conferir a lista. Nenhum pedido foi reenviado.'});
+    } finally {
+      setChecking(false);
+      finish();
+      reload();
+      heading.current?.focus();
+    }
+  }
+
   async function removeMember(event:FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if(gate.current.busy||!target||!viewerId||isMemberSelf(target.id,viewerId)) return;
+    if(gate.current.busy||!target||!viewerId||uncertain.has(target.id)||confirmedAbsent.has(target.id)||isMemberSelf(target.id,viewerId)) return;
     const userIdToRemove=target.id;
     const finish = gate.current.begin();
     if (!finish) return;
@@ -121,11 +150,15 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
       )) {
         setNotice({ kind: 'success', message: 'Membro removido.' });
       } else {
+        setUncertain(previous => new Set(previous).add(userIdToRemove));
         setNotice({ kind: 'error', message: 'Não foi possível confirmar a remoção. Confira a lista e as solicitações antes de tentar novamente.' });
       }
     } catch {
+      setUncertain(previous => new Set(previous).add(userIdToRemove));
       setNotice({ kind: 'error', message: 'Não foi possível confirmar a remoção. Confira a lista e as solicitações antes de tentar novamente.' });
     } finally {
+      setTarget(null);
+      setReason('');
       returnedFromRequest.current=true;
       modal.current?.close();
       reload();
@@ -138,11 +171,18 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Membros</h2>
-        <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading' || state.kind === 'signed-out' || state.kind === 'unavailable' || removing !== null}>
+        <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading' || state.kind === 'signed-out' || state.kind === 'unavailable' || removing !== null || checking}>
           Recarregar
         </button>
       </div>
 
+      {uncertain.size > 0 && state.kind === 'ready' && (
+        <div className="space-y-2">
+          <p className="text-sm">Há remoções sem confirmação. A conferência não faz novo pedido.</p>
+          <button type="button" className="rounded border px-3 py-1" disabled={checking || removing !== null}
+            onClick={() => void recheckRemovals()}>{checking ? 'Conferindo…' : 'Conferir situação na lista'}</button>
+        </div>
+      )}
       {notice && <p role={notice.kind === 'error' ? 'alert' : 'status'}>{notice.message}</p>}
       {state.kind === 'loading' ? (
         <p role="status">Carregando membros…</p>
@@ -226,7 +266,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                 </div>
               </div>
 
-              {viewerId && !self && <button className="border rounded px-3 py-1" type="button" disabled={removing !== null}
+              {viewerId && !self && <button className="border rounded px-3 py-1" type="button" disabled={removing !== null || checking || uncertain.has(m.userid) || confirmedAbsent.has(m.userid)}
                 aria-label={`Remover ${m.email || 'membro sem e-mail'}`}
                 onClick={event=>{
                   opener.current=event.currentTarget;
