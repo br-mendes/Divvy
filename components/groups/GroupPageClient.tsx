@@ -6,7 +6,8 @@ import * as React from 'react';
 
 import { BalancesPanel } from '@/components/groups/BalancesPanel';
 import { CategoriesPanel } from '@/components/groups/CategoriesPanel';
-import GroupTabs, { type GroupTabKey } from '@/components/groups/GroupTabs';
+import GroupTabs from '@/components/groups/GroupTabs';
+import { GROUP_SECTIONS, groupSectionHref, resolveGroupSection,type GroupTabKey } from '@/lib/groupSectionNavigation';
 import { InvitesPanel } from '@/components/groups/InvitesPanel';
 import { MembersPanel } from '@/components/groups/MembersPanel';
 import { SettlementPaymentsPanel } from '@/components/groups/SettlementPaymentsPanel';
@@ -56,13 +57,6 @@ type Expense = {
   locked: boolean;
 };
 
-function getTab(sp: URLSearchParams, recurring: boolean): GroupTabKey {
-  const raw = sp.get('tab') || 'expenses';
-  const allowed: GroupTabKey[] = ['expenses', 'categories', 'balances', 'payments', 'members', 'invites', 'requests', 'periods'];
-  if (recurring) allowed.push('recurring');
-  return (allowed.includes(raw as any) ? raw : 'expenses') as GroupTabKey;
-}
-
 function pick(obj: AnyObj | null | undefined, ...keys: string[]) {
   if (!obj) return undefined;
   for (const k of keys) {
@@ -86,7 +80,16 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const chosenPeriod = exportPeriod(exportParams);
   const exportHref = `/api/groups/${divvyId}/expenses/export.csv${exportParams.size ? '?' + exportParams : ''}`;
 
-  const tab = React.useMemo(() => getTab(new URLSearchParams(searchParams.toString()), recurring), [searchParams, recurring]);
+  const tab = resolveGroupSection(searchParams,recurring);
+  const sectionId=React.useId();
+  const sectionHeading=React.useRef<HTMLDivElement>(null);
+  const requestedTab=React.useRef<GroupTabKey|null>(null);
+  React.useEffect(()=>{
+    if(requestedTab.current===tab && sectionHeading.current){
+      requestedTab.current=null;
+      sectionHeading.current.focus();
+    }
+  },[tab]);
 
   const [overview, setOverview] = React.useState<GroupOverview<Member>>();
   const [attempt, refreshOverview] = React.useReducer((n: number) => n + 1, 0);
@@ -182,10 +185,14 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     router.replace(`${pathname}?${params}`, { scroll: false });
   }, [searchParams, group, loadingGroup, router, pathname]);
 
-  function onTabChange(next: GroupTabKey) {
-    const sp = new URLSearchParams(searchParams.toString());
-    sp.set('tab', next);
-    router.replace(`${pathname}?${sp.toString()}`);
+  function onTabChange(next:GroupTabKey) {
+    if(next===tab)return;
+    requestedTab.current=next;
+    router.push(hrefFor(next),{scroll:false});
+  }
+
+  function hrefFor(next:GroupTabKey) {
+    return groupSectionHref(divvyId,searchParams.toString(),next);
   }
 
   React.useEffect(() => {
@@ -319,7 +326,11 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
 
       {group ? <>
       <PeriodPicker />
-      <GroupTabs value={tab} onChange={onTabChange} recurring={recurring} />
+      <GroupTabs value={tab} onChange={onTabChange} hrefFor={hrefFor} contentId={sectionId}
+        onLinkNavigate={next=>{requestedTab.current=next;}} recurring={recurring} />
+      <div id={sectionId} ref={sectionHeading} tabIndex={-1} role="region"
+        aria-label={'Seção: '+GROUP_SECTIONS.find(section=>section.key===tab)?.label}
+        className="scroll-mt-4 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2">
 
       {tab === 'expenses' ? (
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-6">
@@ -481,6 +492,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
         </section>
       ) : null}
 
+      </div>
       <Modal isOpen={createOpen && allowNew} onClose={() => { if (!expenseSubmission.current.busy) setCreateOpen(false); }} title="Nova despesa">
         <ExpenseForm
           submissionGate={expenseSubmission.current}

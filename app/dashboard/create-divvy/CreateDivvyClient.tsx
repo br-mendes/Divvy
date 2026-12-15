@@ -4,8 +4,8 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Suspense } from 'react';
+import { groupCreationDraft, groupTypeLabel, type GroupType } from './groupCreationDraft';
 
-type GroupType = 'trip' | 'group' | 'home';
 type Submission = { kind: 'editing' | 'sending' | 'uncertain' } | { kind: 'created'; id: string };
 
 function getCreatedGroupId(payload: unknown) {
@@ -19,29 +19,43 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
   const router = useRouter();
   const [fixed, setFixed] = React.useState(false);
   const [name, setName] = React.useState('');
+  const [description, setDescription] = React.useState('');
+  const [reviewing, setReviewing] = React.useState(false);
+  const nameInput = React.useRef<HTMLInputElement>(null);
+  const reviewHeading = React.useRef<HTMLHeadingElement>(null);
   const [type, setType] = React.useState<GroupType>('trip');
   const [submission, setSubmission] = React.useState<Submission>({ kind: 'editing' });
   const submitted = React.useRef(false);
   const sending = submission.kind === 'sending';
   const locked = submission.kind !== 'editing';
   const [error, setError] = React.useState<string | null>(null);
+  const draft = groupCreationDraft(name, description, type, fixed, recurringRules);
+
+  React.useEffect(() => {
+    if (reviewing) reviewHeading.current?.focus();
+  }, [reviewing]);
+
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
     if (submitted.current) return;
-    const normalizedName = name.trim();
-    if (!normalizedName) {
+    if (!draft) {
       setError('Informe um nome para o grupo.');
+      nameInput.current?.focus();
       return;
     }
     setError(null);
+    if (!reviewing) {
+      setReviewing(true);
+      return;
+    }
     submitted.current = true;
     setSubmission({ kind: 'sending' });
     try {
       const res = await fetch('/api/groups', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ name: normalizedName, type, ...(recurringRules ? { is_fixed: fixed } : {}) }),
+        body: JSON.stringify(draft),
       });
       const json = await res.json().catch(() => null);
       if (res.status === 401 && json?.code === 'UNAUTHENTICATED') {
@@ -67,7 +81,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
   return (
     <main className="max-w-xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
-        <h1 className="text-2xl font-bold">Criar Divvy</h1>
+        <h1 className="text-2xl font-bold">Criar grupo</h1>
         <Link className="underline text-sm" href="/dashboard">Voltar</Link>
       </div>
 
@@ -77,8 +91,9 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           <input
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
             id="new-divvy-name"
+            ref={nameInput}
             value={name}
-            readOnly={locked}
+            readOnly={locked || reviewing}
             onChange={(e) => { setName(e.target.value); setError(null); }}
             placeholder="Ex.: Viagem RJ"
             required
@@ -91,7 +106,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
             className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
             id="new-divvy-type"
             value={type}
-            disabled={locked}
+            disabled={locked || reviewing}
             onChange={(e) => setType(e.target.value as GroupType)}
           >
             <option value="trip">Viagem</option>
@@ -101,14 +116,43 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           <p className="text-xs text-gray-500">Escolha o tipo que melhor descreve o grupo.</p>
         </div>
 
-        {recurringRules && (
+        <div className="space-y-1">
+          <label htmlFor="new-divvy-description" className="text-sm font-medium text-gray-700">Descrição (opcional)</label>
+          <textarea id="new-divvy-description" rows={3} value={description} readOnly={locked || reviewing}
+            onChange={event => setDescription(event.currentTarget.value)}
+            className="w-full rounded-md border border-gray-300 px-3 py-2 text-sm"
+            placeholder="Ex.: Despesas da viagem de janeiro" />
+        </div>
+
+        {recurringRules && type === 'home' && (
+          <p className="rounded-md bg-gray-50 p-2 text-sm text-gray-700">
+            Grupos do tipo Casa permitem despesas recorrentes automaticamente enquanto estiverem abertos.
+          </p>
+        )}
+
+        {recurringRules && type !== 'home' && (
           <div className="space-y-1">
             <label className="flex items-center gap-2 text-sm font-medium">
-              <input type="checkbox" checked={fixed} disabled={locked} aria-describedby="new-divvy-fixed-help" onChange={event => setFixed(event.currentTarget.checked)} />
+              <input type="checkbox" checked={fixed} disabled={locked || reviewing} aria-describedby="new-divvy-fixed-help" onChange={event => setFixed(event.currentTarget.checked)} />
               Grupo fixo
             </label>
             <p id="new-divvy-fixed-help" className="text-xs text-gray-500">Permite usar despesas recorrentes neste grupo enquanto ele estiver aberto.</p>
           </div>
+        )}
+
+        {reviewing && draft && (
+          <section className="space-y-2 rounded-md border bg-gray-50 p-3" aria-labelledby="new-divvy-review">
+            <h2 id="new-divvy-review" ref={reviewHeading} tabIndex={-1} className="font-medium">Confira o grupo antes de criar</h2>
+            <dl className="space-y-1 text-sm">
+              <div><dt className="inline font-medium">Nome: </dt><dd className="inline break-words">{draft.name}</dd></div>
+              <div><dt className="inline font-medium">Tipo: </dt><dd className="inline">{groupTypeLabel[draft.type]}</dd></div>
+              {recurringRules && <div><dt className="inline font-medium">Recorrências: </dt><dd className="inline">{draft.type === 'home' || draft.is_fixed ? 'Permitidas' : 'Não habilitadas'}</dd></div>}
+            </dl>
+            {!locked && <button type="button" className="text-sm underline" onClick={() => {
+              setReviewing(false);
+              requestAnimationFrame(() => nameInput.current?.focus());
+            }}>Voltar para editar</button>}
+          </section>
         )}
 
         {error ? (
@@ -121,7 +165,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           <p role="alert" className="text-sm text-red-700">
             Não foi possível confirmar a criação. Confira se o grupo apareceu no{' '}
             <Link className="underline" href="/dashboard" target="_blank" rel="noopener">painel (nova aba)</Link>{' '}
-            antes de enviar outro pedido. O nome e o tipo continuam aqui.
+            antes de enviar outro pedido. Os dados preenchidos continuam aqui.
           </p>
         )}
         {submission.kind === 'created' && (
@@ -138,7 +182,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           ].join(' ')}
           type="submit"
         >
-          {sending ? 'Criando…' : submission.kind === 'created' ? 'Grupo criado' : 'Criar'}
+          {sending ? 'Criando…' : submission.kind === 'created' ? 'Grupo criado' : reviewing ? 'Confirmar criação' : 'Revisar grupo'}
         </button>
       </form>
 
