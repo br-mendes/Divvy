@@ -9,7 +9,7 @@ import { Input } from '../ui/Input';
 import { Modal } from '../ui/Modal';
 import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react';
 import { POPULAR_BANKS } from '../../lib/constants';
-import { createPaymentMethod, deletePaymentMethod, listPaymentMethods, paymentMethodValues, readPaymentMethodForEdit, updatePaymentMethod, type PaymentMethodSummary } from '../../lib/paymentMethods';
+import { createPaymentMethod, deletePaymentMethod, listPaymentMethods, paymentMethodValues, samePaymentMethodValues, readPaymentMethodForEdit, updatePaymentMethod, type PaymentMethodSummary } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
 import { paymentMethodLabel, pixKeyFields } from '../../lib/paymentMethodPresentation';
 import { createMutationGate } from '../../lib/mutationGate';
@@ -37,6 +37,10 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   const formId = useId();
   const [formError, setFormError] = useState('');
   const [editingId, setEditingId] = useState<string | null>(null);
+  const [editingBaseline,setEditingBaseline] = useState<Record<string,string|null>|null>(null);
+  const [reviewId,setReviewId] = useState<string|null>(null);
+  const reviewCancel=useRef<HTMLButtonElement>(null);
+  const reviewTrigger=useRef<HTMLButtonElement|null>(null);
 
   // Form States
   const [type, setType] = useState<'pix' | 'bank_account'>('pix');
@@ -50,6 +54,9 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   const [holderName, setHolderName] = useState('');
   const [holderDoc, setHolderDoc] = useState('');
 
+  const formValues = paymentMethodValues({type, pixKey, pixKeyType, bankCode, agency, accountNumber, accountDigit, holderName, holderDoc});
+  const unchanged = 'values' in formValues && samePaymentMethodValues(editingBaseline,formValues.values);
+  const unlistedBank = bankCode && !POPULAR_BANKS.some(bank=>bank.code===bankCode);
   const active = useRef(false);
   useLayoutEffect(() => {
     active.current = true;
@@ -58,9 +65,19 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
 
   useLayoutEffect(() => {
     if (isModalOpen) {
-      document.getElementById(`${formId}-method-pix`)?.focus();
+      document.getElementById(`${formId}-method-initial`)?.focus();
     }
   }, [isModalOpen, formId]);
+
+  useLayoutEffect(()=>{
+    if(reviewId) reviewCancel.current?.focus();
+    else if (reviewTrigger.current && !busy) {
+      const trigger=reviewTrigger.current;
+      reviewTrigger.current=null;
+      if (trigger.isConnected) trigger.focus();
+      else headingRef.current?.focus();
+    }
+  },[reviewId,busy]);
 
   useLayoutEffect(() => {
     if (!isModalOpen && !busy && modalTrigger.current) {
@@ -99,7 +116,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   }, [ownerId]);
 
   const handleDelete = async (id: string) => {
-    if (mutation.current.busy || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
+    if (mutation.current.busy || reviewId!==id) return;
     const finish = mutation.current.begin();
     if (!finish) return;
     setDeletingId(id);
@@ -110,6 +127,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
       if (data?.id !== id) throw new Error('Método não encontrado ou remoção não permitida.');
       toast.success('Removido com sucesso.');
       setMethods(current => current.filter(m => m.id !== id));
+      setReviewId(null);
     } catch {
       if (active.current) toast.error('Não foi possível remover esse método.');
     } finally {
@@ -129,12 +147,18 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
       if (error || !data || data.id !== id) throw new Error('Não foi possível abrir esse método.');
       resetForm();
       setEditingId(data.id);
+      const baseline=paymentMethodValues({
+        type:data.type,pixKey:data.pix_key||'',pixKeyType:data.pix_key_type||'cpf',
+        bankCode:data.bank_id||'',agency:data.agency||'',accountNumber:data.account_number||'',
+        accountDigit:data.account_digit||'',holderName:data.account_holder_name||'',holderDoc:data.account_holder_document||'',
+      });
+      setEditingBaseline('values' in baseline ? baseline.values : null);
       setType(data.type);
       if (data.type === 'pix') {
         setPixKey(data.pix_key || '');
         setPixKeyType(data.pix_key_type || 'cpf');
       } else {
-        setBankCode(data.bank_id || '260');
+        setBankCode(data.bank_id || '');
         setAgency(data.agency || '');
         setAccountNumber(data.account_number || '');
         setAccountDigit(data.account_digit || '');
@@ -151,7 +175,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   };
 
   const openAddModal = (e: React.MouseEvent<HTMLButtonElement>) => {
-    if (mutation.current.busy) return;
+    if (mutation.current.busy || reviewId) return;
     modalTrigger.current = e.currentTarget;
     setEditingId(null);
     resetForm();
@@ -168,9 +192,8 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   const handleSaveMethod = async (e: React.FormEvent) => {
     e.preventDefault();
     setFormError('');
-    const input = paymentMethodValues({
-      type, pixKey, pixKeyType, bankCode, agency, accountNumber, accountDigit, holderName, holderDoc
-    });
+    if (unchanged) return;
+    const input = formValues;
     if ('error' in input) {
       setFormError(input.error);
       return;
@@ -219,6 +242,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
 
   const resetForm = () => {
     setFormError('');
+    setEditingBaseline(null);
     setType('pix');
     setPixKey('');
     setPixKeyType('cpf');
@@ -237,7 +261,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
           <CreditCard size={24} className="text-brand-600" />
           Métodos de Pagamento
         </h2>
-        <Button size="sm" onClick={openAddModal} disabled={busy || loadFailed}>
+        <Button size="sm" onClick={openAddModal} disabled={busy || loadFailed || reviewId!==null}>
           <Plus size={16} className="mr-1" /> Adicionar
         </Button>
       </div>
@@ -277,7 +301,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                 </div>
                 <div className="flex items-center gap-2">
                   <button
-                    onClick={e => void handleEdit(method.id, e.currentTarget)} disabled={busy} aria-busy={openingId === method.id}
+                    onClick={e => void handleEdit(method.id, e.currentTarget)} disabled={busy || reviewId!==null} aria-busy={openingId === method.id}
                     className="p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 rounded-lg transition-colors"
                     aria-label={`Editar ${methodNumber.toLowerCase()}: ${methodName}`}
                     title="Editar"
@@ -285,7 +309,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                     <Pencil size={16} />
                   </button>
                   <button
-                    onClick={() => handleDelete(method.id)} disabled={busy} aria-busy={deletingId === method.id}
+                    onClick={event=>{reviewTrigger.current=event.currentTarget;setReviewId(method.id);}} disabled={busy || reviewId!==null} aria-busy={deletingId === method.id}
                     className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
                     aria-label={`Excluir ${methodNumber.toLowerCase()}: ${methodName}`}
                     title="Excluir"
@@ -293,6 +317,13 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                     <Trash2 size={16} />
                   </button>
                 </div>
+                {reviewId===method.id && <section aria-labelledby={`${formId}-remove-title`} className="w-full space-y-2 rounded border border-amber-300 p-2 text-sm">
+                  <p id={`${formId}-remove-title`}>Remover {methodNumber.toLowerCase()}: {methodName}?</p>
+                  <div className="flex flex-wrap gap-3">
+                    <button ref={reviewCancel} type="button" className="underline" disabled={busy} onClick={()=>setReviewId(null)}>Cancelar remoção</button>
+                    <button type="button" className="underline" disabled={busy} onClick={()=>void handleDelete(method.id)}>Confirmar remoção</button>
+                  </div>
+                </section>}
               </div>
             );
           })
@@ -305,7 +336,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
             <button
               type="button"
               className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${type === 'pix' ? 'bg-white dark:bg-dark-600 shadow text-brand-600 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400'}`}
-              id={`${formId}-method-pix`}
+              id={type==='pix'?`${formId}-method-initial`:undefined}
               aria-pressed={type === 'pix'}
               disabled={saving}
               onClick={() => { setFormError(''); setType('pix'); }}
@@ -315,6 +346,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
             <button
               type="button"
               className={`flex-1 py-2 text-sm font-medium rounded-md transition-all ${type === 'bank_account' ? 'bg-white dark:bg-dark-600 shadow text-brand-600 dark:text-brand-400' : 'text-gray-500 dark:text-gray-400'}`}
+              id={type==='bank_account'?`${formId}-method-initial`:undefined}
               aria-pressed={type === 'bank_account'}
               disabled={saving}
               onClick={() => { setFormError(''); setType('bank_account'); }}
@@ -367,6 +399,8 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                   value={bankCode}
                   onChange={e => setBankCode(e.target.value)}
                 >
+                  <option value="" disabled>Selecione o banco</option>
+                  {unlistedBank && <option value={bankCode}>Banco já cadastrado ({bankCode})</option>}
                   {POPULAR_BANKS.map(bank => (
                     <option key={bank.code} value={bank.code}>{bank.short} - {bank.name}</option>
                   ))}
@@ -382,10 +416,11 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
             </>
           )}
 
+          {editingId && unchanged && <p role="status" className="text-sm">Nenhum dado foi alterado.</p>}
           {formError && <p role="alert" className="text-sm text-red-700 dark:text-red-300">{formError}</p>}
           <div className="flex justify-end gap-3 pt-4">
             <Button type="button" variant="outline" disabled={busy} onClick={closeModal}>Cancelar</Button>
-            <Button type="submit" disabled={busy} isLoading={saving}>
+            <Button type="submit" disabled={busy || Boolean(editingId && unchanged)} isLoading={saving}>
                 {editingId ? 'Salvar Alterações' : 'Adicionar'}
             </Button>
           </div>

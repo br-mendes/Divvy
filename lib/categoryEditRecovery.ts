@@ -1,5 +1,5 @@
 type DraftBase = { id: string; name: string; color: string | null };
-type CategoryPatch = { name?: string; color?: string | null };
+type CategoryPatch = { name?: string; color?: string | null; isarchived?: boolean };
 
 export function categoryEditReceipt(result: Record<string, unknown>, id: string, groupId: string, patch: CategoryPatch) {
   const candidate = result.category;
@@ -8,7 +8,8 @@ export function categoryEditReceipt(result: Record<string, unknown>, id: string,
   const group = row.divvyid ?? row.divvy_id;
   return row.id === id && typeof group === 'string' && group.toLowerCase() === groupId.toLowerCase()
     && (patch.name === undefined || row.name === patch.name)
-    && (patch.color === undefined || row.color === patch.color);
+    && (patch.color === undefined || row.color === patch.color)
+    && (patch.isarchived === undefined || row.isarchived === patch.isarchived);
 }
 
 export function currentCategoryDraft<T extends DraftBase & { isarchived: boolean }>(original: DraftBase, rows: readonly T[]) {

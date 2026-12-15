@@ -64,3 +64,11 @@ export function paymentMethodValues(input: PaymentMethodInput):
     pix_key: null, pix_key_type: null,
   } };
 }
+
+export function samePaymentMethodValues(
+  baseline: Record<string,string|null>|null,
+  draft: Record<string,string|null>,
+) {
+  return baseline!==null && Object.keys(baseline).length===Object.keys(draft).length
+    && Object.entries(baseline).every(([field,value])=>draft[field]===value);
+}

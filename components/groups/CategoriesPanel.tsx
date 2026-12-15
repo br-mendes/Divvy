@@ -78,6 +78,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [loadError, setLoadError] = useState<string | null>(null);
   const write = useRef(createMutationGate());
   const currentLoad = useRef<AbortController | null>(null);
+  const reloadButton = useRef<HTMLButtonElement>(null);
+  const restoreReloadFocus = useRef(false);
   const [notice, setNotice] = useState<NoticeState>(null);
 
   const [visibility, setVisibility] = useState<CategoryVisibility>('active');
@@ -144,6 +146,12 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     else searchRef.current?.focus();
     setReturnToEdit(null);
   }, [requestPending, locked, editingId, returnToEdit]);
+
+  useEffect(() => {
+    if (requestPending || !restoreReloadFocus.current) return;
+    restoreReloadFocus.current = false;
+    reloadButton.current?.focus();
+  }, [requestPending]);
 
   async function load() {
     currentLoad.current?.abort();
@@ -282,10 +290,14 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
   async function toggleArchive(c: Category) {
     await mutate(c.id,async()=>{
-      await jsonRequest(endpoint+'/'+encodeURIComponent(c.id),'PATCH',{isarchived:!c.isarchived});
+      const patch = {isarchived:!c.isarchived};
+      const result = await jsonRequest(endpoint+'/'+encodeURIComponent(c.id),'PATCH',patch);
+      if (!categoryEditReceipt(result,c.id,divvyId,patch)) {
+        throw new Error('A alteração de situação não foi confirmada. Confira a lista atualizada antes de tentar novamente.');
+      }
       setArchiveReceipt({ id: c.id, archived: !c.isarchived });
       setNotice({type:'success',message:c.isarchived?'Categoria desarquivada.':'Categoria arquivada.'});
-    });
+    },true);
   }
 
   async function removeCategoryConfirmed(c: Category) {
@@ -399,7 +411,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             </select>
           </label>
 
-          <button className="border rounded px-3 py-1" onClick={() => void load()} disabled={requestPending} type="button">
+          <button ref={reloadButton} className="border rounded px-3 py-1" onClick={() => { restoreReloadFocus.current = true; void load(); }} disabled={requestPending} type="button">
             Recarregar
           </button>
         </div>

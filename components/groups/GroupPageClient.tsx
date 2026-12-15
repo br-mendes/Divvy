@@ -28,6 +28,7 @@ import { EXPENSE_CARD_BATCH, expenseCardWindow, expenseLockFilter, expenseMonthl
   listExpenseLock, lockedExpenseRows, type ExpenseLockFilter } from '@/lib/expenseListInspection';
 import { EMPTY_AMOUNT_BOUNDS, EMPTY_AMOUNT_DRAFT, filterListedExpenseAmounts, readExpenseAmountBounds,
   type ExpenseAmountBounds, type ExpenseAmountDraft } from '@/lib/expenseAmountFilter';
+import { hasScopedExpenseRows } from '@/lib/expenseListReceipt';
 import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { readGroupPeriodQuery } from '@/lib/groupPeriod';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
@@ -147,10 +148,12 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const [expensePayerFilter, setExpensePayerFilter] = React.useState({scope: categoryScope, value: ''});
   const [expenseOrder, setExpenseOrder] = React.useState<{groupId: string; value: ExpenseSort}>({groupId: divvyId, value: 'original'});
   const [expenseCategoryFilter, setExpenseCategoryFilter] = React.useState({scope: categoryScope, value: ''});
-  const { state: expenseState, reload: reloadExpenses } = useCollectionRead<Expense>(
-    group && tab === 'expenses' && !expensesPeriodIssue ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
-    'expenses',
+  const { state: expenseResponse, reload: reloadExpenses } = useCollectionRead<Expense>(
+    group && tab === 'expenses' && !expensesPeriodIssue ? `/api/groups/${encodeURIComponent(divvyId)}/expenses?${expensesParams}` : null,
+    'expenses', undefined, { divvyId, reportSignedOut: true },
   );
+  const expenseState = React.useMemo(() => expenseResponse.kind === 'ready' && !hasScopedExpenseRows(expenseResponse.rows, divvyId)
+    ? {kind: 'error' as const} : expenseResponse, [expenseResponse, divvyId]);
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const expenseSubmission = React.useRef(createMutationGate());
@@ -255,6 +258,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     }
     return m;
   }, [members]);
+  const expenseLoginHref = '/auth/login?redirect=' + encodeURIComponent(hrefFor('expenses'));
   const expenseQuery = expenseSearch.groupId === divvyId ? expenseSearch.text : '';
   const categoryOptions = React.useMemo(() => expenseState.kind === 'ready'
     ? listedExpenseCategoryOptions(expenseState.rows) : [], [expenseState]);
@@ -413,7 +417,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-6">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-gray-900">Despesas</h2>
-            <button className="border rounded px-3 py-1" onClick={reloadExpenses} type="button" disabled={Boolean(expensesPeriodIssue)||expenseState.kind === 'loading'}>
+            <button className="border rounded px-3 py-1" onClick={reloadExpenses} type="button" disabled={Boolean(expensesPeriodIssue)||expenseState.kind === 'loading'||expenseState.kind === 'signed-out'||expenseState.kind === 'forbidden'}>
               Recarregar
             </button>
           </div>
@@ -422,6 +426,10 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
             <p className="text-sm text-red-700">A lista não foi carregada para não mostrar despesas de outro intervalo. <a className="underline" href="#filtro-periodo">Corrigir o período</a>.</p>
           ) : expenseState.kind === 'loading' ? (
             <div role="status" className="text-sm text-gray-600">Carregando despesas…</div>
+          ) : expenseState.kind === 'signed-out' ? (
+            <div role="alert">Sua sessão terminou. <Link className="underline" href={expenseLoginHref}>Entrar novamente para ver as despesas</Link>.</div>
+          ) : expenseState.kind === 'forbidden' ? (
+            <div role="alert">Você não tem mais acesso às despesas deste grupo.</div>
           ) : expenseState.kind !== 'ready' ? (
             <div role="alert">Não foi possível carregar as despesas. Clique em Recarregar.</div>
           ) : expenseState.rows.length === 0 ? (
@@ -556,7 +564,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                 <article key={e.id} tabIndex={-1} className="border rounded p-3 focus-visible:ring-2 focus-visible:ring-gray-600">
                   <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
-                    <div className="font-medium truncate">{e.description || 'Sem descrição'}</div>
+                    <div className="font-medium whitespace-pre-wrap [overflow-wrap:anywhere]">{e.description || 'Sem descrição'}</div>
                     <div className="text-xs text-gray-500">
                       {displayedExpenseDate(e.date)}
                       {category ? ` • ${category}` : ''}
@@ -572,7 +580,8 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                     {amount?.label ?? 'Valor indisponível'}
                   </div>
                   </div>
-                  {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId} />}
+                  {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId}
+                    viewerId={overview?.kind === 'ready' ? overview.userId : undefined} loginHref={expenseLoginHref} />}
                   <ExpenseAttachments key={JSON.stringify([divvyId, e.id])} divvyId={divvyId} expenseId={e.id}
                     canManage={process.env.NEXT_PUBLIC_DIVVY_ATTACHMENT_MUTATIONS_ENABLED==='1' && overview?.kind==='ready' && overview.canClose===true && group?.isarchived===false && e.locked===false} />
                 </article>

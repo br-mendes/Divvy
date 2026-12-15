@@ -2,9 +2,9 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import { readCollection } from '@/lib/collectionRead';
-import { matchesRecordedDecision, type RequestDecision } from '@/lib/requestDecision';
+import { matchesRecordedDecision, recordedFinalRequestStatus, type RequestDecision } from '@/lib/requestDecision';
 import { removalPartyLabel, removalRequestQueue, type QueueOrder } from '@/lib/removalRequestQueue';
-import { requestHistoryDate } from '@/lib/requestHistoryPresentation';
+import { requestHistoryDate, requestStatusLabels } from '@/lib/requestHistoryPresentation';
 import { useCollectionRead } from './useCollectionRead';
 
 type RemovalRequest = {
@@ -42,6 +42,8 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
     `/api/groups/${divvyId}/removal-requests`, 'requests', 'No requests table found.', { divvyId },
   );
 
+  const canCheckHistory = state.kind === 'ready' || state.kind === 'error';
+
   function checkHistory() {
     return readCollection<unknown>(
       `/api/groups/${divvyId}/requests`, 'requests', new AbortController().signal,
@@ -58,22 +60,28 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
   }
 
   async function recheckHistory() {
-    if (sending.current || !unconfirmed.size || state.kind !== 'ready') return;
+    if (sending.current || !unconfirmed.size || !canCheckHistory) return;
     sending.current = true;
     setChecking(true);
     setFeedback(null);
     try {
       const result = await checkHistory();
       if (result?.kind !== 'ready') throw new Error();
-      const matches = [...unconfirmed].filter(([id, decision]) => matchesRecordedDecision(result.rows, id, decision));
-      setConfirmed(previous => new Set([...previous, ...matches.map(([id]) => id)]));
+      const matches = [...unconfirmed].flatMap(([id, expected]) => {
+        const status = recordedFinalRequestStatus(result.rows, id);
+        return status ? [{ id, status, expected }] : [];
+      });
+      const different = matches.filter(item => item.status !== item.expected);
+      const detail = different.length ? ' A decisão registrada foi diferente da solicitada: ' +
+        different.map(item => requestStatusLabels[item.status]).join(', ') + '.' : '';
+      setConfirmed(previous => new Set([...previous, ...matches.map(({ id }) => id)]));
       setUnconfirmed(previous => {
         const remaining = new Map(previous);
-        matches.forEach(([id]) => remaining.delete(id));
+        matches.forEach(({ id }) => remaining.delete(id));
         return remaining;
       });
       setFeedback({kind:matches.length ? 'success' : 'uncertain', message:matches.length
-        ? `${matches.length} de ${unconfirmed.size} decisões conferidas. Nenhuma decisão foi reenviada.`
+        ? `${matches.length} de ${unconfirmed.size} pedidos encerrados no histórico.${detail} Nenhuma decisão foi reenviada.`
         : 'O histórico ainda não confirmou as decisões consultadas. Nenhuma decisão foi reenviada.'});
     } catch {
       setFeedback({kind:'uncertain',message:'Não foi possível conferir o histórico. Nenhuma decisão foi reenviada.'});
@@ -88,6 +96,7 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
   async function decide(requestId: string, decision: RequestDecision, note: string) {
     if (sending.current || unconfirmed.has(requestId) || confirmed.has(requestId) || state.kind !== 'ready' ||
         !state.rows.some(row => row?.id === requestId && row.status === 'pending')) return;
+    if (draft?.id !== requestId || draft.decision !== decision) return;
     sending.current = true;
     heading.current?.focus();
     setDraft(null);
@@ -137,7 +146,7 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
       </div>
 
       {unconfirmed.size > 0 && <button type="button" className="rounded border px-3 py-1" onClick={() => void recheckHistory()}
-        disabled={checking || sendingId !== null || draft !== null || state.kind !== 'ready'}>
+        disabled={checking || sendingId !== null || draft !== null || !canCheckHistory}>
         {checking ? 'Conferindo…' : 'Conferir decisões de remoção no histórico'}
       </button>}
       {feedback && <p role={feedback.kind === 'uncertain' ? 'alert' : 'status'}>{feedback.message}</p>}
@@ -193,7 +202,9 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
               ) : unconfirmed.has(r.id) ? (
                 <p className="text-sm">Decisão não confirmada. Confira o histórico antes de tomar outra ação.</p>
               ) : draft?.id === r.id ? (
-                <form aria-labelledby={prefix + "-review"} className="space-y-2" onSubmit={event => { event.preventDefault(); void decide(draft.id, draft.decision, draft.note); }}>
+                <form aria-labelledby={prefix + "-review"} onKeyDown={event => {
+                  if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); cancelReview(); }
+                }} className="space-y-2" onSubmit={event => { event.preventDefault(); void decide(draft.id, draft.decision, draft.note); }}>
                   <h3 id={prefix + "-review"} ref={review} tabIndex={-1} className="font-semibold">
                     {draft.decision === 'approved' ? 'Revisar aprovação da remoção' : 'Revisar rejeição da remoção'}
                   </h3>

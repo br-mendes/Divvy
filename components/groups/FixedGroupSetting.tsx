@@ -58,7 +58,7 @@ function FixedSettingForGroup({divvyId,initialFixed,groupType,onSaved}:Props) {
       let confirmed=false;
       try {
         const response=await fetch('/api'+groupPath+'/fixed',{
-          method:'PATCH',headers:{'Content-Type':'application/json'},
+          method:'PATCH',signal:AbortSignal.timeout(12000),headers:{'Content-Type':'application/json'},
           body:JSON.stringify({is_fixed:draft}),
         });
         confirmed=response.ok&&confirmsFixedGroupSave(await response.json().catch(()=>null),divvyId,draft);

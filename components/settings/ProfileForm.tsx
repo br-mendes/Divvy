@@ -29,13 +29,15 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeCha
   const [retry, setRetry] = useState(0);
   const [pendingName, setPendingName] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<'idle' | 'saved' | 'unconfirmed' | 'not-saved' | 'check-error'>('idle');
-  const [email, setEmail] = useState('');
+  const email = user?.email || '';
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [avatarLoading, setAvatarLoading] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const emailInput = useRef<HTMLInputElement>(null);
   const emailPending = useRef(false);
+  const liveEmail = useRef(email);
+  useEffect(()=>{liveEmail.current=email;},[email]);
   const [emailNotice, setEmailNotice] = useState('');
   const [checkingName, setCheckingName] = useState(false);
   const draft = profileNameDraft(name, savedName);
@@ -78,7 +80,6 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeCha
         setSavedName(currentName.trim());
         setLoadedUserId(user.id);
         if (allowAvatarChanges) setAvatarUrl(profile?.avatarurl || user.user_metadata?.avatar_url || null);
-        setEmail(user.email || '');
         setLoadStatus('ready');
       } catch {
         if (active) setLoadStatus('error');
@@ -207,13 +208,16 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeCha
     }
   }
 
+  useEffect(() => {setEmailNotice('');}, [email]);
+
   async function copyEmail() {
     if (!email || emailPending.current) return;
     emailPending.current = true;
     try {
       await navigator.clipboard.writeText(email);
-      setEmailNotice('E-mail copiado.');
+      if(liveEmail.current===email) setEmailNotice('E-mail copiado.');
     } catch {
+      if(liveEmail.current!==email) return;
       emailInput.current?.focus();
       emailInput.current?.select();
       setEmailNotice('E-mail selecionado. Use a opção Copiar do seu dispositivo.');

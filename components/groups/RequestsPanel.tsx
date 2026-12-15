@@ -4,7 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readCollection } from '@/lib/collectionRead';
 import { matchesRecordedDecision, recordedFinalRequestStatus, type RequestDecision } from '@/lib/requestDecision';
 import { useCollectionRead } from './useCollectionRead';
-import { filterRequestHistory, matchesRequestSearch, requestHistoryDate, requestStatusLabels, type RequestStatus } from '@/lib/requestHistoryPresentation';
+import { filterRequestHistory, matchesRequestSearch, orderRequestHistory, requestHistoryDate, requestStatusLabels, type RequestHistoryOrder, type RequestStatus } from '@/lib/requestHistoryPresentation';
 import { Notice } from '@/components/common/Notice';
 
 type ReqRow = {
@@ -38,11 +38,13 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
   const [verified, setVerified] = useState<ReadonlySet<string>>(() => new Set());
   const [draft, setDraft] = useState<DecisionDraft | null>(null);
   const [query, setQuery] = useState('');
+  const [order, setOrder] = useState<RequestHistoryOrder>('newest');
   const [checking, setChecking] = useState(false);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const reviewTrigger = useRef<HTMLButtonElement>(null);
   const listHeading = useRef<HTMLHeadingElement>(null);
   const searchId = useId();
+  const searchInput = useRef<HTMLInputElement>(null);
   const reviewId = useId();
   useEffect(() => { if (draft) reviewHeading.current?.focus(); }, [draft]);
 
@@ -57,7 +59,7 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
     return m;
   }, [members]);
 
-  const visible = filterRequestHistory(rows, selected).filter(row => matchesRequestSearch(query, [
+  const visible = orderRequestHistory(filterRequestHistory(rows, selected), order).filter(row => matchesRequestSearch(query, [
     emailById.get(row.requested_by), emailById.get(row.target_userid), row.reason,
   ]));
 
@@ -171,10 +173,9 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
           <div className="flex flex-wrap items-end gap-2 text-sm">
             <div>
               <label htmlFor={searchId} className="block">Buscar solicitações</label>
-              <input id={searchId} type="search" value={query} placeholder="Solicitante, membro ou motivo"
+              <input ref={searchInput} id={searchId} type="search" value={query} placeholder="Solicitante, membro ou motivo"
                 onChange={event => setQuery(event.currentTarget.value)} disabled={!!draft} className="w-full rounded border bg-transparent px-2 py-1" />
             </div>
-            {query && <button type="button" className="rounded border px-2 py-1" disabled={!!draft} onClick={() => setQuery('')}>Limpar busca</button>}
           </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <label htmlFor={statusId}>Status da solicitação</label>
@@ -182,6 +183,15 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
               <option value="all">Todos</option>
               {(Object.keys(requestStatusLabels) as RequestStatus[]).map(status => <option key={status} value={status}>{requestStatusLabels[status]}</option>)}
             </select>
+            <label>Ordenar solicitações{' '}
+              <select value={order} disabled={!!draft} onChange={event => setOrder(event.currentTarget.value as RequestHistoryOrder)} className="rounded border bg-transparent px-2 py-1">
+                <option value="newest">Mais recentes primeiro</option>
+                <option value="oldest">Mais antigas primeiro</option>
+              </select>
+            </label>
+            {(query || selected !== 'all' || order !== 'newest') && <button type="button" className="rounded border px-2 py-1" disabled={!!draft} onClick={() => {
+              setQuery(''); setFilter({groupId: divvyId, status: 'all'}); setOrder('newest'); searchInput.current?.focus();
+            }}>Restaurar solicitações</button>}
             <span role="status">{visible.length} de {rows.length} solicitações exibidas.</span>
           </div>
           {!visible.length && <p>Nenhuma solicitação corresponde à busca e ao status selecionados.</p>}
@@ -202,7 +212,9 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
               </div>
 
               {r.status === 'pending' && draft?.id === r.id ? (
-                <form aria-labelledby={reviewId} className="w-full space-y-2 rounded border p-3"
+                <form aria-labelledby={reviewId} onKeyDown={event => {
+                  if (event.key === 'Escape' && !event.defaultPrevented) { event.preventDefault(); cancelReview(); }
+                }} className="w-full space-y-2 rounded border p-3"
                   onSubmit={event => {event.preventDefault(); void decide(draft.id, draft.action);}}>
                   <h3 id={reviewId} ref={reviewHeading} tabIndex={-1} className="font-semibold">{draft.action === 'approve' ? 'Revisar aprovação' : 'Revisar rejeição'}</h3>
                   <p className="break-words text-sm">Membro indicado: <b>{emailById.get(r.target_userid) ?? 'Não identificado na lista atual'}</b>.</p>

@@ -6,6 +6,7 @@ import * as React from 'react';
 
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 import { groupCardDate, groupCardMemberLabel } from '@/lib/groupCardPresentation';
+import { groupReadSignal } from '@/lib/groupReadDeadline';
 import { groupTypesWithSelection } from '@/lib/groupsListNavigation';
 import { paginateGroups } from '@/lib/groupPagination';
 import { dashboardTypeOptions,filterDashboardType } from '@/lib/dashboardBrowsing';
@@ -15,7 +16,7 @@ import { filterGroupStatus, searchGroups, type GroupStatus } from '@/lib/groupSe
 
 export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
+  const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | 'denied' | null>(null);
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
   const [requestedPage, setPage] = React.useState(1);
   const [query, setQuery] = React.useState('');
@@ -34,13 +35,13 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
     const controller = new AbortController();
     async function load() {
       try {
-        const res = await fetch('/api/groups', { cache: 'no-store', signal: controller.signal });
+        const res = await fetch('/api/groups', { cache: 'no-store', signal: groupReadSignal(controller) });
         const result = await readDashboardGroups(res);
         if (!controller.signal.aborted) {
           if (result.kind === 'success') setGroups(result.groups);
           else {
             setGroups([]);
-            setError(result.kind);
+            setError(res.status === 403 ? 'denied' : result.kind);
           }
         }
       } catch {
@@ -103,10 +104,12 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
       <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6">
         <p role="alert" className="text-sm text-red-800">
           {error === 'unauthenticated' ? 'Sua sessão expirou. Entre novamente para ver seus grupos.' :
-            'Não foi possível carregar seus grupos.'}
+            error === 'denied' ? 'Não foi possível acessar a lista de grupos com esta conta.' : 'Não foi possível carregar seus grupos.'}
         </p>
         {error === 'unauthenticated' ? (
           <Link ref={el => { errorAction.current = el; }} className="underline" href="/auth/login?redirect=%2Fgroups">Entrar novamente</Link>
+        ) : error === 'denied' ? (
+          <Link ref={el => { errorAction.current = el; }} className="underline" href="/dashboard">Voltar ao painel</Link>
         ) : (
           <button ref={el => { errorAction.current = el; }} type="button" className="rounded-md border px-3 py-2" onClick={refresh}>Tentar novamente</button>
         )}

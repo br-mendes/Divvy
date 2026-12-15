@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
+import { balanceReadIssue } from '@/lib/divvyPaymentReviewView';
 import { SettlementProposal } from './SettlementProposal';
 import { countBalanceKinds, searchBalanceParticipants } from '@/lib/balanceParticipantView';
 import { readGroupPeriodQuery } from '@/lib/groupPeriod';
@@ -20,7 +21,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
 
   const params = useSearchParams();
   const {from,to,issue:periodIssue}=readGroupPeriodQuery(params);
-  const [error, setError] = useState('');
+  const [error, setError] = useState<ReturnType<typeof balanceReadIssue>|null>(null);
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
   const [balanceSort, setBalanceSort] = useState<BalanceSort>('original');
   const [memberQuery, setMemberQuery] = useState('');
@@ -29,7 +30,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const key = [divvyId,from,to].join('|');
   useEffect(() => {
     const controller = new AbortController();
-    setError('');
+    setError(null);
     setLoading(true);
     if (!divvyId || periodIssue) return () => controller.abort();
 
@@ -44,8 +45,8 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       setLoadedKey(key);
       const body = readBalanceListing(payload, divvyId);
       if (!res.ok || !body) {
-        const message = payload?.message ?? payload?.error;
-        setError(typeof message === 'string' && message.trim() ? message : 'Não foi possível consultar os saldos.');
+        setData(null);
+        setError(balanceReadIssue(res.status));
         setLoading(false);
         return;
       }
@@ -56,7 +57,8 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
     load().catch(() => {
       if (!controller.signal.aborted) {
         setLoadedKey(key);
-        setError('Falha ao consultar os saldos.');
+        setData(null);
+        setError(balanceReadIssue());
         setLoading(false);
       }
     });
@@ -75,7 +77,11 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   }
 
   if (error) return <div className="space-y-2">
-    <p role="alert">{error}</p>
+    <p role="alert">{error==='session'?'Sua sessão não está disponível. Entre novamente e atualize os saldos.'
+      : error==='access'?'Os saldos deste grupo não estão disponíveis para esta conta.'
+      : error==='invalid'?'Os saldos recebidos estão incompletos. Tente carregar novamente.'
+      : 'Não foi possível consultar os saldos. Tente novamente.'}</p>
+    {error==='session'&&<Link href="/auth/login" target="_blank" rel="noopener" className="block underline">Abrir login em outra guia</Link>}
     <button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm"
       onClick={reloadBalances}>Tentar novamente</button>
   </div>;
@@ -106,7 +112,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
         <button type="button" className="rounded border border-gray-300 px-3 py-2 font-medium"
           onClick={reloadBalances}>Atualizar saldos</button>
         {settlement.basis === 'confirmed_payments' && (
-          <Link href="?tab=payments" className="font-medium text-blue-800 underline">
+          <Link href={settlement.pendingCount?"?tab=payments&paymentView=pending":"?tab=payments"} className="font-medium text-blue-800 underline">
             {settlement.pendingCount ? 'Conferir pagamentos pendentes' : 'Ver pagamentos do grupo'}
           </Link>
         )}

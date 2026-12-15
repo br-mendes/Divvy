@@ -66,3 +66,12 @@ test('normaliza conta sem perder zeros, rejeita campos vazios e limpa Pix', () =
   assert.equal(values.pix_key, null);
   assert.equal(values.pix_key_type, null);
 });
+
+test('comparação usa os dados de envio: ignora espaços que não seriam salvos sem mascarar diferenças',async()=>{
+  const {samePaymentMethodValues}=await import('../lib/paymentMethods.ts');
+  const saved=paymentMethodValues(methodInput).values;
+  assert.equal(samePaymentMethodValues(saved,paymentMethodValues({...methodInput,pixKey:'synthetic@example.test'}).values),true);
+  assert.equal(samePaymentMethodValues(saved,paymentMethodValues({...methodInput,pixKeyType:'random'}).values),false);
+  assert.equal(samePaymentMethodValues(saved,paymentMethodValues({...methodInput,type:'bank_account'}).values),false);
+  assert.equal(samePaymentMethodValues(null,saved),false);
+});

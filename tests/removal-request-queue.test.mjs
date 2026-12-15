@@ -18,7 +18,7 @@ test('dedicated panel confines writes to an explicit decision and rechecks exact
   const source=readFileSync(new URL('../components/groups/RemovalRequestsPanel.tsx',import.meta.url),'utf8');
   const verify=source.slice(source.indexOf('async function recheckHistory'),source.indexOf('async function decide'));
   assert.match(verify,/checkHistory\(\)/);
-  assert.match(verify,/matchesRecordedDecision/);
+  assert.match(verify,/recordedFinalRequestStatus/);
   assert.doesNotMatch(verify,/POST/);
   assert.match(source,/confirmed.has\(requestId\)/);
   assert.match(source,/if \(state.kind === 'forbidden'\)/);

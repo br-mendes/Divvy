@@ -1,6 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readBalanceListing } from '../lib/balanceListing.ts';
+import { registerHooks } from 'node:module';
+const hooks=registerHooks({resolve(s,c,n){return s==='./divvyPaymentReviewView'?n(s+'.ts',c):n(s,c);}});
+const {readBalanceListing}=await import('../lib/balanceListing.ts');
+hooks.deregister();
 
 const from={user_id:'a',full_name:'Pessoa A',email:'',role:'member',total_paid:0,total_owes:0,net_balance:-12.01,confirmed_adjustment:-12.01};
 const to={...from,user_id:'b',full_name:'Pessoa B',net_balance:12.01,confirmed_adjustment:12.01};
@@ -24,5 +27,6 @@ test('rejects an incomplete, mismatched, or misleading balance listing',()=>{
     {...payload,settlement:{...payload.settlement,basis:'unknown'}},
     {...payload,settlement:{...payload.settlement,transfers:[{...transfer,amountCents:12.01}]}},
     {...payload,settlement:{...payload.settlement,transfers:[{...transfer,toUserId:'absent'}]}},
+    {...payload,settlement:{...payload.settlement,transfers:[transfer,{...transfer,amountCents:1202}]}},
   ]) assert.equal(readBalanceListing(bad,'group'),null);
 });

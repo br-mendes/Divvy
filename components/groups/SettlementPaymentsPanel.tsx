@@ -1,5 +1,7 @@
 'use client';
 
+import { useSearchParams } from 'next/navigation';
+import { historyPaymentInRange, paymentDecisionDetailsMatch } from '@/lib/divvyPaymentReviewView';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { canShowLastSettlementPage, settlementHistoryErrorText, settlementHistoryFailure, type SettlementHistoryFailure } from '@/lib/settlementHistoryLoad';
@@ -27,6 +29,7 @@ export function SettlementPaymentsPanel(props:SettlementPanelProps) {
 }
 
 function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPanelProps) {
+  const initialPending=useSearchParams().get('paymentView')==='pending';
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
   const [data,setData]=useState<ReturnType<typeof readSettlementListing>>(null);
   const [error,setError]=useState('');
@@ -40,7 +43,14 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const historyDirectionId=useId();
   const historySearchId=useId();
   const historySearchHint=useId();
-  const [view,setView]=useState<HistoryView>('all');
+  const [view,setView]=useState<HistoryView>(initialPending?'pending':'all');
+  const [paidFrom,setPaidFrom]=useState('');
+  const [paidTo,setPaidTo]=useState('');
+  const [uncertainAfterRead,setUncertainAfterRead]=useState<number|null>(null);
+  const readSequence=useRef(0);
+  const [verifiedRead,setVerifiedRead]=useState(0);
+  const uncertainMutation=uncertainAfterRead!==null;
+  const historyDatesIssue=!!paidFrom&&!!paidTo&&paidFrom>paidTo;
   const [pages,setPages]=useState<(string|null)[]>([null]);
   const cursor=pages[pages.length-1];
   const pageKey=JSON.stringify([view,cursor]);
@@ -68,17 +78,18 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const cents=settlementAmount(amount);
   const requests=useRef(new Map<string,string>());
   const locked=useRef(false);
-  const writingBlocked=financialActionsBlocked({archived,busy,loading,loadError:historyError});
+  const writingBlocked=uncertainMutation||financialActionsBlocked({archived,busy,loading,loadError:historyError});
   const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
   const pageRecords=data?.records??[];
-  const visibleRecords=searchSettlementPage(data?filterSettlementDirection(pageRecords,data.currentUser,direction):[],historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
+  const visibleRecords=searchSettlementPage(data?filterSettlementDirection(pageRecords,data.currentUser,direction).filter(record=>historyPaymentInRange(record.paid_on,paidFrom,paidTo)):[],historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
   const visibleTotals=visibleSettlementTotals(visibleRecords);
-  const hasPageFilters=direction!=='all'||Boolean(historySearch.trim());
+  const hasPageFilters=direction!=='all'||Boolean(historySearch.trim())||Boolean(paidFrom||paidTo);
 
   useEffect(()=> {
     const controller=new AbortController();
+    const currentRead=++readSequence.current;
     setLoading(true);setHistoryFailure(null);
     const params=new URLSearchParams({view});
     if(cursor)params.set('after',cursor);
@@ -107,10 +118,12 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         setAmount('');
         setPaidOn(null);
         requests.current.clear();
+        setUncertainAfterRead(null);
       }
       draftOwner.current=listing.currentUser;
       lastPage.current=pageKey;
       setData(listing);
+      setVerifiedRead(currentRead);
     }).catch(()=>{if(!controller.signal.aborted)setHistoryFailure('unavailable');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
@@ -126,9 +139,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   }
 
   function awaitingMe() {
-    setReview(null);
-    setHistorySearch('');
-    setDirection('all');
+    clearPageFilters();
     if (view !== 'awaiting_me' || pages.length > 1) {
       setLoading(true);
       setHistoryFailure(null);
@@ -141,6 +152,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     setReview(null);
     setHistorySearch('');
     setDirection('all');
+    setPaidFrom('');
+    setPaidTo('');
   }
 
   function leaveDecision() {
@@ -159,27 +172,38 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     };
   }
 
-  async function act(method:'POST'|'PATCH',payload:object,success:string,expected?:{id:string;status:State}|SettlementReport) {
+  async function act(method:'POST'|'PATCH',payload:object,success:string,expected:({id:string;status:State; details:SettlementDecisionReview['record']})|SettlementReport) {
     if(locked.current||writingBlocked||!data)return false;
     locked.current=true;
     setBusy(true);setError('');setNotice('');
     try{
       const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
       const json=await r.json().catch(()=>null);
-      if(!r.ok)throw new Error(json?.message||'Não foi possível concluir a operação.');
+      if(!r.ok) {
+        if (r.status>=500) setUncertainAfterRead(readSequence.current);
+        setError(r.status>=500?'Não foi possível confirmar a alteração do acerto.'
+          : r.status===401?'Entre novamente para alterar este acerto.'
+          : r.status===403?'A conta atual não pode alterar este acerto.'
+          : 'A alteração não foi aceita. Confira o histórico atualizado.');
+        return false;
+      }
       const receipt=expected && 'recipient' in expected
-        ? confirmedSettlementReport(json,expected,data.currentUser) : settlementReceipt(json,expected);
-      if(!receipt) throw new Error('O servidor não confirmou o acerto. Atualize o histórico antes de tentar novamente.');
+        ? confirmedSettlementReport(json,expected,data.currentUser) : paymentDecisionDetailsMatch(json,expected.details) ? settlementReceipt(json,expected) : null;
+      if(!receipt) {
+        setUncertainAfterRead(readSequence.current);
+        setError('O servidor não confirmou os dados da alteração do acerto.');
+        return false;
+      }
       if(method==='POST'){
         setView('all');
-        setHistorySearch('');
-        setDirection('all');
+        clearPageFilters();
         setPages([null]);
       }
       setNotice(method==='POST'&&receipt.status!=='pending'?'Este acerto já foi registrado. Confira o estado no histórico.':success);
       return true;
-    } catch(e) {
-      setError(e instanceof Error?e.message:'Falha ao registrar acerto.');
+    } catch {
+      setUncertainAfterRead(readSequence.current);
+      setError('A conexão caiu antes de confirmar a alteração.');
       return false;
     } finally {
       locked.current=false;
@@ -246,7 +270,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       setError('O acerto mudou no histórico. Revise os dados atualizados antes de decidir.');
       return;
     }
-    if(await act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status})){
+    if(await act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status,details:review.record})){
       setReview(null);
       sectionTitle.current?.focus();
     }
@@ -261,6 +285,11 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     </div>
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
+    {uncertainMutation&&<div className="space-y-2 rounded border border-amber-400 p-3">
+      <p className="text-sm">Confira o histórico após carregar. A consulta não reenvia a alteração.</p>
+      <button type="button" className={button} disabled={busy||loading||!!historyError||!data||verifiedRead<=(uncertainAfterRead??0)}
+        onClick={()=>{if (uncertainAfterRead===null||verifiedRead<=uncertainAfterRead) return; setUncertainAfterRead(null);setReview(null);setReportReview(null);setError('');}}>Já conferi os acertos</button>
+    </div>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
     {changedDecision&&<div className="space-y-2 rounded border border-amber-400 p-3">
       <p role="alert" className="text-sm">O acerto mudou ou saiu desta página. Encerre esta revisão e confira o histórico atualizado.</p>
@@ -336,17 +365,28 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       <div className="flex flex-wrap items-center gap-2">
         <input id={historySearchId} className={field+' min-w-0 flex-1'} type="search"
           aria-describedby={historySearchHint} value={historySearch}
-          onChange={event=>setHistorySearch(event.currentTarget.value)} />
-        {historySearch && <button type="button" className={button} onClick={()=>setHistorySearch('')}>Limpar busca</button>}
+          onChange={event=>{setReview(null);setHistorySearch(event.currentTarget.value);}} />
+        {historySearch && <button type="button" className={button} onClick={()=>{setReview(null);setHistorySearch('');}}>Limpar busca</button>}
       </div>
       <p id={historySearchHint} className="text-sm text-gray-600">Busca e participação filtram só os acertos carregados nesta página. “Mostrar no histórico” filtra o histórico inteiro.</p>
     </div>
+      <div className="flex flex-wrap gap-2">
+        <label className="text-sm">Pago a partir de
+          <input className={field} type="date" value={paidFrom} aria-invalid={historyDatesIssue}
+            onChange={event=>{setReview(null);setPaidFrom(event.currentTarget.value);}} />
+        </label>
+        <label className="text-sm">Pago até
+          <input className={field} type="date" value={paidTo} aria-invalid={historyDatesIssue}
+            onChange={event=>{setReview(null);setPaidTo(event.currentTarget.value);}} />
+        </label>
+      </div>
+      {historyDatesIssue&&<p role="alert" className="text-sm">A data inicial do filtro não pode ser posterior à data final.</p>}
       {hasPageFilters && <button type="button" className={button} disabled={busy} onClick={clearPageFilters}>Limpar filtros desta página</button>}
     </fieldset>
     {loading&&<p role="status">Carregando acertos…</p>}
     {staleRead&&<p role="status" className="text-sm text-amber-800">Mostrando a última leitura desta página, só para consulta. Os acertos podem ter mudado.</p>}
     <p role="status" className="text-sm text-gray-700">
-      {!loading&&!historyError&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
+      {!loading&&!historyError&&!historyDatesIssue&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
         : hasPageFilters ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
           : 'Nenhum acerto corresponde aos filtros nesta página.') : '')}
     </p>
@@ -359,10 +399,12 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       <p className="mt-1 text-gray-600">Soma apenas desta página com os filtros atuais. Não é o saldo do grupo; recusados e cancelados não entram na soma.</p>
     </div>}
     {!loading&&(!historyError||staleRead)&&data&&visibleRecords.map(record=>{
+      const registeredTime = 'created_at' in record ? settlementDecisionTime(record.created_at) : null;
       const decisionTime = record.status !== 'pending' && 'decided_at' in record ? settlementDecisionTime(record.decided_at) : null;
       return <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
+        {registeredTime&&<p className="text-sm text-gray-700">Informado no Divvy em <time dateTime={registeredTime.raw}>{registeredTime.label}</time> (Brasília)</p>}
         {decisionTime&&<p className="text-sm text-gray-700">Decisão registrada em <time dateTime={decisionTime.raw}>{decisionTime.label}</time> (Brasília)</p>}
         {record.status==='pending'&&<p className="break-words text-sm text-gray-700">{pendingPaymentMessage(record.from_user_id,record.to_user_id,data.currentUser,name(record.to_user_id))}</p>}
         {!archived&&!staleRead&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
