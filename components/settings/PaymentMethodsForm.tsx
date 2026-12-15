@@ -55,8 +55,8 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
     setLoadFailed(false);
     try {
       const { data, error } = await listPaymentMethods(supabase, ownerId);
-      if (error) throw error;
-      if (!stale() && active.current) setMethods(data || []);
+      if (error || !Array.isArray(data)) throw new Error('Não foi possível consultar os métodos.');
+      if (!stale() && active.current) setMethods(data);
     } catch {
       if (!stale() && active.current) setLoadFailed(true);
     } finally {
@@ -97,7 +97,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
     try {
       const { data, error } = await readPaymentMethodForEdit(supabase, id, ownerId);
       if (!active.current) return;
-      if (error || !data) throw new Error('Não foi possível abrir esse método.');
+      if (error || !data || data.id !== id) throw new Error('Não foi possível abrir esse método.');
       resetForm();
       setEditingId(data.id);
       setType(data.type);
@@ -144,7 +144,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
     try {
       const payload = {
         user_id: ownerId,
-        is_active: true,
+        ...(!editingId ? { is_active: true } : {}),
         ...input.values,
         ...(methods.length === 0 && !editingId ? { is_primary: true } : {})
       };
@@ -154,7 +154,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
         
         if (!active.current) return;
         if (error) throw error;
-        if (!data) throw new Error('Método não encontrado ou edição não permitida.');
+        if (!data || data.id !== editingId) throw new Error('Método não encontrado ou edição não permitida.');
         setMethods(current => current.map(m => m.id === editingId ? data : m));
         toast.success('Método atualizado!');
       } else {
@@ -197,7 +197,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
 
   return (
     <div className="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-100 dark:border-dark-800 p-6 md:p-8">
-      <div className="flex justify-between items-center mb-6">
+      <div className="flex flex-wrap justify-between items-center gap-3 mb-4">
         <h2 className="text-xl font-bold text-gray-900 dark:text-white flex items-center gap-2">
           <CreditCard size={24} className="text-brand-600" />
           Métodos de Pagamento
@@ -206,6 +206,8 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
           <Plus size={16} className="mr-1" /> Adicionar
         </Button>
       </div>
+
+      <p className="mb-4 text-sm text-gray-700 dark:text-gray-300">Cadastre uma chave Pix ou conta para recebimento. Novos métodos não são compartilhados com os grupos. O Divvy não faz transferências.</p>
 
       <div className="space-y-4">
         {loading ? (
@@ -240,6 +242,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                 <button 
                   onClick={() => void handleEdit(method.id)} disabled={busy} aria-busy={openingId === method.id}
                   className="p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 rounded-lg transition-colors"
+                  aria-label={`Editar método ${index + 1}`}
                   title="Editar"
                 >
                   <Pencil size={16} />
@@ -247,6 +250,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
                 <button 
                   onClick={() => handleDelete(method.id)} disabled={busy} aria-busy={deletingId === method.id}
                   className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
+                  aria-label={`Excluir método ${index + 1}`}
                   title="Excluir"
                 >
                   <Trash2 size={16} />

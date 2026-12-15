@@ -16,6 +16,15 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Fluxos financeiros e controles internos
+
+O PR #146 foi publicado nos dois domínios. Seu sucessor prepara
+[fechamento transacional de períodos, proteção contra despesas duplicadas,
+métodos de pagamento e comprovantes](periodos-despesas-perfil-comprovantes.md).
+O teste multiusuário usa contas e valores fictícios. Métodos novos começam privados. O depósito novo separa os comprovantes
+das permissões do depósito antigo. As ativações ficam sujeitas à próxima
+publicação aprovada.
+
 ## 15/12/2026 — Segundo bloco no PR #146
 
 O [segundo bloco](segundo-bloco-pr146.md) acrescenta 15 melhorias em convites,

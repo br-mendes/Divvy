@@ -1,111 +1,34 @@
 import { NextResponse } from 'next/server';
-
 import { requireUser } from '@/app/api/_utils/supabase';
-import { requireMemberOrCreator, tryQuery } from '@/app/api/_utils/divvy';
+import { requireMemberOrCreator } from '@/app/api/_utils/divvy';
+import { confirmsPeriodChange, historicalPeriodRange } from '@/lib/periodPanel';
+import { uuid } from '@/lib/recurrence';
 
 export const dynamic = 'force-dynamic';
-
-const CANDIDATES = [
-  { table: 'divvy_periods', divvyCol: 'divvyid' },
-  { table: 'divvy_periods', divvyCol: 'divvy_id' },
-  { table: 'periods', divvyCol: 'divvyid' },
-  { table: 'periods', divvyCol: 'divvy_id' },
-] as const;
-
-async function pick(supabase: any) {
-  for (const c of CANDIDATES) {
-    const r = await tryQuery(() => {
-      const query = supabase.from(c.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-    if (r.ok) return c;
-  }
-  return null;
-}
 
 export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
   const auth = await requireUser();
   if (auth.error) return auth.error;
-
   const { supabase, user } = auth;
-  const divvyId = (await ctx.params).divvyId;
-
+  const { divvyId } = await ctx.params;
+  if (!uuid(divvyId)) return NextResponse.json({ ok: false, error: 'Grupo inválido.' }, { status: 400 });
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
+  if (!perm.isAdmin) return NextResponse.json({ ok: false, error: 'Apenas administradores podem alterar o período.' }, { status: 403 });
 
-  if (!perm.isAdmin) {
-    return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 });
-  }
+  const body = await req.json().catch(() => null);
+  const range = historicalPeriodRange(body?.from, body?.to);
+  if (!range) return NextResponse.json({ ok: false, error: 'Informe um intervalo válido.' }, { status: 400 });
 
-  const picked = await pick(supabase);
-  if (!picked) return NextResponse.json({ ok: false, error: 'No periods table found.' }, { status: 500 });
-
-  let body: any = {};
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
-
-  const from = String(body?.from ?? '').trim();
-  const to = String(body?.to ?? '').trim();
-  if (!from || !to) return NextResponse.json({ ok: false, error: 'Missing from/to' }, { status: 400 });
-
-  const now = new Date().toISOString();
-
-  const payloads = [
-    {
-      [picked.divvyCol]: divvyId,
-      period_from: from,
-      period_to: to,
-      status: 'closed',
-      closed_at: now,
-      snapshot: null,
-      createdby: user.id,
-      created_by: user.id,
-      createdat: now,
-    },
-    {
-      [picked.divvyCol]: divvyId,
-      period_from: from,
-      period_to: to,
-      status: 'closed',
-      closed_at: now,
-      snapshot: null,
-    },
-  ];
-
-  let lastErr: any = null;
-  for (const p of payloads) {
-    const { data, error } = await supabase.from(picked.table).insert(p as any).select('*').single();
-    if (!error) {
-      // Best-effort: lock expenses inside the range.
-      try {
-        // try common group id column names
-        await supabase
-          .from('expenses')
-          .update({ locked: true })
-          .eq('divvyid', divvyId)
-          .gte('date', from)
-          .lte('date', to);
-      } catch {
-        // ignore
-      }
-      try {
-        await supabase
-          .from('expenses')
-          .update({ locked: true })
-          .eq('divvy_id', divvyId)
-          .gte('date', from)
-          .lte('date', to);
-      } catch {
-        // ignore
-      }
-
-      return NextResponse.json({ ok: true, period: data, source: picked });
-    }
-    lastErr = error;
-  }
-
-  return NextResponse.json({ ok: false, error: lastErr?.message ?? 'Failed to close period' }, { status: 500 });
+  const { data, error } = await supabase.rpc('divvy_change_period', {
+    p_group: divvyId, p_action: 'close', p_from: range.from, p_to: range.to,
+  });
+  if (error?.code === '42501') return NextResponse.json({ ok: false }, { status: 403 });
+  if (error?.code === '22023') return NextResponse.json({ ok: false }, { status: 400 });
+  if (error?.code === 'P0001' || error?.code === '55P03')
+    return NextResponse.json({ ok: false, error: 'Confira o intervalo e recarregue o histórico.' }, { status: 409 });
+  const receipt = { ok: true, period: data };
+  if (error || data?.divvyid !== divvyId.toLowerCase() || !confirmsPeriodChange(receipt, {status:'closed',range}))
+    return NextResponse.json({ ok: false, error: 'Não foi possível confirmar o fechamento.' }, { status: 500 });
+  return NextResponse.json(receipt);
 }

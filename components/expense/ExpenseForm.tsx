@@ -1,3 +1,4 @@
+import { beginExpenseCreateAttempt, finishExpenseCreateAttempt, type ExpenseCreateAttempt } from '@/lib/expenseCreateAttempt';
 
 import type { createMutationGate } from '@/lib/mutationGate';
 import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
@@ -29,6 +30,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const formId = useId();
   const payerChosen = useRef(false);
   const equalChosen = useRef(false);
+  const createAttempt = useRef<ExpenseCreateAttempt | null>(null);
   
   // Form State
   const [description, setDescription] = useState('');
@@ -120,30 +122,34 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (submissionGate.busy || uncertain || !ready) return;
+    const retry = !initialData && createAttempt.current;
+    if (submissionGate.busy || !ready || (initialData && uncertain)) return;
+    if (!initialData && (!user || (retry && (retry.owner !== user.id || retry.group !== divvyId)))) {
+      setSaveError('Entre novamente na mesma conta para salvar ou conferir a despesa.');
+      return;
+    }
     setSaveError('');
-    if (!amountCents) {
-      setSaveError('Informe um valor maior que zero em reais, com até duas casas decimais.');
-      return;
-    }
 
-    if (!description.trim() || !date) {
-        setSaveError("Preencha os campos obrigatórios.");
+    if (!retry) {
+      if (!amountCents) {
+        setSaveError('Informe um valor maior que zero em reais, com até duas casas decimais.');
         return;
-    }
-
-    if (!validPayer) {
-      setSaveError('Selecione quem pagou entre os membros atuais do grupo.');
-      document.getElementById(`${formId}-payer`)?.focus();
-      return;
-    }
-
-    const splitsPayload = allocation;
-    if (!splitsPayload) {
-      setSaveError(splitType === 'percentage'
-        ? 'A soma das porcentagens deve ser 100%.'
-        : 'Confira os participantes e a soma exata dos valores.');
-      return;
+      }
+      if (!description.trim() || !date) {
+        setSaveError('Preencha os campos obrigatórios.');
+        return;
+      }
+      if (!validPayer) {
+        setSaveError('Selecione quem pagou entre os membros atuais do grupo.');
+        document.getElementById(`${formId}-payer`)?.focus();
+        return;
+      }
+      if (!allocation) {
+        setSaveError(splitType === 'percentage'
+          ? 'A soma das porcentagens deve ser 100%.'
+          : 'Confira os participantes e a soma exata dos valores.');
+        return;
+      }
     }
 
     const finish = submissionGate.begin();
@@ -152,40 +158,56 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
 
     function unconfirmed() {
       setUncertain(true);
-      setSaveError('Não foi possível confirmar o salvamento. Confira se a despesa já consta na lista antes de tentar de novo.');
+      setSaveError(initialData
+        ? 'Não foi possível confirmar o salvamento. Confira se a despesa já consta na lista antes de tentar de novo.'
+        : 'Não foi possível confirmar o salvamento. Tente novamente para consultar ou concluir a mesma despesa sem duplicá-la.');
     }
 
     try {
       const endpoint = initialData
         ? `/api/groups/${divvyId}/expenses/${initialData.id}`
         : `/api/groups/${divvyId}/expenses`;
-      const method = initialData ? 'PUT' : 'POST';
-
-      const response = await fetch(endpoint, {
-          method,
-          headers: { 'Content-Type': 'application/json' },
-          body: JSON.stringify({
-              divvyId,
-              paidByUserId: payerId,
-              amount: expenseAmountDecimal(amountCents),
-              category,
-              description,
-              date,
-              splits: splitsPayload
-          })
+      const body = retry ? retry.body : JSON.stringify({
+        divvyId,
+        paidByUserId: payerId,
+        amount: expenseAmountDecimal(amountCents!),
+        category,
+        description: description.trim(),
+        date,
+        splits: initialData ? allocation : [...allocation!].sort((a, b) => a.userid.localeCompare(b.userid))
       });
+      if (!initialData && !createAttempt.current) {
+        createAttempt.current = await beginExpenseCreateAttempt(user!.id, divvyId, body);
+      }
+
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (createAttempt.current && !initialData) headers['Idempotency-Key'] = createAttempt.current.key;
+      const response = await fetch(endpoint, { method: initialData ? 'PUT' : 'POST', headers, body });
 
       const result = expenseWriteResult(response.status, await response.json().catch(() => null), divvyId, initialData?.id);
       if (result.kind === 'rejected') {
+        // If an earlier attempt was ambiguous and membership/session vanished,
+        // do not discard the key: this response says nothing about that write.
+        if (!retry || (response.status !== 401 && response.status !== 403 && response.status !== 429)) {
+          if (createAttempt.current) finishExpenseCreateAttempt(createAttempt.current);
+          createAttempt.current = null;
+          setUncertain(false);
+        }
         setSaveError(result.message);
       } else if (result.kind === 'uncertain') {
         unconfirmed();
       } else {
+        if (createAttempt.current) finishExpenseCreateAttempt(createAttempt.current);
+        createAttempt.current = null;
         toast.success(initialData ? 'Despesa atualizada!' : 'Despesa salva!');
         onSuccess();
       }
     } catch {
-      unconfirmed();
+      if (!initialData && !createAttempt.current) {
+        setSaveError('Não foi possível preparar um envio seguro. Recarregue a página e tente novamente.');
+      } else {
+        unconfirmed();
+      }
     } finally {
       finish();
       setLoading(false);
@@ -393,8 +415,8 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
         <Button type="button" variant="outline" onClick={uncertain ? onReview : onCancel} disabled={loading}>
           {uncertain ? 'Fechar e conferir' : 'Cancelar'}
         </Button>
-        <Button type="submit" disabled={!ready || uncertain} isLoading={loading}>
-          {initialData ? 'Atualizar Despesa' : 'Salvar Despesa'}
+        <Button type="submit" disabled={!ready || (uncertain && !!initialData)} isLoading={loading}>
+          {initialData ? 'Atualizar Despesa' : uncertain ? 'Tentar novamente' : 'Salvar Despesa'}
         </Button>
       </div>
     </form>

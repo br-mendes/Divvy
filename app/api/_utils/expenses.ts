@@ -1,6 +1,7 @@
 import { NextResponse } from 'next/server';
 import { hundredths, prepareSplits } from '@/lib/splits';
 import { expenseClient } from '@/lib/supabase/server';
+import { isExpenseRequestKey } from '@/lib/expenseCreateAttempt';
 
 export const failure = (status: number, message: string) =>
   NextResponse.json({ ok: false, message, error: message }, { status });
@@ -9,6 +10,10 @@ export async function writeExpense(req: Request, group: string, id: string | nul
   const db = await expenseClient();
   const { data: { user } } = await db.auth.getUser();
   if (!user) return failure(401, 'Entre novamente.');
+  const requestKey = id === null ? req.headers.get('Idempotency-Key') : null;
+  if (requestKey !== null && !isExpenseRequestKey(requestKey)) {
+    return failure(400, 'Identificador da tentativa inválido.');
+  }
   const body = await req.json().catch(() => null);
   if (!body || typeof body !== 'object' || Array.isArray(body)) return failure(400, 'Dados inválidos.');
   let cents = hundredths(body.amount);
@@ -37,14 +42,17 @@ export async function writeExpense(req: Request, group: string, id: string | nul
   })) : [];
   const rows = prepareSplits(cents, { mode: body.mode, userIds: body.userIds, splits });
   if (!rows) return failure(400, 'Informe uma divisão completa com o total exato.');
-  const { data, error } = await db.rpc('divvy_save_expense', {
-    p_group: group, p_expense: id, p_fields: fields, p_splits: rows,
-  });
+  const payload = { p_group: group, p_fields: fields, p_splits: rows };
+  const { data, error } = requestKey === null
+    ? await db.rpc('divvy_save_expense', { ...payload, p_expense: id })
+    : await db.rpc('divvy_create_expense_once', { ...payload, p_request: requestKey });
   if (error) {
+    if (error.code === 'P1471') return failure(409, 'Esta tentativa já foi usada com outros dados. Confira a lista de despesas.');
+    if (error.code === 'P1472') return failure(410, 'A despesa desta tentativa não está mais disponível. Nenhuma nova despesa foi criada.');
     if (error.code === '42501') return failure(403, 'Operação não permitida.');
     if (error.code === 'P0002') return failure(404, 'Despesa não encontrada.');
     if (error.code === 'P0001') return failure(409, 'Despesa ou período bloqueado.');
-    if (error.code.startsWith('22')) return failure(400, 'Confira os participantes, a data e os valores.');
+    if (error.code?.startsWith('22')) return failure(400, 'Confira os participantes, a data e os valores.');
     return failure(500, 'Não foi possível salvar a despesa.');
   }
   return NextResponse.json({ ok: true, expense: data }, { status: id ? 200 : 201 });

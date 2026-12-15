@@ -16,7 +16,7 @@ export async function readPaymentMethodForEdit(db: SupabaseClient, id: string, o
 }
 
 export async function createPaymentMethod(db: SupabaseClient, values: Record<string, unknown>) {
-  return db.from('payment_methods').insert(values).select(PAYMENT_METHOD_SUMMARY).single();
+  return db.from('payment_methods').insert({ ...values, is_visible_in_groups: false }).select(PAYMENT_METHOD_SUMMARY).single();
 }
 
 // The canonical payment_methods relation does not have updated_at.

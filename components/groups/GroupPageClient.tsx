@@ -464,7 +464,8 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                   </div>
                   </div>
                   {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId} />}
-                  <ExpenseAttachments key={JSON.stringify([divvyId, e.id])} divvyId={divvyId} expenseId={e.id} />
+                  <ExpenseAttachments key={JSON.stringify([divvyId, e.id])} divvyId={divvyId} expenseId={e.id}
+                    canManage={process.env.NEXT_PUBLIC_DIVVY_ATTACHMENT_MUTATIONS_ENABLED==='1' && overview?.kind==='ready' && overview.canClose===true && group?.isarchived===false && e.locked===false} />
                 </article>
                 );
               })}
