@@ -29,7 +29,7 @@ export default function LoginPage() {
     setIdleNotice(params.get('reason') === 'inactivity');
     setDestination(readAuthDestination(params));
     const recover = (event: PageTransitionEvent) => {
-      if (!event.persisted || !inFlight.current) return;
+      if (!event.persisted || inFlight.current !== 'google') return;
       inFlight.current = null;
       setPending(null);
       setFormError('');

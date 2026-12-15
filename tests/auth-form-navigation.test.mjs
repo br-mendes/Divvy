@@ -35,7 +35,7 @@ test('both forms listen for restored pages and announce progress and alert state
   for (const method of ['login', 'signup']) {
     const source = readFileSync(new URL('../app/auth/' + method + '/page.tsx', import.meta.url), 'utf8');
     assert.match(source, /window\.addEventListener\('pageshow', recover\)/);
-    assert.match(source, /if \(!event\.persisted \|\| !\w+\.current\) return;/);
+    assert.match(source, /if \(!event\.persisted \|\| \w+\.current !== 'google'\) return;/);
     assert.match(source, /window\.removeEventListener\('pageshow', recover\)/);
     assert.match(source, /role="status" className="sr-only"/);
     assert.match(source, /tabIndex=\{-1\} role="alert"/);

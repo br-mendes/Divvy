@@ -30,7 +30,7 @@ export default function SignupPage() {
   useEffect(() => {
     setDestination(readAuthDestination(new URLSearchParams(window.location.search)));
     const recover = (event: PageTransitionEvent) => {
-      if (!event.persisted || !active.current) return;
+      if (!event.persisted || active.current !== 'google') return;
       active.current = null;
       setPending(null);
       setSubmitError('');
