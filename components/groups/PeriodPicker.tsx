@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useId, useReducer, useState } from 'react';
+import { useEffect, useId, useReducer, useRef, useState } from 'react';
 import { useGroupPeriod } from '@/components/groups/useGroupPeriod';
 import { brasiliaGroupDay, groupAppliedPeriodLabel, groupLast30Days, groupMonthRange, validateGroupPeriod } from '@/lib/groupPeriod';
 
@@ -65,6 +65,14 @@ function PeriodFields({ from, to, setPeriod }: { from: string; to: string; setPe
   const [customFrom, setCustomFrom] = useState(from);
   const [customTo, setCustomTo] = useState(to);
   const [error, setError] = useState('');
+  const firstDate = useRef<HTMLInputElement>(null);
+  const dirty = customFrom !== from || customTo !== to;
+  function discard() {
+    setCustomFrom(from);
+    setCustomTo(to);
+    setError('');
+    firstDate.current?.focus();
+  }
   const messageId = `${id}-period-error`;
 
   function apply() {
@@ -81,6 +89,7 @@ function PeriodFields({ from, to, setPeriod }: { from: string; to: string; setPe
           <input
             className="mt-1 border rounded px-3 py-2 w-full text-sm"
             type="date"
+            ref={firstDate}
             value={customFrom}
             aria-invalid={Boolean(error)}
             aria-describedby={error ? messageId : undefined}
@@ -98,8 +107,12 @@ function PeriodFields({ from, to, setPeriod }: { from: string; to: string; setPe
             onChange={(e) => { setCustomTo(e.target.value); setError(''); }}
           />
         </label>
-        <button className="border rounded px-3 py-2" onClick={apply} type="button">Aplicar</button>
+        <button className="border rounded px-3 py-2 disabled:opacity-50" onClick={apply} disabled={!dirty} type="button">Aplicar</button>
       </div>
+      {dirty && <div className="flex flex-wrap items-center gap-2 text-sm">
+        <p role="status">Datas alteradas, ainda não aplicadas.</p>
+        <button className="border rounded px-3 py-2" type="button" onClick={discard}>Descartar alterações nas datas</button>
+      </div>}
       {error && <p id={messageId} role="alert" className="text-sm text-red-700">{error}</p>}
     </>
   );

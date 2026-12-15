@@ -4,6 +4,7 @@ import { useId, useState } from 'react';
 import { settlementMoney } from '@/lib/settlement';
 import { hundredths } from '@/lib/splits';
 import { compareExpenseSplitTotal, expenseSplitPresentation, validExpenseSplits, type ExpenseSplit, type SplitOrder } from '@/lib/expenseSplitDetails';
+import { displayedSplitPercentage, matchingSplitShares, renderedSplitCopy } from '@/lib/expenseSplitDisplayOptions';
 import { useCollectionRead } from './useCollectionRead';
 
 type ExpenseSplitDetailsProps = {
@@ -21,6 +22,9 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
   const id = useId();
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<SplitOrder>('saved');
+  const [search, setSearch] = useState('');
+  const [showPercentages, setShowPercentages] = useState(true);
+  const [copyState, setCopyState] = useState<'busy' | 'success' | 'error' | null>(null);
   const group = encodeURIComponent(groupId), expense = encodeURIComponent(expenseId);
   const { state, reload } = useCollectionRead<ExpenseSplit>(
     open ? `/api/groups/${group}/expenses/${expense}/splits` : null,
@@ -28,11 +32,25 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
   );
   const rows = state.kind === 'ready' ? validExpenseSplits(state.rows) : null;
   const { entries, total } = expenseSplitPresentation(rows ?? [], names, order);
+  const visibleEntries = matchingSplitShares(entries, search);
   const expected = hundredths(amount);
   const comparison = compareExpenseSplitTotal(total, expected);
+  async function copyVisible() {
+    if (!visibleEntries.length || copyState === 'busy') return;
+    setCopyState('busy');
+    try {
+      await navigator.clipboard.writeText(renderedSplitCopy(visibleEntries, showPercentages, settlementMoney));
+      setCopyState('success');
+    } catch {
+      setCopyState('error');
+    }
+  }
   return (
     <div className="mt-3 border-t pt-2">
-      <button type="button" className="text-sm underline" aria-expanded={open} aria-controls={id} onClick={() => setOpen((current) => !current)}>
+      <button type="button" className="text-sm underline" aria-expanded={open} aria-controls={id} onClick={() => {
+        setOpen(!open);
+        if (copyState !== 'busy') setCopyState(null);
+      }}>
         {open ? 'Ocultar rateio' : 'Ver rateio'}
       </button>
       <div id={id} hidden={!open} className="mt-2 space-y-2 text-sm">
@@ -48,19 +66,49 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
             {entries.length > 1 && <select id={id + '-order'} className="rounded border px-2 py-1" value={order}
               onChange={event => {
                 const value = event.currentTarget.value;
-                if (value === 'saved' || value === 'amount' || value === 'name') setOrder(value);
+                if (value === 'saved' || value === 'amount' || value === 'name') {
+                  setOrder(value);
+                  if (copyState !== 'busy') setCopyState(null);
+                }
               }}>
               <option value="saved">Ordem do registro</option>
               <option value="amount">Maior valor</option>
               <option value="name">Nome (A–Z)</option>
             </select>}
-            <p className="text-gray-600">Os percentuais são aproximados e representam a participação no total do rateio.</p>
+            {(entries.length > 1 || !!search) && <div className="space-y-1">
+              <label htmlFor={id + '-search'}>Buscar participante no rateio</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input id={id + '-search'} type="search" value={search}
+                  aria-describedby={id + '-results'}
+                  className="min-w-0 rounded border px-2 py-1"
+                  onChange={event => {
+                    setSearch(event.currentTarget.value);
+                    if (copyState !== 'busy') setCopyState(null);
+                  }} />
+                {search && <button type="button" className="rounded border px-2 py-1" onClick={() => {
+                  setSearch('');
+                  if (copyState !== 'busy') setCopyState(null);
+                }}>Limpar busca do rateio</button>}
+              </div>
+              <p id={id + '-results'} role="status" className="text-gray-600">
+                {visibleEntries.length} de {entries.length} participantes exibidos. A busca não muda o total.
+              </p>
+            </div>}
+            <label className="flex items-center gap-2">
+              <input type="checkbox" checked={showPercentages} onChange={event => {
+                setShowPercentages(event.currentTarget.checked);
+                if (copyState !== 'busy') setCopyState(null);
+              }} />
+              Mostrar percentuais do rateio
+            </label>
+            {showPercentages && <p className="text-gray-600">Os percentuais são aproximados e representam a participação no total do rateio.</p>}
+            {!visibleEntries.length && <p>Nenhum participante corresponde à busca.</p>}
             <dl className="space-y-1">
-              {entries.map(row => (
+              {visibleEntries.map(row => (
                 <div key={row.userid} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                   <dt className="min-w-0 break-all">{row.label}</dt>
                   <dd className="tabular-nums">
-                    {settlementMoney(row.amount_cents)} <span className="text-gray-600">· {(row.percentageHundredths / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 })}%</span>
+                    {settlementMoney(row.amount_cents)} {showPercentages && <span className="text-gray-600">· {displayedSplitPercentage(row.percentageHundredths)}</span>}
                   </dd>
                 </div>
               ))}
@@ -71,6 +119,12 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
                 <dt>Valor da despesa</dt><dd className="tabular-nums">{settlementMoney(expected)}</dd>
               </div>}
             </dl>
+            {!!visibleEntries.length && <button type="button" className="rounded border px-3 py-1" disabled={copyState === 'busy'}
+              onClick={() => void copyVisible()}>
+              {copyState === 'busy' ? 'Copiando…' : 'Copiar participantes exibidos'}
+            </button>}
+            {copyState === 'success' && <p role="status">Seleção copiada.</p>}
+            {copyState === 'error' && <p role="alert">Não foi possível copiar. Você pode selecionar o texto da lista.</p>}
             {comparison.kind === 'equal' && <p role="status">O total do rateio confere com o valor da despesa.</p>}
             {(comparison.kind === 'short' || comparison.kind === 'over') && (
               <p role="status">

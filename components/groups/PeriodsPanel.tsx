@@ -3,7 +3,8 @@
 import { useCollectionRead } from './useCollectionRead';
 import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
-import { periodHistoryView, type PeriodHistoryStatus } from '@/lib/periodHistory';
+import { periodHistoryView, type PeriodHistoryOrder, type PeriodHistoryStatus } from '@/lib/periodHistory';
+import { periodClosedAtLabel } from '@/lib/periodClosedAt';
 import { createMutationGate } from '@/lib/mutationGate';
 import { confirmsPeriodChange, displayPeriodDay, historicalPeriodRange, selectedClosingRange } from '@/lib/periodPanel';
 import { useGroupPeriod } from './useGroupPeriod';
@@ -30,9 +31,10 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const write = useRef(createMutationGate());
   const [busy, setBusy] = useState(false);
   const [historyStatus, setHistoryStatus] = useState<PeriodHistoryStatus>('all');
+  const [historyOrder, setHistoryOrder] = useState<PeriodHistoryOrder>('recent');
   const rows = state.kind === 'ready' ? state.rows : [];
   const [month,setMonth]=useState('');
-  const visible = periodHistoryView(rows, historyStatus).filter(row =>
+  const visible = periodHistoryView(rows, historyStatus, historyOrder).filter(row =>
     periodOverlapsMonth(historicalPeriodRange(row.period_from,row.period_to), month));
   const [review,setReview]=useState<Review|null>(null);
   const reviewId=useId();
@@ -138,6 +140,12 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
             Mês que o período abrange
             <input type="month" className="mt-1 block w-full rounded border px-3 py-2" value={month} onChange={event=>setMonth(event.currentTarget.value)} />
           </label>
+          <label className="block max-w-xs text-sm font-medium">Ordenar períodos
+            <select className="mt-1 block w-full rounded border px-3 py-2" value={historyOrder}
+              onChange={event=>setHistoryOrder(event.currentTarget.value as PeriodHistoryOrder)}>
+              <option value="recent">Início mais recente</option><option value="oldest">Início mais antigo</option>
+            </select>
+          </label>
           {month && <button type="button" className="text-sm underline" onClick={()=>setMonth('')}>Limpar mês</button>}
           <p role="status" className="text-sm">{visible.length} de {rows.length} períodos exibidos.</p>
         </div>}
@@ -157,6 +165,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
             {visible.map((p) => {
               const range = historicalPeriodRange(p.period_from, p.period_to);
               const applied = !!range && range.from === selected?.from && range.to === selected?.to;
+              const closedAt = p.status === 'closed' ? periodClosedAtLabel(p.closed_at) : null;
               return (
               <div
                 key={p.id}
@@ -169,6 +178,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                   <div className="text-xs opacity-70">
                     Status: <b>{p.status === 'closed' ? 'Fechado' : 'Aberto'}</b>
                   </div>
+                  {closedAt && <p className="text-xs text-gray-600">Fechado em <time dateTime={p.closed_at}>{closedAt}</time> (Brasília)</p>}
                 </div>
 
                 <div className="flex flex-wrap gap-2">
