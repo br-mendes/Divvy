@@ -94,7 +94,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
     <main className="max-w-xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Criar grupo</h1>
-        <Link className="underline text-sm" href="/dashboard">Voltar</Link>
+        <Link className="underline text-sm" href="/groups">Voltar</Link>
       </div>
 
       <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4" aria-busy={sending}>

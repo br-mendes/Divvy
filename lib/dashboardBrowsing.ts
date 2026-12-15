@@ -3,8 +3,6 @@ import { dashboardGroupTypeLabel } from './dashboardGroupPresentation';
 
 type TypedGroup = {type?:string|null};
 const COLLATOR=new Intl.Collator('pt-BR',{sensitivity:'base'});
-export const DASHBOARD_GROUP_LIMIT=8;
-
 function groupKind(type:string|null|undefined) {
   return dashboardGroupTypeLabel(type) ? type! : 'other';
 }

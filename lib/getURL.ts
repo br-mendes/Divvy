@@ -22,7 +22,7 @@ export function getURL() {
 
 export function sanitizeNextPath(nextPath?: string | null) {
   const raw = (nextPath ?? '').toString().trim();
-  const fallback = '/dashboard';
+  const fallback = '/groups';
   if (!raw.startsWith('/') || /[\\\u0000-\u001f\u007f]/.test(raw)) return fallback;
   try {
     const url = new URL(raw, 'https://divvy.invalid');

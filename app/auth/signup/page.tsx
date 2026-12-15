@@ -81,7 +81,7 @@ export default function SignupPage() {
   async function handleGoogleSignup() {
     if (!begin('google')) return;
     try {
-      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard');
+      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/groups');
     } catch {
       setSubmitError('Não foi possível iniciar o cadastro com Google. Tente novamente ou use e-mail e senha.');
       finish();

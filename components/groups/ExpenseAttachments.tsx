@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  attachmentAccess, attachmentSize, expenseAttachmentRows, filterAttachments, sortAttachmentRows, type AttachmentKind, type ExpenseAttachmentRow,
+  attachmentAccess, attachmentLinkExpiry, attachmentSize, expenseAttachmentRows, filterAttachments, sortAttachmentRows, type AttachmentKind, type AttachmentOrder, type ExpenseAttachmentRow,
 } from '@/lib/expenseAttachmentView';
 import { supabase } from '@/lib/supabase';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -63,10 +63,11 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
   const inputId = useId();
   const [query,setQuery] = useState('');
   const [attachmentType,setAttachmentType] = useState<'all' | AttachmentKind>('all');
-  const [sortByName,setSortByName] = useState(false);
+  const [order,setOrder] = useState<AttachmentOrder>('original');
+  const searchInput=useRef<HTMLInputElement>(null);
   const [source,setSource] = useState<'all'|'legacy'|'current'>('all');
   const hasFilters = Boolean(query.trim()) || attachmentType!=='all' || source!=='all';
-  const visible = rows ? sortAttachmentRows(filterAttachments(rows,query,attachmentType,source),sortByName) : [];
+  const visible = rows ? sortAttachmentRows(filterAttachments(rows,query,attachmentType,source),order) : [];
   const [file,setFile] = useState<File|null>(null);
   function selectFile(next:File|null) {
     setFile(next);
@@ -83,6 +84,13 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
   function review(next:typeof uncertain) {
     setUncertain(next);
     onReviewPending(next!==null);
+  }
+
+  function cancelRemoval() {
+    if(busy||gate.current.busy) return;
+    setRemoveId('');
+    const triggerId=removeTrigger.current?.id;
+    if(triggerId) requestAnimationFrame(()=>document.getElementById(triggerId)?.focus());
   }
 
   function reconcile() {
@@ -175,8 +183,8 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
         Conferir resultado na lista atualizada
       </button>}
       {rows && (rows.length>1 || hasFilters) && <div className="flex flex-wrap gap-2">
-        <label className="min-w-0 flex-1">Buscar comprovante
-          <input type="search" value={query} disabled={busy || (!!removeId && !verifyFirst)}
+        <label className="min-w-0 basis-full sm:flex-1">Buscar comprovante
+          <input ref={searchInput} type="search" value={query} disabled={busy || (!!removeId && !verifyFirst)}
             onChange={event=>setQuery(event.currentTarget.value)} className="block w-full rounded border px-2 py-1" />
         </label>
         <label>Tipo de arquivo
@@ -194,25 +202,31 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
           </select>
         </label>
         <label>Ordem dos comprovantes
-          <select value={sortByName?'name':'original'} disabled={busy || (!!removeId && !verifyFirst)}
-            onChange={event=>setSortByName(event.currentTarget.value==='name')} className="block w-full rounded border px-2 py-1">
+          <select value={order} disabled={busy || (!!removeId && !verifyFirst)}
+            onChange={event=>setOrder(event.currentTarget.value as AttachmentOrder)} className="block w-full rounded border px-2 py-1">
             <option value="original">Ordem da lista</option><option value="name">Nome (A–Z)</option>
+            <option value="newest">Data do registro (mais recente)</option><option value="oldest">Data do registro (mais antiga)</option>
           </select>
         </label>
       </div>}
       {rows && hasFilters &&
         <div className="space-y-1"><p role="status">{visible.length} de {rows.length} comprovantes exibidos.</p>
           <button type="button" className="underline" disabled={busy || (!!removeId && !verifyFirst)}
-            onClick={()=>{setQuery('');setAttachmentType('all');setSource('all');}}>Limpar filtros</button></div>}
+            onClick={()=>{setQuery('');setAttachmentType('all');setSource('all');searchInput.current?.focus();}}>Limpar filtros</button></div>}
       {state.kind === 'loading' ? <p role="status">Carregando comprovantes…</p> :
         !rows ? <p role="alert">Não foi possível consultar os comprovantes desta despesa.</p> :
         rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
         visible.length === 0 ? <p>Nenhum comprovante corresponde aos filtros.</p> :
         <ul aria-label="Comprovantes desta despesa" className="space-y-2">
           {visible.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
-            {canManage && !row.legacy && (removeId===row.id ? <div className="space-x-2">
+            {canManage && !row.legacy && (removeId===row.id ? <div className="space-x-2" onKeyDown={event=>{
+              if(event.key==='Escape'&&!event.defaultPrevented&&!busy&&!gate.current.busy){
+                event.preventDefault();
+                cancelRemoval();
+              }
+            }}>
               <p>Remover {row.label} desta despesa?</p>
-              <button type="button" ref={cancelButton} className="underline" disabled={busy} onClick={()=>{setRemoveId('');const triggerId=removeTrigger.current?.id; if(triggerId) requestAnimationFrame(()=>document.getElementById(triggerId)?.focus());}}>Cancelar</button>
+              <button type="button" ref={cancelButton} className="underline" disabled={busy} onClick={cancelRemoval}>Cancelar</button>
               <button type="button" className="underline" disabled={busy || verifyFirst}
                 onClick={()=>void mutate('remove')}>Confirmar remoção</button>
             </div> : <button type="button" className="ml-2 underline" disabled={busy || !!removeId || verifyFirst}
@@ -234,6 +248,7 @@ function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: Ex
   const size = attachmentSize(row.sizebytes);
   const openLink = useRef<HTMLAnchorElement>(null);
   const prepareButton = useRef<HTMLButtonElement>(null);
+  const linkHint=useId();
   const focusNext = useRef<'link'|'button'|null>(null);
   useEffect(()=>{
     if (link && focusNext.current==='link') openLink.current?.focus();
@@ -290,7 +305,7 @@ function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: Ex
       {status === 'error' && <p role="alert">Não foi possível preparar o comprovante. Tente novamente.</p>}
       {status === 'expired' && <p role="status">O link expirou. Gere um novo para abrir o comprovante.</p>}
       {link
-        ? <a ref={openLink} href={link.href} target="_blank" rel="noopener noreferrer"
+        ? <div className="space-y-1"><a ref={openLink} href={link.href} target="_blank" rel="noopener noreferrer" aria-describedby={linkHint}
             onClick={event => {
               if (Date.now() >= link.expiresAt) {
                 event.preventDefault();
@@ -302,6 +317,10 @@ function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: Ex
             className="inline-block underline">
             Abrir {row.label} em nova aba
           </a>
+          <p id={linkHint} className="text-xs text-gray-600">Link temporário até <time dateTime={new Date(link.expiresAt).toISOString()}>{attachmentLinkExpiry(link.expiresAt)}</time> (Brasília). Ocultar não revoga o link.</p>
+          <button type="button" className="underline" aria-label={'Ocultar link de '+row.label}
+            onClick={()=>{focusNext.current='button';setLink(null);setStatus('idle');}}>Ocultar link neste painel</button>
+        </div>
         : <button ref={prepareButton} type="button" className="rounded border px-3 py-1 disabled:opacity-60" disabled={status === 'loading'} onClick={() => void prepare()}>
             Preparar link para {row.label}
           </button>}

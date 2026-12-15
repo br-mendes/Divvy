@@ -16,7 +16,7 @@ test('retry link keeps an internal destination without using provider parameters
   assert.deepEqual(callbackPresentation('?next=%2Fgroups%3Ftab%3Dpayments&code=temporary',''),{
     failure:null,next:'/groups?tab=payments',login:'/auth/login?redirect=%2Fgroups%3Ftab%3Dpayments',
   });
-  assert.equal(callbackPresentation('?redirect=https%3A%2F%2Fexample.test','').next,'/dashboard');
+  assert.equal(callbackPresentation('?redirect=https%3A%2F%2Fexample.test','').next,'/groups');
 });
 test('only navigates after the server confirms an authenticated cookie session',()=>{
   assert.equal(confirmsCallbackSession(true,{ok:true,authenticated:true}),true);

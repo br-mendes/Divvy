@@ -9,7 +9,7 @@ export default function GroupsIndexPage() {
       <header className='flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between'>
         <div>
           <h1 className='text-2xl font-bold text-gray-900'>Meus grupos</h1>
-          <p className='text-sm text-gray-600'>Escolha um grupo para ver despesas, categorias, saldos e membros.</p>
+          <p className='text-sm text-gray-600'>Acompanhe seus grupos, consulte o que está a pagar e acesse despesas, saldos e membros.</p>
         </div>
 
         <Link

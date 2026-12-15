@@ -26,9 +26,9 @@ test('preserva links internos com parâmetros',()=>{
   const path='/groups/abc?tab=pagamentos#hoje';
   assert.equal(sanitizeNextPath(path),path);
 });
-test('usa painel como destino padrão',()=>{
+test('usa Meus grupos como destino padrão',()=>{
   for (const path of [null,'','https://example.org','//example.org','/\\example.org','/x/..//example.org'])
-    assert.equal(sanitizeNextPath(path),'/dashboard');
+    assert.equal(sanitizeNextPath(path),'/groups');
 });
 
 import { hundredths, byPercentage } from '../lib/splits.ts';

@@ -33,6 +33,7 @@ export async function middleware(req: NextRequest) {
   const isProtected =
     path.startsWith('/dashboard') ||
     path.startsWith('/groups') ||
+    path === '/group' ||
     path.startsWith('/profile') ||
     path.startsWith('/divvy') ||
     path.startsWith('/admin');
@@ -44,9 +45,9 @@ export async function middleware(req: NextRequest) {
     return redirect(redirectUrl);
   }
 
-  // se logado e tentar acessar /auth/*, manda para dashboard
+  // Sessões ativas entram na página canônica de grupos.
   if (user && isAuthRoute) {
-    return redirect(new URL('/dashboard', req.url));
+    return redirect(new URL('/groups', req.url));
   }
 
   // admin guard
@@ -69,6 +70,7 @@ export const config = {
   matcher: [
     '/dashboard/:path*',
     '/groups/:path*',
+    '/group',
     '/profile/:path*',
     '/divvy/:path*',
     '/admin/:path*',

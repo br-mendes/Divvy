@@ -55,7 +55,7 @@ export default function DivvyHeader({ divvy, onUpdate }: DivvyHeaderProps) {
       if (error) throw error;
       
       toast.success('Grupo excluído com sucesso.');
-      router.push('/dashboard');
+      router.push('/groups');
     } catch (err: any) {
       console.error(err);
       toast.error('Erro ao excluir grupo: ' + err.message);
@@ -162,7 +162,7 @@ export default function DivvyHeader({ divvy, onUpdate }: DivvyHeaderProps) {
             </div>
 
             <div className="flex items-center gap-2 flex-wrap">
-              <Link href="/dashboard">
+              <Link href="/groups">
                 <Button variant="outline" size="sm">← Voltar</Button>
               </Link>
               

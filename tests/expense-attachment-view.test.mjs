@@ -58,3 +58,23 @@ test('o filtro de origem combina com nome e tipo e mantém a coleção padrão',
   assert.deepEqual(filterAttachments(rows,'','all','current').map(row=>row.id),['1']);
   assert.deepEqual(filterAttachments(rows,'','all'),rows);
 });
+
+test('ordena por data absoluta com empates estáveis e datas ausentes no fim', async () => {
+  const {sortAttachmentRows}=await import('../lib/expenseAttachmentView.ts');
+  const base={bucket:'expense-attachments',path:'g/e/fixture',sizebytes:20};
+  const rows=expenseAttachmentRows([
+    {...base,id:'missing'},
+    {...base,id:'first',createdat:'2026-12-14T23:30:00-03:00'},
+    {...base,id:'second',createdat:'2026-12-15T02:30:00Z'},
+    {...base,id:'later',createdat:'2026-12-15T02:45:00Z'},
+    {...base,id:'invalid',createdat:'2026-02-30T08:00:00Z'},
+  ],'g','e');
+  assert.deepEqual(sortAttachmentRows(rows,'oldest').map(r=>r.id),['first','second','later','missing','invalid']);
+  assert.deepEqual(sortAttachmentRows(rows,'newest').map(r=>r.id),['later','first','second','missing','invalid']);
+  assert.deepEqual(rows.map(r=>r.id),['missing','first','second','later','invalid']);
+});
+
+test('mostra o vencimento do link em Brasília com precisão de segundos',async()=>{
+  const {attachmentLinkExpiry}=await import('../lib/expenseAttachmentView.ts');
+  assert.equal(attachmentLinkExpiry(Date.parse('2026-12-15T02:45:16Z')),'23:45:16');
+});

@@ -49,7 +49,7 @@ test('roster uses exact viewer check and only copies displayed email with fallba
   const ui = file('components/groups/MembersPanel.tsx');
   assert.match(ui,/!onlySelf \|\| isMemberSelf\(member.userid, viewerId\)/);
   assert.match(ui,/setOnlySelf\(false\)/);
-  assert.match(ui,/m.email\?\.trim\(\) && <button/);
-  assert.match(ui,/await copyInviteLink\(email, navigator.clipboard\)/);
-  assert.match(ui,/Não foi possível copiar automaticamente/);
+  assert.match(ui,/m\.email\?\.trim\(\) && <MemberEmailCopy/);
+  assert.match(ui,/await copyInviteLink\(email,\s*navigator\.clipboard\)/);
+  assert.match(ui,/Copie este e-mail manualmente/);
 });

@@ -98,11 +98,11 @@ export default function AdminPage() {
             setIsAdmin(true);
           } else {
             toast.error('Acesso negado.');
-            router.push('/dashboard');
+            router.push('/groups');
           }
         } catch (e) {
           console.error(e);
-          router.push('/dashboard');
+          router.push('/groups');
         } finally {
           setCheckingPermission(false);
         }

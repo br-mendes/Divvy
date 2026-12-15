@@ -59,7 +59,7 @@ export default function LoginPage() {
     e.preventDefault();
     if (!begin('password')) return;
     try {
-      const next = readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard';
+      const next = readAuthDestination(new URLSearchParams(window.location.search)) ?? '/groups';
       await login(email.trim(), password);
       toast.success('Login realizado com sucesso!');
       router.replace(next);
@@ -72,7 +72,7 @@ export default function LoginPage() {
   async function handleGoogleLogin() {
     if (!begin('google')) return;
     try {
-      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard');
+      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/groups');
     } catch {
       setFormError('Não foi possível iniciar o login com Google. Tente novamente ou use e-mail e senha.');
       finish();
