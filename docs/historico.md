@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Despesas, recorrências e pedidos
+
+O PR #155 foi publicado nos dois domínios, sem mudanças no banco. A
+branch temporária foi removida. A [rodada seguinte](despesas-recorrencias-pedidos.md)
+registra melhorias de fluxo e as condições para ativar a edição de
+despesas sem sobrescrever alterações simultâneas.
+
 ## 15/12/2026 — Grupo fixo, categorias e períodos
 
 O PR #154 foi publicado nos dois domínios e a branch temporária foi

@@ -9,6 +9,7 @@ import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
 import { addMatchingRecurringParticipants, eligibleSelectedParticipants, participantLimit } from '@/lib/recurringParticipants';
 import { recurringView, sortRecurringSchedules, type RecurringSort, type RecurringView } from '@/lib/recurringScheduleFilter';
+import { recurringLaunchMatches } from '@/lib/recurringLaunchReview';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
 
@@ -45,6 +46,12 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   const scheduleSearchId = useId();
   const participantSearchId = useId();
   const amountPreviewId = useId();
+  const [launchReview,setLaunchReview]=useState<ListedSchedule|null>(null);
+  const launchReviewId=useId();
+  const launchHeading=useRef<HTMLHeadingElement>(null);
+  const panelHeading=useRef<HTMLHeadingElement>(null);
+  const launchTrigger=useRef<HTMLButtonElement|null>(null);
+  const [restoreLaunchFocus,setRestoreLaunchFocus]=useState(false);
   const [order, setOrder] = useState<RecurringSort>('date');
   const [view, setView] = useState<RecurringView>('all');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
@@ -89,6 +96,35 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
     });
     return () => controller.abort();
   }, [endpoint, refresh]);
+
+  useEffect(()=>{ if (launchReview) launchHeading.current?.focus(); },[launchReview]);
+  useEffect(()=>{
+    if (restoreLaunchFocus && !launchReview && !loading && !busy) {
+      const trigger=launchTrigger.current;
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+      else panelHeading.current?.focus();
+      setRestoreLaunchFocus(false);
+    }
+  },[restoreLaunchFocus,launchReview,loading,busy]);
+
+  function beginLaunchReview(schedule: ListedSchedule, source: HTMLButtonElement) {
+    if (writingBlocked || !groupEligible || !recurringLaunchMatches(schedule,schedule,today)) return;
+    launchTrigger.current=source;
+    setLaunchReview({...schedule,participant_ids:[...schedule.participant_ids]});
+  }
+
+  function clearLaunchReview() {
+    setLaunchReview(null);
+    setRestoreLaunchFocus(true);
+  }
+
+  async function confirmLaunch() {
+    if (!launchReview || writingBlocked || !groupEligible ||
+        !recurringLaunchMatches(launchReview,schedules?.find(schedule=>schedule.id===launchReview.id),today)) return;
+    const {id,next_on:due}=launchReview;
+    clearLaunchReview();
+    await act('POST',{action:'generate',id,due},{type:'generate',group:divvyId,due},'Despesa do vencimento lançada.');
+  }
 
   async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, expected: RecurringAction, success: string) {
     if (writingBlocked || (!groupEligible && (method==='POST' || payload.active===true))) return false;
@@ -144,10 +180,12 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
         return row.description + ' ' + category;
       }), order)
     : [];
+  const launchStillMatches=!!launchReview &&
+    recurringLaunchMatches(launchReview,schedules?.find(schedule=>schedule.id===launchReview.id),today);
   return (
     <section aria-labelledby="recurring-title" className="space-y-5">
       <div>
-        <h2 id="recurring-title" className="text-lg font-semibold">Despesas recorrentes</h2>
+        <h2 ref={panelHeading} tabIndex={-1} id="recurring-title" className="text-lg font-semibold">Despesas recorrentes</h2>
         <p className="text-sm text-gray-600">
           Cada regra pertence a quem a cadastrou. Confirme o lançamento quando vencer; o rateio é igual entre os participantes escolhidos.
         </p>
@@ -162,11 +200,23 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
       {(schedules !== null || loadError) && <button type="button" className={button} disabled={busy || loading} onClick={reload}>
         {loadError ? 'Tentar carregar recorrências novamente' : 'Atualizar lista de recorrências'}
       </button>}
+      {launchReview && <section aria-labelledby={launchReviewId} className="space-y-2 rounded border border-amber-400 p-4">
+        <h3 id={launchReviewId} tabIndex={-1} ref={launchHeading} className="font-semibold">Revisar lançamento da recorrência</h3>
+        <p className="break-words text-sm">{launchReview.description} · {formatDebtCents(launchReview.amount_cents)} · <time dateTime={launchReview.next_on}>{display(launchReview.next_on)}</time></p>
+        <p className="text-sm">Será registrada uma despesa deste vencimento, com rateio igual entre {launchReview.participant_ids.length} {launchReview.participant_ids.length===1?'participante':'participantes'}. Nenhum dinheiro será enviado.</p>
+        {!loading && !loadError && (!launchStillMatches || archived || !groupEligible) &&
+          <p role="alert" className="text-sm">O vencimento, a regra ou a disponibilidade mudou. Feche a revisão e confira a lista antes de tentar novamente.</p>}
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} onClick={clearLaunchReview}>Voltar sem lançar</button>
+          <button type="button" className={button} disabled={writingBlocked || !groupEligible || !launchStillMatches}
+            onClick={()=>void confirmLaunch()}>Confirmar lançamento</button>
+        </div>
+      </section>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
       {!groupEligible && !archived && <p className="text-sm">Somente grupos fixos ou residenciais permitem criar, reativar e lançar recorrências. Regras antigas continuam disponíveis para consulta ou pausa.</p>}
       {today && groupEligible && !archived && (
         <form onSubmit={create} className="rounded-lg border border-gray-200 p-4">
-          <fieldset disabled={writingBlocked} className="space-y-3">
+          <fieldset disabled={writingBlocked || !!launchReview} className="space-y-3">
             <legend className="font-semibold">Nova recorrência</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>Descrição<input className={field} name="description" maxLength={200} required /></label>
@@ -272,13 +322,9 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
               : details.unavailable+' participantes não constam na lista atual de integrantes.'}</p>}
           </details>
           <div className="flex flex-wrap gap-2">
-            {s.active && <button type="button" className={button} disabled={writingBlocked || !groupEligible || !today || s.next_on > today}
-              onClick={() => {
-                if (!window.confirm(`Lançar o vencimento de ${display(s.next_on)} para “${s.description}”?`)) return;
-                void act('POST', { action: 'generate', id: s.id, due: s.next_on },
-                  { type: 'generate', group: divvyId, due: s.next_on }, 'Despesa do vencimento lançada.');
-              }}>Lançar vencimento</button>}
-            <button type="button" className={button} disabled={writingBlocked || (!groupEligible && !s.active)}
+            {s.active && <button type="button" className={button} disabled={writingBlocked || !groupEligible || !today || s.next_on > today || !!launchReview}
+              onClick={event=>beginLaunchReview(s,event.currentTarget)}>Lançar vencimento</button>}
+            <button type="button" className={button} disabled={writingBlocked || !!launchReview || (!groupEligible && !s.active)}
               onClick={() => void act('PATCH', { id: s.id, active: !s.active }, { type: 'toggle', id: s.id, active: !s.active },
                 s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
           </div>
