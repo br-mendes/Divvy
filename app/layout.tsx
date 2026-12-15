@@ -1,6 +1,7 @@
 import './globals.css';
 import type { Metadata } from 'next';
 import { Inter } from 'next/font/google';
+import { SessionLogout } from '@/components/layout/SessionLogout';
 import { AuthProvider } from '@/hooks/useAuth';
 import { Toaster } from 'react-hot-toast';
 
@@ -16,6 +17,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
     <html lang="pt-BR">
       <body className={inter.className}>
         <AuthProvider>
+          <SessionLogout />
           {children}
           <Toaster position="top-right" toastOptions={{ duration: 4000 }} />
         </AuthProvider>
