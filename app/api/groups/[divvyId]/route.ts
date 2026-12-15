@@ -163,7 +163,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
       return NextResponse.json({
         ok: true,
         group: data,
-        ...(rules&&canonical&&group.isarchived!==true&&(ownRole==='owner'||ownRole==='admin')?{canClose:true}:{}),
+        ...(rules&&canonical&&group.isarchived!==true&&ownerId===user.id&&(ownRole==='owner'||ownRole==='admin')?{canClose:true}:{}),
         ...(rules&&canonical&&group.isarchived!==true&&ownerId===user.id&&typeof group.is_fixed==='boolean'?{canEditFixed:true}:{}),
         members: membersRes.members,
         authMode: 'cookie',

@@ -41,10 +41,11 @@ language plpgsql security invoker set search_path='' as $$
 begin
   if auth.uid() is null or not exists (
     select 1 from public.divvy_members m
+    join public.divvies g on g.id=m.divvy_id and g.creatorid=m.user_id
     where m.divvy_id=p_group and m.user_id=auth.uid() and m.role in ('owner','admin')
-  ) then raise exception using errcode='42501',message='Group administrator required'; end if;
-  return query update public.divvies g set isarchived=true,endedat=statement_timestamp()
-    where g.id=p_group and not coalesce(g.isarchived,false)
+  ) then raise exception using errcode='42501',message='Group owner required'; end if;
+  return query update public.divvies g set isarchived=true,endedat=statement_timestamp() at time zone 'UTC'
+    where g.id=p_group and g.creatorid=auth.uid() and not coalesce(g.isarchived,false)
     returning g.id,g.isarchived;
 end;
 $$;

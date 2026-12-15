@@ -50,7 +50,7 @@ begin
     if p_month is not null then raise exception 'Month not accepted in closure mode' using errcode='22023'; end if;
     if not exists (select 1 from public.divvies g where g.id=p_group and g.isarchived
       and not divvy_recurrence_private.group_is_fixed(g.type::text,g.is_fixed)) then return; end if;
-    select (g.endedat at time zone 'America/Sao_Paulo')::date into v_closed_at
+    select ((g.endedat at time zone 'UTC') at time zone 'America/Sao_Paulo')::date into v_closed_at
     from public.divvies g where g.id=p_group;
     v_start := coalesce(least(v_closed_at,(statement_timestamp() at time zone 'America/Sao_Paulo')::date),
       (statement_timestamp() at time zone 'America/Sao_Paulo')::date);

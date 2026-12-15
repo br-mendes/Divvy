@@ -1,5 +1,5 @@
 -- Runs after recurring.sql. Fixture schema lacks this unrelated production column.
-alter table public.divvies add column type text default 'trip', add column endedat timestamptz;
+alter table public.divvies add column type text default 'trip', add column endedat timestamp without time zone;
 \ir ../../supabase/migrations/20261215163000_recurrence_eligibility.sql
 begin;
 update public.divvies set is_fixed=true where id='00000000-0000-0000-0000-000000000010';
@@ -27,7 +27,7 @@ begin
   exception when insufficient_privilege then null; end;
 end $$;
 reset role;
-update public.divvies set is_fixed=false,isarchived=true,endedat=date_trunc('month',statement_timestamp()) + interval '3 hours' where id='00000000-0000-0000-0000-000000000010';
+update public.divvies set is_fixed=false,isarchived=true,endedat=date_trunc('month',statement_timestamp() at time zone 'America/Sao_Paulo') + interval '3 hours' where id='00000000-0000-0000-0000-000000000010';
 set local role authenticated;
 do $$
 declare
