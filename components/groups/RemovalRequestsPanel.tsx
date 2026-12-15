@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCollectionRead } from './useCollectionRead';
 
 type RemovalRequest = {
   id: string;
@@ -16,31 +16,9 @@ type RemovalRequest = {
 };
 
 export function RemovalRequestsPanel({ divvyId }: { divvyId: string }) {
-  const [requests, setRequests] = useState<RemovalRequest[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [forbidden, setForbidden] = useState(false);
-
-  async function load() {
-    setLoading(true);
-    setForbidden(false);
-
-    const res = await fetch(`/api/groups/${divvyId}/removal-requests`);
-    const data = await res.json();
-
-    if (res.status === 403) {
-      setForbidden(true);
-      setRequests([]);
-      setLoading(false);
-      return;
-    }
-
-    if (res.ok) setRequests(data.requests ?? []);
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    load();
-  }, [divvyId]);
+  const { state, reload } = useCollectionRead<RemovalRequest>(
+    `/api/groups/${divvyId}/removal-requests`, 'requests', 'No requests table found.', { divvyId },
+  );
 
   async function decide(requestId: string, decision: 'approved' | 'rejected') {
     const note = window.prompt('Nota (opcional):') ?? '';
@@ -52,10 +30,10 @@ export function RemovalRequestsPanel({ divvyId }: { divvyId: string }) {
 
     const data = await res.json();
     if (!res.ok) return alert(data.error ?? 'Erro ao decidir');
-    await load();
+    reload();
   }
 
-  if (forbidden) {
+  if (state.kind === 'forbidden') {
     // Usuários comuns não precisam ver esse painel
     return null;
   }
@@ -64,16 +42,20 @@ export function RemovalRequestsPanel({ divvyId }: { divvyId: string }) {
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Pedidos de remoção</h2>
-        <button className="border rounded px-3 py-1" onClick={load}>
+        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading'}>
           Recarregar
         </button>
       </div>
 
-      {loading ? (
-        <p>Carregando...</p>
+      {state.kind === 'loading' ? (
+        <p role="status">Carregando pedidos de remoção…</p>
+      ) : state.kind === 'unavailable' ? (
+        <p role="status">Os pedidos de remoção não estão disponíveis neste ambiente.</p>
+      ) : state.kind !== 'ready' ? (
+        <p role="alert">Não foi possível carregar os pedidos de remoção. Clique em Recarregar.</p>
       ) : (
         <div className="space-y-2">
-          {requests.map((r) => (
+          {state.rows.map((r) => (
             <div key={r.id} className="border rounded p-3 space-y-2">
               <div className="text-sm space-y-1">
                 <div>
@@ -101,7 +83,7 @@ export function RemovalRequestsPanel({ divvyId }: { divvyId: string }) {
               </div>
             </div>
           ))}
-          {requests.length === 0 && <p className="opacity-70">Nenhum pedido pendente.</p>}
+          {state.rows.length === 0 && <p className="opacity-70">Nenhum pedido pendente.</p>}
         </div>
       )}
     </div>

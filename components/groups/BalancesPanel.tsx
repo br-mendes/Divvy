@@ -4,6 +4,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
 import { balancesPayload } from '@/lib/financialPanelState';
+import { balanceCalculatedAt, balancePresentation } from '@/lib/balancePresentation';
 import type { SettlementTransfer } from '@/lib/settlement';
 
 type BalancesPanelProps = {
@@ -78,7 +79,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   }, [divvyId, from, to, key, retry]);
 
   if (loading || loadedKey !== key) {
-    return <div>Carregando...</div>;
+    return <div role="status">Carregando saldos…</div>;
   }
 
   if (error) return <div className="space-y-2">
@@ -106,12 +107,14 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
     })) ??
     [];
 
+  const { period, scope } = balancePresentation(from, to, data.settlement?.basis);
+  const calculatedAt = balanceCalculatedAt(data.calculation_date);
+
   return (
     <div className="space-y-4">
-      <div className="text-sm text-gray-500 mb-4">
-        {members.length} participantes · {data.settlement?.basis==='confirmed_payments'
-          ? 'Saldo geral em reais, após os acertos confirmados.'
-          : 'Saldos das despesas em reais, sem descontar pagamentos.'}
+      <div className="space-y-1 text-sm text-gray-700 mb-4">
+        <p>{members.length} {members.length === 1 ? 'participante' : 'participantes'} · Período: {period}</p>
+        <p>{scope}</p>
       </div>
 
       {data.settlement?.currency === 'BRL' && (
@@ -159,9 +162,9 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
         ))}
       </div>
 
-      {data.calculation_date ? (
+      {calculatedAt ? (
         <div className="text-xs text-gray-400 mt-4">
-          Última atualização: {new Date(data.calculation_date).toLocaleString('pt-BR')}
+          Última atualização: {calculatedAt}
         </div>
       ) : null}
     </div>
