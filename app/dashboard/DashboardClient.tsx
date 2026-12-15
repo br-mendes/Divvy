@@ -4,6 +4,8 @@ import * as React from 'react';
 import Link from 'next/link';
 import Button from '@/components/common/Button';
 
+import { filterGroupStatus } from '@/lib/groupSearch';
+import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
 export default function DashboardClient() {
@@ -31,6 +33,17 @@ export default function DashboardClient() {
     load();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const active = filterGroupStatus(groups, 'active');
+  const archived = filterGroupStatus(groups, 'archived');
+  const cards = (rows: DashboardGroup[]) => rows.map(group => {
+    const type = dashboardGroupTypeLabel(group.type);
+    return <Link key={group.id} href={'/groups/' + encodeURIComponent(group.id)}
+      className="block rounded-lg border border-gray-200 bg-white p-4 hover:bg-gray-50">
+      <div className="font-semibold">{group.name}</div>
+      {type && <div className="text-xs text-gray-600">{type}</div>}
+    </Link>;
+  });
 
   return (
     <main className="mx-auto max-w-4xl p-6 space-y-6">
@@ -80,16 +93,16 @@ export default function DashboardClient() {
               Você ainda não participa de nenhum grupo.
             </div>
           ) : (
-            groups.map((g) => (
-              <Link
-                key={g.id}
-                href={`/groups/${g.id}`}
-                className="rounded-lg border border-gray-200 bg-white p-4 hover:bg-gray-50"
-              >
-                <div className="font-semibold">{g.name}</div>
-                <div className="text-xs text-gray-500">{g.type || 'trip'}</div>
-              </Link>
-            ))
+            <>
+              <section aria-label="Grupos ativos" className="grid gap-3">
+                <h2 className="font-semibold">Grupos ativos ({active.length})</h2>
+                {active.length ? cards(active) : <p className="text-sm text-gray-600">Nenhum grupo ativo.</p>}
+              </section>
+              {archived.length > 0 && <details className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">
+                <summary className="cursor-pointer font-medium">Grupos arquivados ({archived.length})</summary>
+                <div className="grid gap-3">{cards(archived)}</div>
+              </details>}
+            </>
           )}
         </div>
       ) : null}
