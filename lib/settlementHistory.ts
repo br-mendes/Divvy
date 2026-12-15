@@ -7,6 +7,21 @@ export const historyViews = {
   withdrawn: 'Cancelados',
 } as const;
 export type HistoryView = keyof typeof historyViews;
+const emptyHistory: Record<HistoryView, string> = {
+  all: 'Nenhum acerto registrado neste grupo.',
+  awaiting_me: 'Nenhum acerto aguarda sua confirmação.',
+  pending: 'Nenhum acerto pendente neste grupo.',
+  confirmed: 'Nenhum acerto confirmado neste grupo.',
+  rejected: 'Nenhum acerto recusado neste grupo.',
+  withdrawn: 'Nenhum acerto cancelado neste grupo.',
+};
+
+export function emptySettlementHistoryMessage(view: HistoryView, page: number) {
+  return page > 1
+    ? 'Nenhum acerto nesta página. Use Anteriores para voltar no histórico.'
+    : emptyHistory[view];
+}
+
 type Cursor = { created_at: string; id: string };
 const idPattern = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 const timePattern = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d{1,6})?(?:Z|[+-]\d{2}:\d{2})$/;

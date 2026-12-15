@@ -3,7 +3,7 @@
 import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { settlementMoney } from '@/lib/settlement';
-import { historyViews, type HistoryView } from '@/lib/settlementHistory';
+import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
 type State='pending'|'confirmed'|'rejected'|'withdrawn';
 type Member={userid:string;email:string|null};
@@ -129,9 +129,9 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
       </select>
     </div>
     {loading&&<p role="status">Carregando acertos…</p>}
-    {!loading&&!historyError&&data?.records.length===0&&<p className="text-sm text-gray-700">
-      {view==='awaiting_me'?'Nenhum acerto aguarda sua confirmação.':view==='all'&&pages.length===1?'Nenhum acerto registrado neste grupo.':'Nenhum acerto nesta página para o filtro selecionado.'}
-    </p>}
+    <p role="status" className="text-sm text-gray-700">
+      {!loading&&!historyError&&data?.records.length===0 ? emptySettlementHistoryMessage(view,pages.length) : ''}
+    </p>
     {!loading&&!historyError&&data?.records.map(record=>(
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
@@ -150,7 +150,7 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
       <button type="button" className={button} disabled={loading||busy||pages.length===1}
         onClick={()=>{setLoading(true);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
-      <span className="text-sm">Página {pages.length}</span>
+      <span className="text-sm" aria-live="polite" aria-atomic="true">Página {pages.length}</span>
       <button type="button" className={button} disabled={loading||busy||!!historyError||!data?.nextCursor}
         onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setPages(p=>[...p,cursor]);}}}>Mais antigos</button>
     </nav>

@@ -3,81 +3,59 @@
 import Link from 'next/link';
 import * as React from 'react';
 
-type Group = {
-  id: string;
-  name?: string;
-  description?: string | null;
-  created_at?: string;
-  members_count?: number;
-};
-
-function normalizeGroups(payload: any): Group[] {
-  if (!payload) return [];
-  if (Array.isArray(payload)) return payload;
-  if (Array.isArray(payload.groups)) return payload.groups;
-  if (Array.isArray(payload.data)) return payload.data;
-  if (payload.group) return [payload.group];
-  return [];
-}
+import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
+import { searchGroups } from '@/lib/groupSearch';
 
 export default function GroupsListClient() {
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [groups, setGroups] = React.useState<Group[]>([]);
-  const [raw, setRaw] = React.useState<any>(null);
+  const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
+  const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
+  const [query, setQuery] = React.useState('');
+  const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
-    let mounted = true;
-
+    const controller = new AbortController();
     async function load() {
-      setLoading(true);
-      setError(null);
-
       try {
-        const res = await fetch('/api/groups', { cache: 'no-store' });
-        const json = await res.json().catch(() => ({}));
-
-        if (!mounted) return;
-
-        setRaw(json);
-
-        if (!res.ok) {
-          setError(json?.message || json?.error || `Falha ao carregar grupos (HTTP ${res.status})`);
-          setGroups([]);
-          return;
+        const res = await fetch('/api/groups', { cache: 'no-store', signal: controller.signal });
+        const result = await readDashboardGroups(res);
+        if (!controller.signal.aborted) {
+          if (result.kind === 'success') setGroups(result.groups);
+          else setError(result.kind);
         }
-
-        const g = normalizeGroups(json);
-        setGroups(g);
-      } catch (e: any) {
-        if (!mounted) return;
-        setError(e?.message || 'Erro desconhecido ao carregar grupos');
-        setGroups([]);
+      } catch {
+        if (!controller.signal.aborted) setError('unavailable');
       } finally {
-        if (!mounted) return;
-        setLoading(false);
+        if (!controller.signal.aborted) setLoading(false);
       }
     }
 
-    load();
-    return () => {
-      mounted = false;
-    };
-  }, []);
+    void load();
+    return () => controller.abort();
+  }, [attempt]);
+
+  const visible = React.useMemo(() => searchGroups(groups, query), [groups, query]);
 
   if (loading) {
-    return <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando grupos…</div>;
+    return <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando grupos…</div>;
   }
 
   if (error) {
     return (
       <div className="space-y-3 rounded-lg border border-red-200 bg-red-50 p-6">
-        <div className="font-semibold text-red-800">Não foi possível carregar seus grupos</div>
-        <div className="text-sm text-red-700">{error}</div>
-        <details className="text-xs text-red-800">
-          <summary className="cursor-pointer">Debug (resposta /api/groups)</summary>
-          <pre className="mt-2 whitespace-pre-wrap break-words">{JSON.stringify(raw, null, 2)}</pre>
-        </details>
+        <p role="alert" className="text-sm text-red-800">
+          {error === 'unauthenticated' ? 'Sua sessão expirou. Entre novamente para ver seus grupos.' :
+            'Não foi possível carregar seus grupos.'}
+        </p>
+        {error === 'unauthenticated' ? (
+          <Link className="underline" href="/auth/login?redirect=%2Fgroups">Entrar novamente</Link>
+        ) : (
+          <button type="button" className="rounded-md border px-3 py-2" onClick={() => {
+            setLoading(true);
+            setError(null);
+            retry();
+          }}>Tentar novamente</button>
+        )}
       </div>
     );
   }
@@ -86,16 +64,30 @@ export default function GroupsListClient() {
     return (
       <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-700">
         <div className="font-semibold">Nenhum grupo encontrado.</div>
-        <p className="mt-1 text-sm text-gray-600">
-          Se isso estiver inesperado, pode ser que você esteja deslogado ou a API esteja retornando vazio.
-        </p>
+        <p className="mt-1 text-sm text-gray-600">Você ainda não participa de nenhum grupo.</p>
       </div>
     );
   }
 
   return (
-    <div className="grid gap-4 md:grid-cols-2">
-      {groups.map((g) => (
+    <div className="space-y-4">
+      <label className="block max-w-md text-sm font-medium">
+        Buscar grupos
+        <input
+          type="search"
+          className="mt-1 block w-full rounded-md border px-3 py-2"
+          value={query}
+          onChange={event => setQuery(event.target.value)}
+          placeholder="Nome ou descrição"
+        />
+      </label>
+      {query.trim() && <p role="status" className="text-sm text-gray-600">
+        {visible.length === 0 ? 'Nenhum grupo corresponde à busca.' :
+          visible.length === 1 ? '1 grupo encontrado.' : `${visible.length} grupos encontrados.`}
+      </p>}
+      {visible.length === 0 && <button type="button" className="rounded-md border px-3 py-2" onClick={() => setQuery('')}>Limpar busca</button>}
+      <div className="grid gap-4 md:grid-cols-2">
+      {visible.map((g) => (
         <Link
           key={g.id}
           href={`/groups/${g.id}`}
@@ -112,13 +104,14 @@ export default function GroupsListClient() {
             </div>
           </div>
 
-          {g.created_at ? (
+          {(g.createdat || g.created_at) ? (
             <div className="mt-3 text-xs text-gray-500">
-              Criado em {new Date(g.created_at).toLocaleDateString('pt-BR')}
+              Criado em {new Date(g.createdat || g.created_at || '').toLocaleDateString('pt-BR')}
             </div>
           ) : null}
         </Link>
       ))}
+      </div>
     </div>
   );
 }
