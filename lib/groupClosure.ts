@@ -16,10 +16,23 @@ export function archiveFailure(code?:string) {
   return {status:503,message:'Não foi possível concluir o grupo. Atualize os dados antes de tentar novamente.'};
 }
 
-export function settlementClosurePreview(input:unknown,groupId:string) {
+export function groupClosureDetails(input:unknown,groupId:string) {
   const listing=readBalanceListing(input,groupId);
   if (!listing||listing.members.length===0||listing.settlement.basis!=='confirmed_payments') return null;
-  const openCount=listing.members.filter(member=>member.net_balance!==0).length;
+  const balances=listing.members.map(member=>({
+    id:member.user_id,
+    name:member.full_name,
+    cents:Math.round(member.net_balance*100),
+  }));
+  if (balances.some(({cents},index)=>!Number.isSafeInteger(cents)
+    || Math.abs(balances[index].cents/100-listing.members[index].net_balance)>0.0000001)) return null;
+  const outstanding=balances.filter(member=>member.cents!==0);
+  const openCount=outstanding.length;
   const pendingCount=listing.settlement.pendingCount;
-  return {openCount,pendingCount,ready:openCount===0&&pendingCount===0};
+  return {outstanding,openCount,pendingCount,ready:openCount===0&&pendingCount===0};
+}
+
+export function settlementClosurePreview(input:unknown,groupId:string) {
+  const details=groupClosureDetails(input,groupId);
+  return details ? {openCount:details.openCount,pendingCount:details.pendingCount,ready:details.ready} : null;
 }

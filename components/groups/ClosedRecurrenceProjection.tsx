@@ -1,14 +1,19 @@
 'use client';
 
-import { useEffect,useState } from 'react';
+import { useEffect,useId,useState } from 'react';
 import { dashboardMonthLabel,formatDebtCents } from '@/lib/dashboardMonthlyObligations';
 import { recurrenceProjection } from '@/lib/recurrenceProjection';
+import { monthlyRecurrenceBreakdown } from '@/lib/recurrencePresentation';
 
 type Rows=NonNullable<ReturnType<typeof recurrenceProjection>>;
 type State={kind:'loading'|'error'}|{kind:'ready';rows:Rows};
-export function ClosedRecurrenceProjection({divvyId,members}:{divvyId:string;members:{userid:string;email?:string|null}[]}) {
+type Props={divvyId:string;members:{userid:string;email?:string|null}[]};
+
+export function ClosedRecurrenceProjection({divvyId,members}:Props) {
   const [state,setState]=useState<State>({kind:'loading'});
   const [retry,setRetry]=useState(0);
+  const [memberFilter,setMemberFilter]=useState('');
+  const filterId=useId();
   useEffect(()=>{
     const controller=new AbortController();
     void fetch('/api/groups/'+encodeURIComponent(divvyId)+'/recurrence-projection',{cache:'no-store',signal:controller.signal})
@@ -22,14 +27,9 @@ export function ClosedRecurrenceProjection({divvyId,members}:{divvyId:string;mem
     return ()=>controller.abort();
   },[divvyId,retry]);
   const names=new Map(members.map((member,i)=>[member.userid,member.email||'Integrante '+(i+1)]));
-  const months=new Map<string,Rows>();
-  const totals=new Map<string,number>();
-  if (state.kind==='ready') for (const row of state.rows) {
-    if (!months.has(row.month)) months.set(row.month,[]);
-    months.get(row.month)!.push(row);
-    totals.set(row.memberId,(totals.get(row.memberId)??0)+row.cents);
-  }
+  const selectedMember=names.has(memberFilter)?memberFilter:'';
   const verified=state.kind==='ready'&&state.rows.every(row=>names.has(row.memberId));
+  const breakdown=monthlyRecurrenceBreakdown(verified?state.rows:[],selectedMember);
   return <section className="my-4 space-y-3 rounded border p-4" aria-label="Previsão de recorrências após encerramento">
     <h2 className="font-semibold">Previsão das próximas recorrências</h2>
     <p className="text-sm text-gray-600">Estimativa por membro, do mês de referência do fechamento aos 11 meses seguintes. Não cria despesas nem altera saldos.</p>
@@ -41,10 +41,21 @@ export function ClosedRecurrenceProjection({divvyId,members}:{divvyId:string;mem
     {verified&&state.rows.length===0&&<p role="status">Nenhuma recorrência prevista neste intervalo.</p>}
     {verified&&state.rows.length>0&&<>
       <h3 className="font-medium">Total por membro no intervalo</h3>
-      <ul className="space-y-1 text-sm">{[...names].map(([id,name])=><li key={id} className="break-words">{name}: {formatDebtCents(totals.get(id)??0)}</li>)}</ul>
-      <h3 className="font-medium">Meses com valores previstos</h3>
-      {Array.from(months,([month,rows])=><details key={month} className="rounded border p-2">
-        <summary className="cursor-pointer capitalize">{dashboardMonthLabel(month)}: {formatDebtCents(rows.reduce((sum,r)=>sum+r.cents,0))}</summary>
+      <ul className="space-y-1 text-sm">{[...names].map(([id,name])=><li key={id} className="break-words">{name}: {formatDebtCents(breakdown.totals.get(id)??0)}</li>)}</ul>
+      <h3 className="font-medium">Previsão mês a mês</h3>
+      <div>
+        <label htmlFor={filterId} className="block text-sm font-medium">Filtrar previsão mensal por integrante</label>
+        <select id={filterId} className="mt-1 w-full max-w-xs rounded border bg-white p-2 text-sm" value={selectedMember}
+          onChange={event=>setMemberFilter(event.currentTarget.value)}>
+          <option value="">Todos os integrantes</option>
+          {[...names].map(([id,name])=><option key={id} value={id}>{name}</option>)}
+        </select>
+      </div>
+      <p role="status" className="text-sm text-gray-600">{breakdown.months.length
+        ? (selectedMember?'Total previsto para este integrante: ':'Total previsto no grupo: ')+formatDebtCents(breakdown.visibleTotal)
+        : 'Nenhuma recorrência prevista para este integrante neste intervalo.'}</p>
+      {breakdown.months.map(({month,rows,cents})=><details key={month} className="rounded border p-2">
+        <summary className="cursor-pointer capitalize">{dashboardMonthLabel(month)}: {formatDebtCents(cents)}</summary>
         <ul className="space-y-1 p-2 text-sm">{rows.map(r=><li key={r.memberId} className="break-words">{names.get(r.memberId)}: {formatDebtCents(r.cents)}</li>)}</ul>
       </details>)}
     </>}

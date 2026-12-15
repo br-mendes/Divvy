@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, type SettlementReport } from '@/lib/settlementReport';
+import { pendingPaymentMessage, sameReportForReview } from '@/lib/settlementPaymentPresentation';
 import { searchSettlementPage } from '@/lib/settlementPageSearch';
 import { settlementMoney } from '@/lib/settlement';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
@@ -40,9 +41,18 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const [amount,setAmount]=useState('');
   const [recipient,setRecipient]=useState('');
   const [paidOn,setPaidOn]=useState<string|null>(null);
+  const [reportReview,setReportReview]=useState<SettlementReport|null>(null);
   const [review,setReview]=useState<{id:string;status:DecisionStatus}|null>(null);
   const reportFormId=useId();
   const historyViewId=useId();
+  const reportReviewTitle=useId();
+  const decisionReviewTitle=useId();
+  const reportReviewHeading=useRef<HTMLHeadingElement>(null);
+  const reportRecipient=useRef<HTMLSelectElement>(null);
+  const decisionReviewHeading=useRef<HTMLHeadingElement>(null);
+  const reviewTrigger=useRef<{id:string;status:DecisionStatus}|null>(null);
+  const actionButtons=useRef(new Map<string,HTMLButtonElement>());
+  const sectionTitle=useRef<HTMLHeadingElement>(null);
   const amountHint=useId();
   const cents=settlementAmount(amount);
   const requests=useRef(new Map<string,string>());
@@ -73,6 +83,30 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     return ()=>controller.abort();
   },[endpoint,refresh,view,pages]);
 
+  useEffect(()=>{if(reportReview)reportReviewHeading.current?.focus();},[reportReview]);
+  useEffect(()=>{if(review&&!loading&&!historyError&&!busy)decisionReviewHeading.current?.focus();},[review,loading,historyError,busy]);
+
+  function startDecision(id:string,status:DecisionStatus) {
+    reviewTrigger.current={id,status};
+    setReview({id,status});
+  }
+
+  function leaveDecision() {
+    const trigger=reviewTrigger.current;
+    setReview(null);
+    requestAnimationFrame(()=>{
+      const button=trigger && actionButtons.current.get(trigger.id+trigger.status);
+      (button || sectionTitle.current)?.focus();
+    });
+  }
+
+  function decisionButton(id:string,status:DecisionStatus) {
+    return (element:HTMLButtonElement|null)=>{
+      if(element)actionButtons.current.set(id+status,element);
+      else actionButtons.current.delete(id+status);
+    };
+  }
+
   async function act(method:'POST'|'PATCH',payload:object,success:string,expected?:{id:string;status:State}|SettlementReport) {
     if(locked.current||writingBlocked||!data)return false;
     locked.current=true;
@@ -86,6 +120,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       if(!receipt) throw new Error('O servidor não confirmou o acerto. Atualize o histórico antes de tentar novamente.');
       if(method==='POST'){
         setView('all');
+        setHistorySearch('');
         setPages([null]);
       }
       setNotice(method==='POST'&&receipt.status!=='pending'?'Este acerto já foi registrado. Confira o estado no histórico.':success);
@@ -101,14 +136,37 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     }
   }
 
-  async function report(e:FormEvent<HTMLFormElement>){
-    e.preventDefault();
-    if (locked.current || writingBlocked || !data) return;
-    const f=new FormData(e.currentTarget);
-    const values=prepareSettlementReport({recipient:f.get('recipient'),amount:f.get('amount'),paidOn:f.get('paidOn')},data.today,data.currentUser);
-    if (!values || !recipients.some(member => member.userid === values.recipient)) {
-      setNotice('');
+  function reportValues() {
+    if (!data) return null;
+    const values=prepareSettlementReport({recipient,amount,paidOn:paidOn??data.today},data.today,data.currentUser);
+    return values && recipients.some(member=>member.userid===values.recipient) ? values : null;
+  }
+
+  function reviewReport(event:FormEvent<HTMLFormElement>){
+    event.preventDefault();
+    if(locked.current||writingBlocked||reportReview) return;
+    setNotice('');
+    const values=reportValues();
+    if(!values) {
       setError('Confira quem recebeu, o valor em reais e a data do pagamento.');
+      return;
+    }
+    setError('');
+    setReportReview(values);
+  }
+
+  function editReport(){
+    setReportReview(null);
+    setError('');
+    requestAnimationFrame(()=>reportRecipient.current?.focus());
+  }
+
+  async function report(){
+    if(locked.current||writingBlocked||!data||!reportReview) return;
+    const values=reportValues();
+    if(!values||!sameReportForReview(reportReview,values)){
+      setReportReview(null);
+      setError('Os dados do pagamento mudaram. Confira e revise novamente antes de enviar.');
       return;
     }
     const fingerprint=JSON.stringify([values.recipient,values.amount,values.paidOn]);
@@ -122,19 +180,23 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       setAmount('');
       setRecipient('');
       setPaidOn(null);
+      setReportReview(null);
       setShowForm(false);
+      sectionTitle.current?.focus();
     }
   }
 
-  function decision(id:string,status:DecisionStatus){
-    if(locked.current||writingBlocked)return;
-    setReview(null);
-    void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status});
+  async function decision(id:string,status:DecisionStatus){
+    if(locked.current||writingBlocked) return;
+    if(await act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status})){
+      setReview(null);
+      sectionTitle.current?.focus();
+    }
   }
 
   return <section className="space-y-4 text-gray-900" aria-labelledby="settlement-payments-title">
     <div>
-      <h2 id="settlement-payments-title" className="text-lg font-semibold">Acertos do grupo</h2>
+      <h2 ref={sectionTitle} tabIndex={-1} id="settlement-payments-title" className="text-lg font-semibold">Acertos do grupo</h2>
       <p className="text-sm text-gray-700">Enquanto o grupo estiver aberto, registre pagamentos totais ou parciais feitos fora do Divvy. Só quem recebeu pode confirmar; nenhuma transferência é enviada pelo aplicativo.</p>
     </div>
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
@@ -144,16 +206,16 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     {historyError&&<button type="button" className={button} disabled={busy||loading} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
     {!!data&&!archived&&recipients.length>0&&(
       <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || (writingBlocked && !showForm)}
-        onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
+        onClick={()=>{setReportReview(null);setShowForm(v=>!v);}}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
     )}
     <div id={reportFormId} hidden={!showForm}>
     {!!data&&showForm&&!archived&&(
-      <form onSubmit={report} aria-busy={busy} className="rounded-lg border border-gray-200 p-4">
+      <form onSubmit={reviewReport} hidden={!!reportReview} aria-busy={busy} className="rounded-lg border border-gray-200 p-4">
         <fieldset disabled={writingBlocked} className="grid gap-3 sm:grid-cols-2">
           <legend className="font-semibold">Pagamento total ou parcial já feito</legend>
           <p className="text-sm text-gray-700 sm:col-span-2">Em um pagamento parcial, informe apenas o valor desta parcela. Registre as próximas parcelas separadamente, depois de pagá-las. O saldo geral é ajustado pelo valor confirmado, não pelo valor total da dívida.</p>
           <label className="sm:col-span-2">Quem recebeu
-            <select name="recipient" className={field} required value={recipients.some(member=>member.userid===recipient)?recipient:''} onChange={event=>setRecipient(event.currentTarget.value)}>
+            <select ref={reportRecipient} name="recipient" className={field} required value={recipients.some(member=>member.userid===recipient)?recipient:''} onChange={event=>setRecipient(event.currentTarget.value)}>
               <option value="" disabled>Selecione um integrante</option>
               {recipients.map(m=><option key={m.userid} value={m.userid}>{name(m.userid)}</option>)}
             </select>
@@ -167,10 +229,21 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
             </span>
           </label>
           <label>Data do pagamento<input className={field} type="date" name="paidOn" value={paidOn??data.today} onChange={event=>setPaidOn(event.currentTarget.value)} max={data.today} min="2000-01-01" required /></label>
-          <button type="submit" className={button}>{busy?'Registrando acerto…':'Informar acerto'}</button>
+          <button type="submit" className={button}>Revisar pagamento</button>
           <button type="button" className={button} onClick={()=>{setAmount('');setRecipient('');setPaidOn(null);setError('');}}>Limpar formulário</button>
         </fieldset>
       </form>
+    )}
+    {reportReview&&showForm&&!archived&&(
+      <section aria-labelledby={reportReviewTitle} aria-busy={busy} className="space-y-3 rounded-lg border border-gray-200 p-4">
+        <h3 id={reportReviewTitle} ref={reportReviewHeading} tabIndex={-1} className="font-semibold">Revise o pagamento antes de informar</h3>
+        <p className="break-words text-sm">{settlementMoney(reportReview.amountCents)} para {name(reportReview.recipient)} · {dateLabel(reportReview.paidOn)}</p>
+        <p className="text-sm text-gray-700">Nenhum dinheiro será enviado. O saldo só muda quando essa pessoa confirmar que recebeu esse valor.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className={button} disabled={writingBlocked} onClick={()=>void report()}>{busy?'Registrando acerto…':'Informar este pagamento'}</button>
+          <button type="button" className={button} disabled={busy} onClick={editReport}>Editar dados</button>
+        </div>
+      </section>
     )}
     </div>
     <div>
@@ -200,24 +273,26 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
+        {record.status==='pending'&&<p className="break-words text-sm text-gray-700">{pendingPaymentMessage(record.from_user_id,record.to_user_id,data.currentUser,name(record.to_user_id))}</p>}
         {!archived&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
           review?.id===record.id ? (
-            <div className="space-y-2">
+            <div role="group" aria-labelledby={decisionReviewTitle} className="space-y-2">
+              <h4 id={decisionReviewTitle} ref={decisionReviewHeading} tabIndex={-1} className="break-words text-sm font-semibold">Revisar acerto de {settlementMoney(record.amount_cents)}: {name(record.from_user_id)} → {name(record.to_user_id)}</h4>
               <p className="text-sm">{review.status==='confirmed'?'Somente o valor deste pagamento será considerado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
               <div className="flex flex-wrap gap-2">
-                <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,review.status)}>
+                <button type="button" className={button} disabled={writingBlocked} onClick={()=>void decision(record.id,review.status)}>
                   {review.status==='confirmed'?'Confirmar recebimento agora':review.status==='rejected'?'Confirmar recusa':'Confirmar cancelamento'}
                 </button>
-                <button type="button" className={button} autoFocus onClick={()=>setReview(null)}>Voltar sem alterar</button>
+                <button type="button" className={button} disabled={busy} onClick={leaveDecision}>Voltar sem alterar</button>
               </div>
             </div>
           ) : record.to_user_id===data.currentUser ? (
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'confirmed'})}>Confirmar recebimento</button>
-              <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'rejected'})}>Recusar</button>
+              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'confirmed')} onClick={()=>startDecision(record.id,'confirmed')}>Confirmar recebimento</button>
+              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'rejected')} onClick={()=>startDecision(record.id,'rejected')}>Recusar</button>
             </div>
           ) : (
-            <button type="button" className={button} disabled={writingBlocked} onClick={()=>setReview({id:record.id,status:'withdrawn'})}>Cancelar registro</button>
+            <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'withdrawn')} onClick={()=>startDecision(record.id,'withdrawn')}>Cancelar registro</button>
           )
         )}
       </article>

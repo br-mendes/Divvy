@@ -1,6 +1,8 @@
 'use client';
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
+import { formatDebtCents } from '@/lib/dashboardMonthlyObligations';
+import { nextRecurrenceLabel, recurringListingPresentation } from '@/lib/recurrencePresentation';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
@@ -21,9 +23,10 @@ const views: Record<RecurringView,string> = {
 const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
 const button = 'rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
 
-export function RecurringPanel({ divvyId, members, archived, eligible: groupEligible = true }: {
+type RecurringProps = {
   divvyId: string; members: Member[]; archived: boolean; eligible?: boolean;
-}) {
+};
+export function RecurringPanel({ divvyId, members, archived, eligible: groupEligible = true }: RecurringProps) {
   const endpoint = '/api/groups/' + divvyId + '/expenses/recurring';
   const [schedules, setSchedules] = useState<ListedSchedule[] | null>(null);
   const [today, setToday] = useState('');
@@ -130,7 +133,8 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
     }, 'Recorrência cadastrada.');
     if (ok) { form.reset(); setSelected(new Set()); setAmount(''); setParticipantQuery(''); }
   }
-  const visible = !loading && !loadError && schedules
+  const listingPresentation = recurringListingPresentation(schedules?.length, loading, loadError);
+  const visible = listingPresentation.rows && schedules
     ? recurringTextQuery(recurringView(schedules, view, today), scheduleQuery, row => {
         const category = Object.entries(recurringCategories).find(([key]) => key === row.category)?.[1] ?? row.category;
         return row.description + ' ' + category;
@@ -150,6 +154,7 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {loading && <p role="status">Carregando recorrências…</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{loadError} {archived ? 'Atualize a lista para tentar novamente.' : 'Atualize a lista para voltar a editar.'}</p>}
+      {listingPresentation.stale && <p role="status" className="text-sm text-gray-600">Exibindo a última lista conferida. Os dados podem estar desatualizados e nenhuma alteração será permitida até atualizar.</p>}
       {loadError && <button type="button" className={button} disabled={busy || loading} onClick={reload}>Atualizar lista</button>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
       {!groupEligible && !archived && <p className="text-sm">Somente grupos fixos ou residenciais permitem criar, reativar e lançar recorrências. Regras antigas continuam disponíveis para consulta ou pausa.</p>}
@@ -219,8 +224,8 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
           </fieldset>
         </form>
       )}
-      {!loading && !loadError && schedules?.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
-      {!loading && !loadError && Boolean(schedules?.length) && <div className="space-y-2">
+      {listingPresentation.empty && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
+      {listingPresentation.rows && <div className="space-y-2">
         <label htmlFor={scheduleSearchId} className="block text-sm font-medium">Buscar recorrências</label>
         <div className="flex max-w-md flex-wrap gap-2">
           <input id={scheduleSearchId} className={field+' min-w-0 flex-1'} type="search" value={scheduleQuery}
@@ -236,11 +241,12 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
           ? `${visible.length} de ${schedules!.length} recorrências carregadas.`
           : 'Nenhuma das recorrências carregadas corresponde à busca e aos filtros.'}</p>
       </div>}
-      {!loading && !loadError && truncated && <p className="text-sm">O filtro considera apenas as primeiras 100 recorrências carregadas.</p>}
+      {listingPresentation.rows && truncated && <p className="text-sm">O filtro considera apenas as primeiras 100 recorrências carregadas.</p>}
       {visible.map(s => (
         <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
-          <h3 className="font-semibold break-words">{s.description} · {money.format(s.amount_cents / 100)}</h3>
-          <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {!s.active ? 'Pausada' : s.next_on <= today ? 'Pronta para lançar' : 'Ativa, vencimento futuro'}</p>
+          <h3 className="font-semibold break-words">{s.description}</h3>
+          <p className="text-sm">Valor por vencimento: <strong>{formatDebtCents(s.amount_cents)}</strong>. O valor só entra no saldo após o lançamento.</p>
+          <p className="text-sm">Data de referência: <time dateTime={s.next_on}>{display(s.next_on)}</time> · {nextRecurrenceLabel(s, today, { archived, groupEligible })}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
           <div className="flex flex-wrap gap-2">
             {s.active && <button type="button" className={button} disabled={writingBlocked || !groupEligible || !today || s.next_on > today}
