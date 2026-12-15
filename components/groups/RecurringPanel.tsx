@@ -4,13 +4,9 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories } from '@/lib/recurrence';
+import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
 
 type Member = { userid: string; email: string | null };
-type Schedule = {
-  id: string; description: string; amount_cents: number;
-  category: string; participant_ids: string[]; frequency: keyof typeof frequencies; every: number;
-  next_on: string; active: boolean;
-};
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const display = (date: string) => date.split('-').reverse().join('/');
 const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
@@ -20,7 +16,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
   divvyId: string; members: Member[]; archived: boolean;
 }) {
   const endpoint = '/api/groups/' + divvyId + '/expenses/recurring';
-  const [schedules, setSchedules] = useState<Schedule[] | null>(null);
+  const [schedules, setSchedules] = useState<ListedSchedule[] | null>(null);
   const [today, setToday] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState('');
@@ -43,14 +39,17 @@ export function RecurringPanel({ divvyId, members, archived }: {
     setLoading(true);
     setLoadError('');
     fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async r => {
-      const data = await r.json();
+      const data = await r.json().catch(() => null);
       if (controller.signal.aborted) return;
-      if (!r.ok || !Array.isArray(data?.schedules) || typeof data?.today !== 'string') {
-        throw new Error(data?.message || 'Não foi possível carregar a lista.');
+      if (!r.ok) {
+        throw new Error(typeof data?.message === 'string' && data.message.trim()
+          ? data.message : 'Não foi possível carregar a lista.');
       }
-      setSchedules(data.schedules);
-      setToday(data.today);
-      setTruncated(data.truncated);
+      const listing = readRecurringListing(data);
+      if (!listing) throw new Error('A lista de recorrências veio incompleta.');
+      setSchedules(listing.schedules);
+      setToday(listing.today);
+      setTruncated(listing.truncated);
     }).catch(e => {
       if (!controller.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Não foi possível carregar a lista.');
     }).finally(() => {
@@ -105,7 +104,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
       {loading && <p role="status">Carregando recorrências…</p>}
-      {loadError && <p role="alert" className="text-sm text-red-700">{loadError} Atualize a lista para voltar a editar.</p>}
+      {loadError && <p role="alert" className="text-sm text-red-700">{loadError} {archived ? 'Atualize a lista para tentar novamente.' : 'Atualize a lista para voltar a editar.'}</p>}
       {loadError && <button type="button" className={button} disabled={busy || loading} onClick={reload}>Atualizar lista</button>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
       {today && !archived && (

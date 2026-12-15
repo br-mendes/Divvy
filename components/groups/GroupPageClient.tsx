@@ -319,6 +319,15 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           divvyId={divvyId}
           members={(members as any) ?? []}
           onCancel={() => setCreateOpen(false)}
+          onReview={() => {
+            setCreateOpen(false);
+            reloadExpenses();
+            const params = new URLSearchParams(searchParams.toString());
+            params.set('tab', 'expenses');
+            params.delete('from');
+            params.delete('to');
+            router.replace(`${pathname}?${params.toString()}`);
+          }}
           onSuccess={() => {
             setCreateOpen(false);
             reloadExpenses();
