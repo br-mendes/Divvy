@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Lista de grupos, pagamentos e perfil
+
+O PR #152 foi publicado nos dois domínios e sua branch temporária foi
+removida. O [lote seguinte](grupos-pagamentos-perfil.md) melhora a navegação
+da lista, esclarece filtros e estados do histórico, e evita descartar
+silenciosamente edições no perfil. Sem mudanças no banco ou permissões.
+
 ## 15/12/2026 — Períodos, saldos e comprovantes
 
 O PR #151 foi publicado nos dois domínios sem mudança no banco e sua branch

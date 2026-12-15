@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {profileNameDraft,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods,profileVisibleName} from '../lib/profileSettingsView.ts';
+import {profileNameDraft,profileNameExitMode,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods,profileVisibleName} from '../lib/profileSettingsView.ts';
 
 test('name guidance separates spaces-only changes from a saveable Unicode draft',()=>{
   assert.deepEqual(profileNameDraft('  João  ','João'),{value:'João',length:4,error:null,changed:false,hasDraft:true});
@@ -31,4 +31,15 @@ test('visible name reconciliation adopts the current profile fallback without ke
   assert.equal(profileVisibleName({displayname:null,fullname:null},' Google '),'Google');
   assert.equal(profileVisibleName(null,undefined),'');
   assert.equal(profileVisibleName({displayname:40,fullname:null},{}),'');
+});
+
+test('profile navigation distinguishes drafts, active work and a write without confirmation',()=>{
+  const changed=profileNameDraft('Ana Nova','Ana Atual');
+  const unchanged=profileNameDraft('Ana Atual','Ana Atual');
+  assert.equal(profileNameExitMode(unchanged,false,false,false),'clear');
+  assert.equal(profileNameExitMode(profileNameDraft('  Ana Atual  ','Ana Atual'),false,false,false),'clear');
+  assert.equal(profileNameExitMode(changed,false,false,false),'draft');
+  assert.equal(profileNameExitMode(changed,true,false,true),'working');
+  assert.equal(profileNameExitMode(changed,false,true,true),'working');
+  assert.equal(profileNameExitMode(changed,false,false,true),'unconfirmed');
 });

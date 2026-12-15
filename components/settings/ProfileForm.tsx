@@ -5,19 +5,20 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameReceipt, profileSignInMethods, profileVisibleName } from '@/lib/profileSettingsView';
+import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameExitMode, type ProfileNameExitMode, profileNameReceipt, profileSignInMethods, profileVisibleName } from '@/lib/profileSettingsView';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { User, Camera, Trash2, Loader2 } from 'lucide-react';
 import toast from 'react-hot-toast';
 
-export default function ProfileForm({ allowAvatarChanges = false }: { allowAvatarChanges?: boolean }) {
+export default function ProfileForm({ allowAvatarChanges = false, onExitModeChange }: { allowAvatarChanges?: boolean; onExitModeChange?:(mode:ProfileNameExitMode)=>void }) {
   const { user, loading: authLoading } = useAuth();
-  return <ScopedProfileForm key={user?.id ?? ''} user={user} authLoading={authLoading} allowAvatarChanges={allowAvatarChanges} />;
+  return <ScopedProfileForm key={user?.id ?? ''} user={user} authLoading={authLoading} allowAvatarChanges={allowAvatarChanges} onExitModeChange={onExitModeChange} />;
 }
 
-function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
+function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeChange}: {
   user: ReturnType<typeof useAuth>['user']; authLoading: boolean; allowAvatarChanges: boolean;
+  onExitModeChange?:(mode:ProfileNameExitMode)=>void;
 }) {
   const id = useId();
   const [loadedUserId, setLoadedUserId] = useState<string | null>(null);
@@ -38,7 +39,10 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
   const [emailNotice, setEmailNotice] = useState('');
   const [checkingName, setCheckingName] = useState(false);
   const draft = profileNameDraft(name, savedName);
-  const hasUnfinishedEdit = loadStatus === 'ready' && (draft.changed || pendingName !== null || loading);
+  const exitMode = loadStatus === 'ready'
+    ? profileNameExitMode(draft,loading,checkingName,pendingName!==null) : 'clear';
+  const hasUnfinishedEdit = exitMode !== 'clear';
+  useEffect(()=>{onExitModeChange?.(exitMode);},[exitMode,onExitModeChange]);
 
   useEffect(() => {
     if (!hasUnfinishedEdit) return;
@@ -330,7 +334,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
               type="button"
               className="rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50"
               disabled={loading || checkingName}
-              onClick={() => { setName(savedName); setSaveFeedback('idle'); }}
+              onClick={() => { setName(savedName); setSaveFeedback('idle'); document.getElementById(`${id}-name`)?.focus(); }}
             >
               Descartar edição
             </button>
@@ -348,7 +352,10 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
             <Button type="button" variant="outline" disabled={checkingName} onClick={()=>void verifySavedName()}>Conferir nome salvo</Button>
           </div>
         )}
-        {saveFeedback === 'not-saved' && <p role="status" className="text-sm">O nome salvo ainda é diferente. Sua edição foi mantida; agora você pode tentar salvar novamente.</p>}
+        {saveFeedback === 'not-saved' && <div role="status" className="space-y-1 text-sm">
+          <p>O nome salvo ainda é diferente. Sua edição foi mantida; agora você pode tentar salvar novamente.</p>
+          <p className="break-words">Nome exibido na conta: <strong>{savedName || 'Não informado'}</strong>.</p>
+        </div>}
       </form>
       <section className="mt-6 space-y-2 border-t pt-4 text-sm" aria-labelledby={`${id}-sign-in-methods`}>
         <h3 id={`${id}-sign-in-methods`} className="font-semibold">Formas de entrada vinculadas</h3>

@@ -6,6 +6,7 @@ import * as React from 'react';
 
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 import { groupCardDate, groupCardMemberLabel } from '@/lib/groupCardPresentation';
+import { groupTypesWithSelection } from '@/lib/groupsListNavigation';
 import { paginateGroups } from '@/lib/groupPagination';
 import { dashboardTypeOptions,filterDashboardType } from '@/lib/dashboardBrowsing';
 import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
@@ -22,6 +23,11 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const [typeFilter,setTypeFilter]=React.useState('');
   const [order,setOrder]=React.useState<DashboardSortOrder>('newest');
   const filtersHeading = React.useRef<HTMLHeadingElement>(null);
+  const resultsHeading = React.useRef<HTMLHeadingElement>(null);
+  const searchField = React.useRef<HTMLInputElement>(null);
+  const errorAction = React.useRef<HTMLAnchorElement | HTMLButtonElement | null>(null);
+  const focusAfterLoad = React.useRef(false);
+  const focusAfterPaging = React.useRef(false);
   const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
@@ -32,10 +38,16 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
         const result = await readDashboardGroups(res);
         if (!controller.signal.aborted) {
           if (result.kind === 'success') setGroups(result.groups);
-          else setError(result.kind);
+          else {
+            setGroups([]);
+            setError(result.kind);
+          }
         }
       } catch {
-        if (!controller.signal.aborted) setError('unavailable');
+        if (!controller.signal.aborted) {
+          setGroups([]);
+          setError('unavailable');
+        }
       } finally {
         if (!controller.signal.aborted) setLoading(false);
       }
@@ -45,12 +57,42 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
     return () => controller.abort();
   }, [attempt]);
 
-  const types=dashboardTypeOptions(groups);
+  const types = groupTypesWithSelection(dashboardTypeOptions(groups), typeFilter,
+    typeFilter === 'other' ? 'Outros tipos' : dashboardGroupTypeLabel(typeFilter));
   const visible = React.useMemo(() => sortActiveDashboardGroups(
     filterDashboardType(searchGroups(filterGroupStatus(groups,status),query),typeFilter??''),order
   ),[groups,query,status,typeFilter,order]);
   const hasFilters = Boolean(query.trim()) || status !== 'all' || !!typeFilter;
   const { page, pageCount, total, start, end, rows } = paginateGroups(visible, requestedPage);
+
+  React.useEffect(() => {
+    if (loading || !focusAfterLoad.current) return;
+    focusAfterLoad.current = false;
+    if (error) errorAction.current?.focus();
+    else filtersHeading.current?.focus();
+  }, [loading, error]);
+
+  React.useEffect(() => {
+    if (loading || error) return;
+    if (requestedPage !== page) setPage(page);
+    if (!focusAfterPaging.current) return;
+    focusAfterPaging.current = false;
+    resultsHeading.current?.focus();
+  }, [loading, error, page, requestedPage]);
+
+  function refresh() {
+    if (loading) return;
+    focusAfterLoad.current = true;
+    setLoading(true);
+    setError(null);
+    retry();
+  }
+
+  function navigatePage(destination: number) {
+    if (destination === page) return;
+    focusAfterPaging.current = true;
+    setPage(destination);
+  }
 
   if (loading) {
     return <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando grupos…</div>;
@@ -64,13 +106,9 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
             'Não foi possível carregar seus grupos.'}
         </p>
         {error === 'unauthenticated' ? (
-          <Link className="underline" href="/auth/login?redirect=%2Fgroups">Entrar novamente</Link>
+          <Link ref={el => { errorAction.current = el; }} className="underline" href="/auth/login?redirect=%2Fgroups">Entrar novamente</Link>
         ) : (
-          <button type="button" className="rounded-md border px-3 py-2" onClick={() => {
-            setLoading(true);
-            setError(null);
-            retry();
-          }}>Tentar novamente</button>
+          <button ref={el => { errorAction.current = el; }} type="button" className="rounded-md border px-3 py-2" onClick={refresh}>Tentar novamente</button>
         )}
       </div>
     );
@@ -80,7 +118,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const summary = monthly ? <GroupObligationsSummary
     groups={activeGroups}
     loginRedirect="/groups"
-    onReload={() => { setLoading(true); setError(null); retry(); }}
+    onReload={refresh}
     onShowActive={activeGroups.length ? () => {
       setPage(1);
       setQuery('');
@@ -89,10 +127,17 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
       filtersHeading.current?.focus();
     } : undefined}
   /> : null;
+  const listHeader = (
+    <div className="flex flex-wrap items-center justify-between gap-2">
+      <h2 ref={filtersHeading} tabIndex={-1} className="text-lg font-semibold text-gray-900">Lista de grupos</h2>
+      <button type="button" className="rounded-md border px-3 py-2" onClick={refresh}>Atualizar lista</button>
+    </div>
+  );
   if (groups.length === 0) {
     return (
       <div className="space-y-4">
         {summary}
+        {listHeader}
         <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-700">
         <div className="font-semibold">Nenhum grupo encontrado.</div>
         <p className="mt-1 text-sm text-gray-600">Você ainda não participa de nenhum grupo.</p>
@@ -104,11 +149,12 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   return (
     <div className="space-y-4">
       {summary}
-      <h2 ref={filtersHeading} tabIndex={-1} className="text-lg font-semibold text-gray-900">Lista de grupos</h2>
+      {listHeader}
       <div className="grid max-w-2xl gap-3 sm:grid-cols-[2fr_1fr]">
       <label className="block text-sm font-medium">
         Buscar grupos
         <input
+          ref={searchField}
           type="search"
           className="mt-1 block w-full rounded-md border px-3 py-2"
           value={query}
@@ -139,6 +185,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
         </select>
       </label>
       </div>
+      <h3 ref={resultsHeading} tabIndex={-1} className="text-sm font-semibold text-gray-900">Resultados</h3>
       <p role="status" className="text-sm text-gray-600">
         {total === 0 ? 'Nenhum grupo corresponde aos filtros.' :
           `Mostrando ${start} a ${end} de ${total} ${total === 1 ? 'grupo encontrado' : 'grupos encontrados'}.`}
@@ -148,6 +195,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
         setQuery('');
         setStatus('all');
         setTypeFilter('');
+        searchField.current?.focus();
       }}>Limpar filtros</button>}
       <div className="grid gap-4 md:grid-cols-2">
       {rows.map((g) => {
@@ -184,15 +232,15 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
       </div>
       {pageCount > 1 && <nav aria-label="Paginação de grupos" className="flex flex-wrap items-center gap-3">
         <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === 1}
-          onClick={() => setPage(page - 1)}>Anterior</button>
+          onClick={() => navigatePage(page - 1)}>Anterior</button>
         {pageCount<=100
           ? <label className="text-sm">Ir para a página <select value={page} className="rounded border px-2 py-2"
-            onChange={event=>{setPage(Number(event.currentTarget.value));filtersHeading.current?.focus();}}>
+            onChange={event=>navigatePage(Number(event.currentTarget.value))}>
             {Array.from({length:pageCount},(_,i)=><option key={i+1} value={i+1}>{i+1}</option>)}
           </select> de {pageCount}</label>
           : <span>Página {page} de {pageCount}</span>}
         <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === pageCount}
-          onClick={() => setPage(page + 1)}>Próxima</button>
+          onClick={() => navigatePage(page + 1)}>Próxima</button>
       </nav>}
     </div>
   );

@@ -10,6 +10,16 @@ export function profileNameDraft(raw: string, saved: string) {
   return { value, length, error, changed: value !== saved, hasDraft: raw !== saved };
 }
 
+export type ProfileNameExitMode = 'clear'|'draft'|'working'|'unconfirmed';
+
+export function profileNameExitMode(
+  draft:ReturnType<typeof profileNameDraft>, writing:boolean, checking:boolean, pending:boolean,
+):ProfileNameExitMode {
+  if (writing||checking) return 'working';
+  if (pending) return 'unconfirmed';
+  return draft.changed ? 'draft' : 'clear';
+}
+
 /** Keep the same visible baseline on initial load and after an uncertain save. */
 export function profileVisibleName(
   row: { displayname?: unknown; fullname?: unknown } | null | undefined,
