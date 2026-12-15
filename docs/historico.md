@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Despesas, recorrências e períodos: 15 ajustes
+
+O PR #157 foi publicado nos dois domínios e a branch temporária foi
+removida. A [rodada seguinte](despesas-recorrencias-periodos.md) facilita a
+consulta de despesas e rateios, separa vencimentos de recorrências e torna
+mais clara a revisão de períodos. Sem alterações no banco ou permissões.
+
 ## 15/12/2026 — Rodada de 50 ajustes
 
 O PR #156 foi publicado nos dois domínios e a branch temporária foi

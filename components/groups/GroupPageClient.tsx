@@ -144,6 +144,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     setExpenseRange({scope: categoryScope, draft: EMPTY_AMOUNT_DRAFT, applied: EMPTY_AMOUNT_BOUNDS});
   }
   const expenseCards = React.useRef<HTMLDivElement>(null);
+  const expenseSearchInput = React.useRef<HTMLInputElement>(null);
   const nextExpenseFocus = React.useRef<number | null>(null);
   const [expensePayerFilter, setExpensePayerFilter] = React.useState({scope: categoryScope, value: ''});
   const [expenseOrder, setExpenseOrder] = React.useState<{groupId: string; value: ExpenseSort}>({groupId: divvyId, value: 'original'});
@@ -439,12 +440,15 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
               <div className="space-y-1">
                 <label className="block text-sm font-medium" htmlFor="expense-list-search">Buscar nas despesas exibidas</label>
                 <div className="flex flex-wrap gap-2">
-                  <input id="expense-list-search" type="search" autoComplete="off" value={expenseQuery}
+                  <input id="expense-list-search" ref={expenseSearchInput} type="search" autoComplete="off" value={expenseQuery}
                     aria-describedby="expense-list-search-help"
                     className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
                     onChange={event => setExpenseSearch({groupId: divvyId, text: event.currentTarget.value})} />
                   {expenseQuery && <button type="button" className="rounded border px-3 py-2 text-sm"
-                    onClick={() => setExpenseSearch({groupId: divvyId, text: ''})}>Limpar busca</button>}
+                    onClick={() => {
+                      setExpenseSearch({groupId: divvyId, text: ''});
+                      expenseSearchInput.current?.focus();
+                    }}>Limpar busca</button>}
                 </div>
                 <label htmlFor="expense-list-category" className="block text-sm font-medium">Categoria</label>
                 <select id="expense-list-category" className="rounded border border-gray-300 bg-white px-3 py-2 text-sm"
@@ -484,6 +488,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                       value={expenseOrdering} aria-describedby="expense-list-search-help"
                       onChange={event => setExpenseOrder({groupId: divvyId, value: expenseSort(event.currentTarget.value)})}>
                       <option value="original">Ordem original</option>
+                      <option value="newest">Mais recentes primeiro</option>
                       <option value="oldest">Mais antigas primeiro</option>
                       <option value="highest">Maior valor primeiro</option>
                       <option value="lowest">Menor valor primeiro</option>
@@ -496,6 +501,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                       setExpensePayerFilter({scope: categoryScope, value: ''});
                       setExpenseLock({scope: categoryScope, value: 'all'});
                       clearExpenseRange();
+                      expenseSearchInput.current?.focus();
                     }}>Limpar filtros da lista</button>}
                 </div>
                 <form onSubmit={applyExpenseRange} className="space-y-2 rounded border border-gray-200 p-2 text-sm">
@@ -580,8 +586,8 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                     {amount?.label ?? 'Valor indisponível'}
                   </div>
                   </div>
-                  {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId}
-                    viewerId={overview?.kind === 'ready' ? overview.userId : undefined} loginHref={expenseLoginHref} />}
+                  <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} expectedCents={amount?.cents ?? null} names={emailByUserId}
+                    viewerId={overview?.kind === 'ready' ? overview.userId : undefined} loginHref={expenseLoginHref} />
                   <ExpenseAttachments key={JSON.stringify([divvyId, e.id])} divvyId={divvyId} expenseId={e.id}
                     canManage={process.env.NEXT_PUBLIC_DIVVY_ATTACHMENT_MUTATIONS_ENABLED==='1' && overview?.kind==='ready' && overview.canClose===true && group?.isarchived===false && e.locked===false} />
                 </article>

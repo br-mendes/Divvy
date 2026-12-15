@@ -8,7 +8,7 @@ import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
 import { addMatchingRecurringParticipants, eligibleSelectedParticipants, participantLimit } from '@/lib/recurringParticipants';
-import { recurringView, sortRecurringSchedules, type RecurringSort, type RecurringView } from '@/lib/recurringScheduleFilter';
+import { recurringCategory, recurringView, sortRecurringSchedules, type RecurringSort, type RecurringView } from '@/lib/recurringScheduleFilter';
 import { recurringLaunchMatches } from '@/lib/recurringLaunchReview';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
@@ -20,8 +20,11 @@ type Member = { userid: string; email: string | null };
 const money = new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' });
 const display = (date: string) => date.split('-').reverse().join('/');
 const views: Record<RecurringView,string> = {
-  all:'Todas', due:'Prontas para lançar', upcoming:'Com vencimento futuro', paused:'Pausadas',
+  all:'Todas', due:'Prontas para lançar', overdue:'Vencidas', today:'Vencem hoje',
+  upcoming:'Com vencimento futuro', paused:'Pausadas',
 };
+const categoryNames = new Map(Object.entries(recurringCategories));
+const categoryName = (category: string) => categoryNames.get(category) ?? (category || 'Sem categoria');
 const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
 const button = 'rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
 
@@ -44,6 +47,7 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   const [participantQuery, setParticipantQuery] = useState('');
   const [amount, setAmount] = useState('');
   const scheduleSearchId = useId();
+  const scheduleSearch = useRef<HTMLInputElement>(null);
   const participantSearchId = useId();
   const amountPreviewId = useId();
   const [launchReview,setLaunchReview]=useState<ListedSchedule|null>(null);
@@ -54,6 +58,7 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
   const [restoreLaunchFocus,setRestoreLaunchFocus]=useState(false);
   const [order, setOrder] = useState<RecurringSort>('date');
   const [view, setView] = useState<RecurringView>('all');
+  const [categoryFilter, setCategoryFilter] = useState('');
   const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
   const eligible = [...new Map(members.map(member => [member.userid,member])).values()];
   const eligibleIds = eligible.map(member => member.userid);
@@ -174,11 +179,14 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
     if (ok) { form.reset(); setSelected(new Set()); setAmount(''); setParticipantQuery(''); }
   }
   const listingPresentation = recurringListingPresentation(schedules?.length, loading, loadError);
+  const listedCategories = [...new Set(schedules?.map(row => row.category).filter(Boolean))];
+  // Preserve the filter through a reload even if its last matching rule disappeared.
+  if (categoryFilter && !listedCategories.includes(categoryFilter)) listedCategories.push(categoryFilter);
+  listedCategories.sort((a, b) => categoryName(a).localeCompare(categoryName(b), 'pt-BR'));
+  const hasFilters = scheduleQuery.length > 0 || view !== 'all' || Boolean(categoryFilter);
   const visible = listingPresentation.rows && schedules
-    ? sortRecurringSchedules(recurringTextQuery(recurringView(schedules, view, today), scheduleQuery, row => {
-        const category = Object.entries(recurringCategories).find(([key]) => key === row.category)?.[1] ?? row.category;
-        return row.description + ' ' + category;
-      }), order)
+    ? sortRecurringSchedules(recurringTextQuery(recurringCategory(recurringView(schedules, view, today), categoryFilter),
+        scheduleQuery, row => row.description + ' ' + categoryName(row.category)), order)
     : [];
   const launchStillMatches=!!launchReview &&
     recurringLaunchMatches(launchReview,schedules?.find(schedule=>schedule.id===launchReview.id),today);
@@ -200,7 +208,12 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
       {(schedules !== null || loadError) && <button type="button" className={button} disabled={busy || loading} onClick={reload}>
         {loadError ? 'Tentar carregar recorrências novamente' : 'Atualizar lista de recorrências'}
       </button>}
-      {launchReview && <section aria-labelledby={launchReviewId} className="space-y-2 rounded border border-amber-400 p-4">
+      {launchReview && <section aria-labelledby={launchReviewId} className="space-y-2 rounded border border-amber-400 p-4"
+        onKeyDown={event => {
+          if (event.key !== 'Escape') return;
+          event.preventDefault();
+          clearLaunchReview();
+        }}>
         <h3 id={launchReviewId} tabIndex={-1} ref={launchHeading} className="font-semibold">Revisar lançamento da recorrência</h3>
         <p className="break-words text-sm">{launchReview.description} · {formatDebtCents(launchReview.amount_cents)} · <time dateTime={launchReview.next_on}>{display(launchReview.next_on)}</time></p>
         <p className="text-sm">Será registrada uma despesa deste vencimento, com rateio igual entre {launchReview.participant_ids.length} {launchReview.participant_ids.length===1?'participante':'participantes'}. Nenhum dinheiro será enviado.</p>
@@ -287,13 +300,19 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
       {listingPresentation.rows && <div className="space-y-2">
         <label htmlFor={scheduleSearchId} className="block text-sm font-medium">Buscar recorrências</label>
         <div className="flex max-w-md flex-wrap gap-2">
-          <input id={scheduleSearchId} className={field+' min-w-0 flex-1'} type="search" value={scheduleQuery}
+          <input ref={scheduleSearch} id={scheduleSearchId} className={field+' min-w-0 flex-1'} type="search" value={scheduleQuery}
             onChange={event=>setScheduleQuery(event.currentTarget.value)} placeholder="Descrição ou categoria" />
           {scheduleQuery && <button type="button" className={button} onClick={()=>setScheduleQuery('')}>Limpar busca de recorrências</button>}
         </div>
         <label className="block max-w-xs text-sm font-medium">Filtrar recorrências
           <select className={field} value={view} disabled={busy} onChange={event => setView(event.target.value as RecurringView)}>
             {Object.entries(views).map(([key,label]) => <option key={key} value={key}>{label}</option>)}
+          </select>
+        </label>
+        <label className="block max-w-xs text-sm font-medium">Filtrar por categoria
+          <select className={field} value={categoryFilter} onChange={event => setCategoryFilter(event.currentTarget.value)}>
+            <option value="">Todas as categorias</option>
+            {listedCategories.map(category => <option key={category} value={category}>{categoryName(category)}</option>)}
           </select>
         </label>
         <label className="block max-w-xs text-sm font-medium">Ordenar recorrências
@@ -303,6 +322,12 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
             <option value="amount">Valor (maior primeiro)</option>
           </select>
         </label>
+        {hasFilters && <button type="button" className={button} onClick={() => {
+          setScheduleQuery('');
+          setView('all');
+          setCategoryFilter('');
+          scheduleSearch.current?.focus();
+        }}>Limpar busca e filtros</button>}
         <p role="status" className="text-sm text-gray-600">{visible.length
           ? `${visible.length} de ${schedules!.length} recorrências carregadas.`
           : 'Nenhuma das recorrências carregadas corresponde à busca e aos filtros.'}</p>
@@ -312,6 +337,7 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
         const details = recurringParticipantDetails(s.participant_ids, participantLabels);
         return <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
           <h3 className="font-semibold break-words">{s.description}</h3>
+          <p className="text-sm break-words">Categoria: {categoryName(s.category)}</p>
           <p className="text-sm">Valor por vencimento: <strong>{formatDebtCents(s.amount_cents)}</strong>. O valor só entra no saldo após o lançamento.</p>
           <p className="text-sm">Data de referência: <time dateTime={s.next_on}>{display(s.next_on)}</time> · {nextRecurrenceLabel(s, today, { archived, groupEligible })}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>

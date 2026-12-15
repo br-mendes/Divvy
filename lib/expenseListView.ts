@@ -2,9 +2,9 @@ import { displayedExpenseAmount } from './expenseDisplay';
 import { validateGroupPeriod } from './groupPeriod';
 
 type ExpenseRow = {date?: string | null; amount?: unknown; paidByUserId?: string | null};
-export type ExpenseSort = 'original' | 'oldest' | 'highest' | 'lowest';
+export type ExpenseSort = 'original' | 'newest' | 'oldest' | 'highest' | 'lowest';
 
-const sortOrders = new Set<string>(['original', 'oldest', 'highest', 'lowest']);
+const sortOrders = new Set<string>(['original', 'newest', 'oldest', 'highest', 'lowest']);
 export function expenseSort(value: string): ExpenseSort {
   return sortOrders.has(value) ? value as ExpenseSort : 'original';
 }
@@ -45,11 +45,11 @@ export function expenseListView<T extends ExpenseRow>(rows: readonly T[], payer:
     subtotal += cents;
   }
   if (order !== 'original') prepared.sort((a,b) => {
-    if (order === 'oldest') {
+    if (order === 'oldest' || order === 'newest') {
       if (a.date === b.date) return 0;
       if (a.date === null) return 1;
       if (b.date === null) return -1;
-      return a.date < b.date ? -1 : 1;
+      return (a.date < b.date ? -1 : 1) * (order === 'oldest' ? 1 : -1);
     }
     if (a.cents === b.cents) return 0;
     if (a.cents === null) return 1;

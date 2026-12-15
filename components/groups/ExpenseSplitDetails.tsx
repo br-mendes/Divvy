@@ -1,9 +1,8 @@
 'use client';
 
 import Link from 'next/link';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { settlementMoney } from '@/lib/settlement';
-import { hundredths } from '@/lib/splits';
 import { compareExpenseSplitTotal, expenseSplitPresentation, savedViewerShare, validExpenseSplits, type ExpenseSplit, type SplitOrder } from '@/lib/expenseSplitDetails';
 import { displayedSplitPercentage, matchingSplitShares, renderedSplitCopy, shownSplitSubtotal } from '@/lib/expenseSplitDisplayOptions';
 import { useCollectionRead } from './useCollectionRead';
@@ -11,7 +10,7 @@ import { useCollectionRead } from './useCollectionRead';
 type ExpenseSplitDetailsProps = {
   groupId: string;
   expenseId: string;
-  amount: number;
+  expectedCents: number | null;
   names: ReadonlyMap<string, string>;
   viewerId?: string;
   loginHref: string;
@@ -21,13 +20,15 @@ export function ExpenseSplitDetails(props: ExpenseSplitDetailsProps) {
   return <ScopedExpenseSplitDetails key={JSON.stringify([props.groupId, props.expenseId])} {...props} />;
 }
 
-function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId, loginHref }: ExpenseSplitDetailsProps) {
+function ScopedExpenseSplitDetails({ groupId, expenseId, expectedCents, names, viewerId, loginHref }: ExpenseSplitDetailsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<SplitOrder>('saved');
   const [search, setSearch] = useState('');
   const [showPercentages, setShowPercentages] = useState(true);
-  const [copyState, setCopyState] = useState<'busy' | 'success' | 'error' | null>(null);
+  const [copyState, setCopyState] = useState<{ kind: 'busy' | 'success' | 'error'; text: string } | null>(null);
+  const fallbackInput = useRef<HTMLTextAreaElement>(null);
+  const splitSearchInput = useRef<HTMLInputElement>(null);
   const copyPending = useRef(false);
   const viewRevision = useRef(0);
   function invalidateCopy() {
@@ -44,22 +45,29 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId
   const ownShare = savedViewerShare(entries, viewerId);
   const visibleEntries = matchingSplitShares(entries, search);
   const shownSubtotal = shownSplitSubtotal(visibleEntries, entries.length);
-  const expected = hundredths(amount);
-  const comparison = compareExpenseSplitTotal(total, expected);
+  const comparison = compareExpenseSplitTotal(total, expectedCents);
+  const copyText = renderedSplitCopy(visibleEntries, showPercentages, settlementMoney);
+  const copyFeedback = copyState?.text === copyText ? copyState.kind : null;
+  useEffect(() => {
+    if (copyFeedback === 'error') {
+      fallbackInput.current?.focus();
+      fallbackInput.current?.select();
+    }
+  }, [copyFeedback]);
   async function copyVisible() {
     if (!visibleEntries.length || copyPending.current) return;
     const revision = viewRevision.current;
     copyPending.current = true;
-    setCopyState('busy');
+    setCopyState({ kind: 'busy', text: copyText });
     let result: 'success' | 'error';
     try {
-      await navigator.clipboard.writeText(renderedSplitCopy(visibleEntries, showPercentages, settlementMoney));
+      await navigator.clipboard.writeText(copyText);
       result = 'success';
     } catch {
       result = 'error';
     }
     copyPending.current = false;
-    setCopyState(revision === viewRevision.current ? result : null);
+    setCopyState(revision === viewRevision.current ? { kind: result, text: copyText } : null);
   }
   return (
     <div className="mt-3 border-t pt-2">
@@ -97,7 +105,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId
             {(entries.length > 1 || !!search) && <div className="space-y-1">
               <label htmlFor={id + '-search'}>Buscar participante no rateio</label>
               <div className="flex flex-wrap items-center gap-2">
-                <input id={id + '-search'} type="search" value={search}
+                <input id={id + '-search'} ref={splitSearchInput} type="search" value={search}
                   aria-describedby={id + '-results'}
                   className="min-w-0 rounded border px-2 py-1"
                   onChange={event => {
@@ -107,6 +115,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId
                 {search && <button type="button" className="rounded border px-2 py-1" onClick={() => {
                   setSearch('');
                   invalidateCopy();
+                  splitSearchInput.current?.focus();
                 }}>Limpar busca do rateio</button>}
               </div>
               <p id={id + '-results'} role="status" className="text-gray-600">
@@ -121,8 +130,9 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId
               Mostrar percentuais do rateio
             </label>
             {showPercentages && <p className="text-gray-600">Os percentuais são aproximados e representam a participação no total do rateio.</p>}
-            {ownShare && <p className="rounded border p-2">
-              <strong>Sua parcela registrada:</strong> {settlementMoney(ownShare.amount_cents)}
+            {viewerId && <p className="rounded border p-2">
+              {ownShare ? <><strong>Sua parcela registrada:</strong> {settlementMoney(ownShare.amount_cents)}</>
+                : 'Você não tem uma parcela registrada nesta despesa.'}
             </p>}
             {!visibleEntries.length && <p>Nenhum participante corresponde à busca.</p>}
             <dl className="space-y-1">
@@ -141,16 +151,22 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId
               <div className="flex justify-between gap-4 border-t pt-1 font-medium">
                 <dt>Total do rateio</dt><dd className="tabular-nums">{settlementMoney(total)}</dd>
               </div>
-              {expected !== null && comparison.kind !== 'unknown' && <div className="flex justify-between gap-4">
-                <dt>Valor da despesa</dt><dd className="tabular-nums">{settlementMoney(expected)}</dd>
+              {expectedCents !== null && comparison.kind !== 'unknown' && <div className="flex justify-between gap-4">
+                <dt>Valor da despesa</dt><dd className="tabular-nums">{settlementMoney(expectedCents)}</dd>
               </div>}
             </dl>
-            {!!visibleEntries.length && <button type="button" className="rounded border px-3 py-1" disabled={copyState === 'busy'}
+            {!!visibleEntries.length && <button type="button" className="rounded border px-3 py-1" disabled={copyState?.kind === 'busy'}
               onClick={() => void copyVisible()}>
-              {copyState === 'busy' ? 'Copiando…' : 'Copiar participantes exibidos'}
+              {copyState?.kind === 'busy' ? 'Copiando…' : 'Copiar participantes exibidos'}
             </button>}
-            {copyState === 'success' && <p role="status">Seleção copiada.</p>}
-            {copyState === 'error' && <p role="alert">Não foi possível copiar. Você pode selecionar o texto da lista.</p>}
+            {copyFeedback === 'success' && <p role="status">Seleção copiada.</p>}
+            {copyFeedback === 'error' && <div className="space-y-1">
+              <p role="alert">Não foi possível copiar automaticamente. O texto abaixo contém os participantes exibidos.</p>
+              <label htmlFor={id + '-copy'} className="block font-medium">Texto do rateio para copiar manualmente</label>
+              <textarea id={id + '-copy'} ref={fallbackInput} value={copyText} readOnly rows={4}
+                className="w-full rounded border px-2 py-1" />
+            </div>}
+            {comparison.kind === 'unknown' && <p>O valor da despesa não está disponível para conferir o total do rateio.</p>}
             {comparison.kind === 'equal' && <p role="status">O total do rateio confere com o valor da despesa.</p>}
             {(comparison.kind === 'short' || comparison.kind === 'over') && (
               <p role="status">
