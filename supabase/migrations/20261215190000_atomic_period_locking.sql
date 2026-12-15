@@ -9,6 +9,7 @@ create table divvy_period_private.owned_locks (
 );
 -- The historical migration did not include this column; some databases already have it.
 alter table public.divvy_periods add column if not exists reopened_at timestamptz;
+alter table public.divvy_periods add column if not exists closed_by uuid;
 
 create function public.divvy_change_period(p_group uuid,p_action text,p_from date default null,p_to date default null,p_period uuid default null)
 returns jsonb language plpgsql security definer set search_path='' set lock_timeout='3s' as $$
@@ -43,10 +44,10 @@ begin
   end if;
 
   if p_action='close' then
-    insert into public.divvy_periods as target (divvyid,period_from,period_to,status,closed_at)
-    values (p_group,p_from,p_to,'closed',statement_timestamp())
+    insert into public.divvy_periods as target (divvyid,period_from,period_to,status,closed_at,closed_by)
+    values (p_group,p_from,p_to,'closed',statement_timestamp(),actor)
     on conflict(divvyid,period_from,period_to) do update
-      set status='closed',closed_at=excluded.closed_at,reopened_at=null
+      set status='closed',closed_at=excluded.closed_at,closed_by=excluded.closed_by,reopened_at=null
       where target.status='open'
     returning * into selected;
     if not found then raise exception using errcode='P0001',message='Period already closed'; end if;

@@ -1,3 +1,4 @@
+import {attachmentShapes,attachmentColumns,attachmentRow,scopedAttachmentPath,attachmentColumnMismatch} from './catalog';
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
@@ -13,18 +14,6 @@ function jsonError(status: number, code: string, message: string, extra?: any) {
   return NextResponse.json({ ok: false, code, message, ...(extra ?? {}) }, { status });
 }
 
-function mapRow(r: any) {
-  return {
-    id: String(r?.id ?? ''),
-    bucket: String(r?.storage_bucket ?? 'expense-attachments'),
-    path: String(r?.storage_path ?? ''),
-    filename: (r?.file_name ?? null) as string | null,
-    mimetype: (r?.content_type ?? null) as string | null,
-    sizebytes: (r?.byte_size ?? null) as number | null,
-    createdat: String(r?.created_at ?? ''),
-  };
-}
-
 export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
   const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
@@ -38,18 +27,16 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
     return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
   }
 
-  const { data, error } = await supabase
-    .from('expense_attachments')
-    .select('id,storage_bucket,storage_path,file_name,content_type,byte_size,created_at')
-    .eq('divvy_id', divvyId)
-    .eq('expense_id', expenseId)
-    .order('created_at', { ascending: false });
-
-  if (error) {
-    return jsonError(500, 'DB_ERROR', 'Não foi possível listar os comprovantes.', { where: 'expense_attachments_list' });
+  for (const shape of attachmentShapes) {
+    const {data,error}=await supabase.from('expense_attachments').select(attachmentColumns(shape))
+      .eq(shape.group,divvyId).eq(shape.expense,expenseId).order(shape.created,{ascending:false});
+    if (attachmentColumnMismatch(error)) continue;
+    if(error) break;
+    const attachments=(data??[]).map(r=>attachmentRow(shape,r as unknown as Record<string,unknown>))
+      .filter(row=>scopedAttachmentPath(row.bucket,row.path,divvyId.toLowerCase(),expenseId.toLowerCase()));
+    return NextResponse.json({ok:true,attachments},{headers:{'Cache-Control':'private, no-store'}});
   }
-
-  return NextResponse.json({ ok: true, attachments: (data ?? []).map(mapRow) });
+  return jsonError(500,'DB_ERROR','Não foi possível listar os comprovantes.');
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
@@ -92,29 +79,27 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
   if (bucket !== 'expense-attachments') {
     return jsonError(400, 'BAD_REQUEST', 'Local de armazenamento inválido.');
   }
-  const prefix = `${divvyId}/${expenseId}/`;
-  if (!path.startsWith(prefix) || !/^[a-zA-Z0-9_.-]{1,150}$/.test(path.slice(prefix.length)) || ['.', '..'].includes(path.slice(prefix.length))) {
+  if (!scopedAttachmentPath(bucket,path,divvyId.toLowerCase(),expenseId.toLowerCase(),false)) {
     return jsonError(400, 'BAD_REQUEST', 'O comprovante não pertence à despesa informada.');
   }
 
-  const { data, error } = await supabase
-    .from('expense_attachments')
-    .insert({
-      divvy_id: divvyId,
-      expense_id: expenseId,
-      storage_bucket: bucket,
-      storage_path: path,
-      file_name: filename,
-      content_type: mimetype,
-      byte_size: sizebytes,
-      created_by: auth.user.id,
-    } as any)
-    .select('id,storage_bucket,storage_path,file_name,content_type,byte_size,created_at')
-    .single();
-
-  if (error) {
-    return jsonError(500, 'DB_ERROR', 'Não foi possível vincular o comprovante à despesa.', { where: 'expense_attachments_insert' });
+  const stored = await supabase.storage.from(bucket).exists(path).catch(()=>null);
+  if (!stored || stored.error || stored.data !== true)
+    return jsonError(409,'ATTACHMENT_OBJECT_UNCONFIRMED','O armazenamento não confirmou o arquivo.');
+  for(const shape of attachmentShapes) {
+    // Identify the shape by a scoped read before attempting any write.
+    const probe=await supabase.from('expense_attachments').select(attachmentColumns(shape))
+      .eq(shape.group,divvyId).eq(shape.expense,expenseId).limit(1);
+    if(attachmentColumnMismatch(probe.error)) continue;
+    if(probe.error) break;
+    // Runtime probe validates both historical catalogs; the generated type covers neither dynamic projection.
+    const payload={
+      [shape.group]:divvyId,[shape.expense]:expenseId,[shape.bucket]:bucket,[shape.path]:path,
+      [shape.filename]:filename,[shape.mime]:mimetype,[shape.bytes]:sizebytes,[shape.actor]:auth.user.id,
+    };
+    const {data,error}=await supabase.from('expense_attachments').insert(payload as never).select(attachmentColumns(shape)).single();
+    if(!error&&data) return NextResponse.json({ok:true,attachment:attachmentRow(shape,data as unknown as Record<string,unknown>)},{status:201});
+    break;
   }
-
-  return NextResponse.json({ ok: true, attachment: mapRow(data) }, { status: 201 });
+  return jsonError(500,'DB_ERROR','Não foi possível vincular o comprovante à despesa.');
 }

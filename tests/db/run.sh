@@ -52,3 +52,5 @@ bash tests/db/audit-account-race.sh
 bash tests/db/atomic-period-locking.sh
 
 bash tests/db/expense-create-idempotency.sh
+
+bash tests/db/attachment-storage.sh

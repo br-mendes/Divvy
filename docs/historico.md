@@ -21,8 +21,9 @@ Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as ev
 O PR #146 foi publicado nos dois domínios. Seu sucessor prepara
 [fechamento transacional de períodos, proteção contra despesas duplicadas,
 métodos de pagamento e comprovantes](periodos-despesas-perfil-comprovantes.md).
-O teste multiusuário usa contas e valores fictícios. A ativação de perfil e
-comprovantes depende de confirmar as permissões efetivas do ambiente.
+O teste multiusuário usa contas e valores fictícios. Métodos novos começam privados. O depósito novo separa os comprovantes
+das permissões do depósito antigo. As ativações ficam sujeitas à próxima
+publicação aprovada.
 
 ## 15/12/2026 — Segundo bloco no PR #146
 

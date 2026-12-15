@@ -45,7 +45,7 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy }: 
 
   async function mutate(kind:'upload'|'remove') {
     if (!canManage || !rows || verifyFirst || (kind==='upload' && (!canUpload || !file || fileError)) ||
-        (kind==='remove' && !rows.some(row=>row.id===removeId))) return;
+        (kind==='remove' && !rows.some(row=>row.id===removeId&&!row.legacy))) return;
     const finish=gate.current.begin();
     if (!finish) return;
     setBusy(true);
@@ -116,7 +116,7 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy }: 
         rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
         <ul aria-label="Comprovantes desta despesa" className="space-y-2">
           {rows.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
-            {canManage && (removeId===row.id ? <div className="space-x-2">
+            {canManage && !row.legacy && (removeId===row.id ? <div className="space-x-2">
               <p>Remover {row.label} desta despesa?</p>
               <button type="button" className="underline" disabled={busy} onClick={()=>setRemoveId('')}>Cancelar</button>
               <button type="button" className="underline" disabled={busy || verifyFirst}

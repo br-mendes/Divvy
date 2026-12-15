@@ -1,4 +1,4 @@
-export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null };
+export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null; legacy?: true };
 
 export function expenseAttachmentRows(items: unknown, groupId: string, expenseId: string): ExpenseAttachmentRow[] | null {
   if (!Array.isArray(items)) return null;
@@ -7,10 +7,14 @@ export function expenseAttachmentRows(items: unknown, groupId: string, expenseId
   const rows = [];
   for (const row of items) {
     if (!row || typeof row.id !== 'string' || !row.id.trim() || ids.has(row.id) ||
-        row.bucket !== 'expense-attachments' || typeof row.path !== 'string' || !row.path.startsWith(prefix)) return null;
+        typeof row.path !== 'string') return null;
+    const legacy = row.bucket === 'receipts';
+    if ((!legacy && row.bucket !== 'expense-attachments') ||
+        !row.path.startsWith(legacy ? 'divvy/' + prefix : prefix)) return null;
     ids.add(row.id);
     rows.push({
       id: row.id,
+      ...(legacy ? { legacy: true as const } : {}),
       label: typeof row.filename === 'string' && row.filename.trim() ? row.filename : 'Comprovante',
       sizebytes: Number.isSafeInteger(row.sizebytes) && row.sizebytes >= 0 ? row.sizebytes : null,
     });
@@ -35,7 +39,7 @@ export function attachmentAccess(body: unknown, service: string | undefined, now
     const url = new URL(body.url);
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.origin !== base.origin || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
-        url.username || url.password || !url.pathname.startsWith('/storage/v1/object/sign/expense-attachments/') ||
+        url.username || url.password || !/^\/storage\/v1\/object\/sign\/(expense-attachments|receipts)\//.test(url.pathname) ||
         !url.searchParams.get('token')) return null;
     return { href: url.href, expiresAt: now + Math.min(body.expiresIn, 300) * 1000 };
   } catch {

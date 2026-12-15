@@ -26,7 +26,8 @@ test('a lista e a confirmação de criação não retornam valores financeiros',
   const q={};
   for (const m of ['from','select','eq','single','order','insert']) q[m]=(...args)=>{calls.push([m,...args]);return q;};
   await listPaymentMethods(q,'owner');
-  await createPaymentMethod(q,{user_id:'owner',type:'pix'});
+  await createPaymentMethod(q,{user_id:'owner',type:'pix',is_visible_in_groups:true});
+  assert.deepEqual(calls.find(row=>row[0]==='insert'),['insert',{user_id:'owner',type:'pix',is_visible_in_groups:false}]);
   const projections=calls.filter(row=>row[0]==='select').map(row=>row[1]);
   assert.deepEqual(projections,[PAYMENT_METHOD_SUMMARY,PAYMENT_METHOD_SUMMARY]);
   for(const key of ['pix_key','account_number','agency','account_digit','account_holder_name','account_holder_document','*']) {

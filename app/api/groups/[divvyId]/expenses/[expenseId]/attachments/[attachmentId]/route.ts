@@ -1,3 +1,4 @@
+import {attachmentShapes,attachmentColumns,attachmentRow,scopedAttachmentPath,attachmentColumnMismatch,confirmedStorageRemoval} from '../catalog';
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 import { attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
@@ -31,38 +32,31 @@ export async function DELETE(
       : 'Não foi possível confirmar a permissão para alterar este comprovante.');
   }
 
-  const { data: row, error: readErr } = await supabase
-    .from('expense_attachments')
-    .select('id,divvy_id,expense_id,storage_bucket,storage_path')
-    .eq('id', attachmentId)
-    .eq('divvy_id', divvyId)
-    .eq('expense_id', expenseId)
-    .maybeSingle();
-
-  if (readErr) {
-    return jsonError(500, 'DB_ERROR', 'Não foi possível consultar o comprovante.', { where: 'expense_attachments_get' });
+  let resolved:{shape:typeof attachmentShapes[number]; bucket:string; path:string}|undefined;
+  for (const shape of attachmentShapes) {
+    const {data,error}=await supabase.from('expense_attachments').select(attachmentColumns(shape))
+      .eq('id',attachmentId).eq(shape.group,divvyId).eq(shape.expense,expenseId).maybeSingle();
+    if(attachmentColumnMismatch(error)) continue;
+    if(error) return jsonError(500,'DB_ERROR','Não foi possível consultar o comprovante.');
+    if(!data) return jsonError(404,'NOT_FOUND','Comprovante não encontrado.');
+    const row=attachmentRow(shape,data as unknown as Record<string,unknown>);
+    if(typeof row.bucket!=='string'||typeof row.path!=='string'||!scopedAttachmentPath(row.bucket,row.path,divvyId.toLowerCase(),expenseId.toLowerCase(),false)) {
+      return jsonError(409,'ATTACHMENT_PATH_INVALID','O arquivo não está no local esperado.');
+    }
+    resolved={shape,bucket:row.bucket,path:row.path};break;
   }
-  if (!row) {
-    return jsonError(404, 'NOT_FOUND', 'Comprovante não encontrado.');
-  }
-
-  const bucket = String((row as any).storage_bucket ?? 'expense-attachments');
-  const path = String((row as any).storage_path ?? '');
-
-  const prefix = `${divvyId.toLowerCase()}/${expenseId.toLowerCase()}/`;
-  if (bucket !== 'expense-attachments' || !path.startsWith(prefix) || !/^[a-zA-Z0-9_.-]{1,150}$/.test(path.slice(prefix.length)) || ['.', '..'].includes(path.slice(prefix.length))) {
-    return jsonError(409, 'ATTACHMENT_PATH_INVALID', 'O arquivo não está no local esperado. A remoção foi cancelada.');
-  }
+  if(!resolved) return jsonError(500,'DB_ERROR','Não foi possível consultar o comprovante.');
+  const {shape,bucket,path}=resolved;
 
   {
-    const { error: storageErr } = await supabase.storage.from(bucket).remove([path]);
-    if (storageErr) {
+    const { data: removed, error: storageErr } = await supabase.storage.from(bucket).remove([path]);
+    if (storageErr || !confirmedStorageRemoval(removed,path)) {
       return jsonError(500, 'STORAGE_ERROR', 'Não foi possível remover o arquivo do comprovante.', { where: 'storage_remove' });
     }
   }
 
   const { data: deleted, error: delErr } = await supabase.from('expense_attachments').delete()
-    .eq('id', attachmentId).eq('divvy_id', divvyId).eq('expense_id', expenseId).select('id').maybeSingle();
+    .eq('id', attachmentId).eq(shape.group, divvyId).eq(shape.expense, expenseId).select('id').maybeSingle();
   if (delErr || (deleted as {id?:unknown} | null)?.id !== attachmentId.toLowerCase()) {
     return jsonError(500, 'DB_ERROR', 'Não foi possível remover o registro do comprovante.', { where: 'expense_attachments_delete' });
   }

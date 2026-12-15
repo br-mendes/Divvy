@@ -1,3 +1,4 @@
+import {attachmentShapes,attachmentColumns,attachmentRow,scopedAttachmentPath,attachmentColumnMismatch} from '../../catalog';
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
 
@@ -23,26 +24,21 @@ export async function GET(
     return jsonError(400, 'BAD_REQUEST', 'Informe o grupo, a despesa e o comprovante.');
   }
 
-  const { data: row, error: readErr } = await supabase
-    .from('expense_attachments')
-    .select('id,storage_bucket,storage_path')
-    .eq('id', attachmentId)
-    .eq('divvy_id', divvyId)
-    .eq('expense_id', expenseId)
-    .maybeSingle();
-
-  if (readErr) {
-    return jsonError(500, 'DB_ERROR', 'Não foi possível consultar o comprovante.', { where: 'expense_attachments_get' });
+  let resolved:{shape:typeof attachmentShapes[number]; bucket:string; path:string}|undefined;
+  for (const shape of attachmentShapes) {
+    const {data,error}=await supabase.from('expense_attachments').select(attachmentColumns(shape))
+      .eq('id',attachmentId).eq(shape.group,divvyId).eq(shape.expense,expenseId).maybeSingle();
+    if(attachmentColumnMismatch(error)) continue;
+    if(error) return jsonError(500,'DB_ERROR','Não foi possível consultar o comprovante.');
+    if(!data) return jsonError(404,'NOT_FOUND','Comprovante não encontrado.');
+    const row=attachmentRow(shape,data as unknown as Record<string,unknown>);
+    if(typeof row.bucket!=='string'||typeof row.path!=='string'||!scopedAttachmentPath(row.bucket,row.path,divvyId.toLowerCase(),expenseId.toLowerCase(),true)) {
+      return jsonError(409,'ATTACHMENT_PATH_INVALID','O arquivo não está no local esperado.');
+    }
+    resolved={shape,bucket:row.bucket,path:row.path};break;
   }
-  if (!row) {
-    return jsonError(404, 'NOT_FOUND', 'Comprovante não encontrado.');
-  }
-
-  const bucket = String((row as any).storage_bucket ?? 'expense-attachments');
-  const path = String((row as any).storage_path ?? '');
-  if (!bucket || !path) {
-    return jsonError(500, 'DB_ERROR', 'Comprovante indisponível para download.');
-  }
+  if(!resolved) return jsonError(500,'DB_ERROR','Não foi possível consultar o comprovante.');
+  const {bucket,path}=resolved;
 
   const expiresIn = 60 * 5;
   const { data, error } = await supabase.storage.from(bucket).createSignedUrl(path, expiresIn);

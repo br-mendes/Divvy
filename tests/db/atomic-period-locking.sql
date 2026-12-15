@@ -52,6 +52,7 @@ begin
   response:=public.divvy_change_period(g,'close','2026-12-01','2026-12-10');
   first_id:=(response->>'id')::uuid;
   if response->>'status'<>'closed' or first_id is null then raise exception 'Close receipt missing';end if;
+  if (select closed_by from public.divvy_periods where id=first_id) is distinct from admin then raise exception 'Closing account was not recorded';end if;
   response:=public.divvy_change_period(g,'close','2026-12-05','2026-12-20');
   second_id:=(response->>'id')::uuid;
   if (select count(*) from public.expenses where divvyid=g and locked) <> 3 then raise exception 'Close did not lock all in range';end if;

@@ -207,7 +207,7 @@ function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
         </Button>
       </div>
 
-      <p className="mb-4 text-sm text-gray-700 dark:text-gray-300">Cadastre uma chave Pix ou conta para recebimento. O Divvy não faz transferências.</p>
+      <p className="mb-4 text-sm text-gray-700 dark:text-gray-300">Cadastre uma chave Pix ou conta para recebimento. Novos métodos não são compartilhados com os grupos. O Divvy não faz transferências.</p>
 
       <div className="space-y-4">
         {loading ? (
