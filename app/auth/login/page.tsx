@@ -100,6 +100,7 @@ export default function LoginPage() {
           onChange={(e) => setPassword(e.target.value)}
           placeholder="••••••••"
           showPasswordToggle
+          disabled={pending !== null}
           required
         />
         <Button type="submit" fullWidth loading={loading} disabled={pending !== null}>

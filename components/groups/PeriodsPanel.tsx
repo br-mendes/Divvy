@@ -2,6 +2,7 @@
 
 import { useCollectionRead } from './useCollectionRead';
 import { useRef, useState } from 'react';
+import { periodHistoryView, type PeriodHistoryStatus } from '@/lib/periodHistory';
 import { createMutationGate } from '@/lib/mutationGate';
 import { confirmsPeriodChange, displayPeriodDay, selectedClosingRange } from '@/lib/periodPanel';
 import { useSearchParams } from 'next/navigation';
@@ -24,6 +25,9 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const selected = selectedClosingRange(new URLSearchParams(searchParams.toString()));
   const write = useRef(createMutationGate());
   const [busy, setBusy] = useState(false);
+  const [historyStatus, setHistoryStatus] = useState<PeriodHistoryStatus>('all');
+  const rows = state.kind === 'ready' ? state.rows : [];
+  const visible = periodHistoryView(rows, historyStatus);
   const [feedback, setFeedback] = useState<{kind: 'status' | 'alert'; message: string} | null>(null);
   const actionsBlocked = state.kind !== 'ready' || busy;
 
@@ -94,6 +98,15 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
           </button>
         </div>
 
+        {state.kind === 'ready' && rows.length > 0 && <div className="space-y-1">
+          <label className="block max-w-xs text-sm font-medium">Status no histórico
+            <select className="mt-1 block w-full rounded border px-3 py-2" value={historyStatus}
+              onChange={event => setHistoryStatus(event.target.value as PeriodHistoryStatus)}>
+              <option value="all">Todos</option><option value="closed">Fechados</option><option value="open">Abertos</option>
+            </select>
+          </label>
+          <p role="status" className="text-sm">{visible.length} de {rows.length} períodos exibidos.</p>
+        </div>}
         {state.kind === 'loading' ? (
           <div role="status">Carregando períodos…</div>
         ) : state.kind === 'error' || state.kind === 'forbidden' ? (
@@ -101,10 +114,13 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         ) : state.kind === 'unavailable' ? (
           <div role="status">O histórico de períodos não está disponível neste ambiente.</div>
         ) : state.rows.length === 0 ? (
-          <div className="opacity-70">Nenhum período fechado ainda.</div>
+          <div className="opacity-70">Nenhum período registrado.</div>
         ) : (
-          <div className="space-y-2">
-            {state.rows.map((p) => (
+          visible.length === 0 ? <div className="space-x-2">
+            <p>Nenhum período com este status.</p>
+            <button type="button" className="underline" onClick={() => setHistoryStatus('all')}>Mostrar todos</button>
+          </div> : <div className="space-y-2">
+            {visible.map((p) => (
               <div
                 key={p.id}
                 className="border rounded p-3 flex items-center justify-between gap-3"
@@ -122,9 +138,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                   <button className="border rounded px-3 py-1" type="button" disabled={actionsBlocked} onClick={() => reopen(p.id)}>
                     Reabrir
                   </button>
-                ) : (
-                  <span className="text-xs opacity-70">aberto</span>
-                )}
+                ) : null}
               </div>
             ))}
           </div>

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
+import { eligibleSelectedParticipants, participantLimit } from '@/lib/recurringParticipants';
 import { recurringView, type RecurringView } from '@/lib/recurringScheduleFilter';
 import { recurringReceipt, type RecurringAction } from '@/lib/recurringReceipt';
 import { readRecurringListing, type ListedSchedule } from '@/lib/recurringListing';
@@ -32,6 +33,10 @@ export function RecurringPanel({ divvyId, members, archived }: {
   const [busy, setBusy] = useState(false);
   const [uncertain, setUncertain] = useState(false);
   const [view, setView] = useState<RecurringView>('all');
+  const [selected, setSelected] = useState<ReadonlySet<string>>(() => new Set());
+  const eligible = [...new Map(members.map(member => [member.userid,member])).values()];
+  const eligibleIds = eligible.map(member => member.userid);
+  const participants = eligibleSelectedParticipants(eligibleIds, selected);
   const [refresh, setRefresh] = useState(0);
   const writingBlocked = uncertain || financialActionsBlocked({ archived, busy, loading, loadError });
 
@@ -101,7 +106,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
     const payload = {
       action: 'create', description: data.get('description'), amount: data.get('amount'),
       startOn: data.get('startOn'), frequency: data.get('frequency'), every: data.get('every'),
-      category: data.get('category'), participants: data.getAll('participants'),
+      category: data.get('category'), participants,
     };
     const parsed = parseSchedule(payload);
     if (!parsed) { setError('Confira o valor, a data e os participantes do rateio.'); return; }
@@ -110,7 +115,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
       frequency: parsed.frequency, every: parsed.every, amountCents: parsed.amount_cents,
       startOn: parsed.start_on, participants: parsed.participant_ids,
     }, 'Recorrência cadastrada.');
-    if (ok) form.reset();
+    if (ok) { form.reset(); setSelected(new Set()); }
   }
   const visible = !loading && !loadError && schedules ? recurringView(schedules, view, today) : [];
   return (
@@ -149,13 +154,30 @@ export function RecurringPanel({ divvyId, members, archived }: {
             </div>
             <fieldset className="space-y-1">
               <legend className="font-medium">Participantes do rateio</legend>
-              {members.map((member, i) => <label key={member.userid} className="flex gap-2 break-all">
-                <input type="checkbox" name="participants" value={member.userid} />
+              {eligible.length > 0 && <div className="flex flex-wrap gap-2">
+                {eligible.length <= participantLimit && <button type="button" className={button}
+                  disabled={participants.length === eligible.length} onClick={() => setSelected(new Set(eligibleIds))}>Selecionar todos</button>}
+                <button type="button" className={button} disabled={!participants.length} onClick={() => setSelected(new Set())}>Limpar seleção</button>
+              </div>}
+              <p role="status" className="text-sm text-gray-600">{participants.length} de {eligible.length} participantes selecionados.
+                {eligible.length > participantLimit ? ' Selecione até 100 integrantes.' : ''}</p>
+              {eligible.map((member, i) => <label key={member.userid} className="flex gap-2 break-all">
+                <input type="checkbox" checked={participants.includes(member.userid)}
+                  disabled={participants.length >= participantLimit && !participants.includes(member.userid)}
+                  onChange={event => {
+                    const checked = event.currentTarget.checked;
+                    setSelected(previous => {
+                      const next = new Set(eligibleSelectedParticipants(eligibleIds, previous));
+                      if (checked && next.size < participantLimit) next.add(member.userid);
+                      if (!checked) next.delete(member.userid);
+                      return next;
+                    });
+                  }} />
                 {member.email || 'Integrante ' + (i + 1)}
               </label>)}
             </fieldset>
-            {members.length === 0 && <p className="text-sm">Não há participantes disponíveis.</p>}
-            <button type="submit" disabled={members.length === 0} className={button + ' bg-black text-white'}>Cadastrar</button>
+            {eligible.length === 0 && <p className="text-sm">Não há participantes disponíveis.</p>}
+            <button type="submit" disabled={participants.length === 0} className={button + ' bg-black text-white'}>Cadastrar</button>
           </fieldset>
         </form>
       )}

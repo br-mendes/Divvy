@@ -5,12 +5,15 @@ import Link from 'next/link';
 import Button from '@/components/common/Button';
 
 import { filterGroupStatus } from '@/lib/groupSearch';
+import { sortActiveDashboardGroups, type DashboardSortOrder } from '@/lib/dashboardActiveSort';
 import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
 export default function DashboardClient() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
+  const [activeOrder, setActiveOrder] = React.useState<DashboardSortOrder>('newest');
+  const orderId = React.useId();
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
 
   async function load() {
@@ -34,7 +37,7 @@ export default function DashboardClient() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  const active = filterGroupStatus(groups, 'active');
+  const active = sortActiveDashboardGroups(filterGroupStatus(groups, 'active'), activeOrder);
   const archived = filterGroupStatus(groups, 'archived');
   const cards = (rows: DashboardGroup[]) => rows.map(group => {
     const type = dashboardGroupTypeLabel(group.type);
@@ -95,7 +98,23 @@ export default function DashboardClient() {
           ) : (
             <>
               <section aria-label="Grupos ativos" className="grid gap-3">
-                <h2 className="font-semibold">Grupos ativos ({active.length})</h2>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h2 className="font-semibold">Grupos ativos ({active.length})</h2>
+                  {active.length > 1 && (
+                    <div className="flex flex-wrap items-center gap-2 text-sm">
+                      <label htmlFor={orderId}>Ordenar grupos ativos</label>
+                      <select
+                        id={orderId}
+                        value={activeOrder}
+                        onChange={(event) => setActiveOrder(event.target.value === 'name' ? 'name' : 'newest')}
+                        className="rounded-md border border-gray-300 bg-white px-2 py-1"
+                      >
+                        <option value="newest">Mais recentes</option>
+                        <option value="name">Nome (A–Z)</option>
+                      </select>
+                    </div>
+                  )}
+                </div>
                 {active.length ? cards(active) : <p className="text-sm text-gray-600">Nenhum grupo ativo.</p>}
               </section>
               {archived.length > 0 && <details className="space-y-3 rounded-lg border border-gray-200 bg-white p-4">

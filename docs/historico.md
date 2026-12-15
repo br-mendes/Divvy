@@ -16,6 +16,10 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Painel, consulta e participantes
+
+O [PR #133](https://github.com/br-mendes/Divvy/pull/133) foi aprovado e publicado na homologação live no commit [6dbd330](https://github.com/br-mendes/Divvy/commit/6dbd33044a24c636f37e0a7e6fb1b2761d6136bd), sem mudanças no banco. O bloco seguinte cobre [painel, histórico de períodos, grupos arquivados, visibilidade da senha e seleção de participantes](rodada-painel-periodos-e-participantes.md).
+
 ## 15/12/2026 — Navegação e conferência
 
 A próxima rodada cobre [navegação móvel, cadastro, rateios, recorrências e cópia de sugestões](rodada-recorrencias-rateio-cadastro.md). Ela usa uma única branch temporária e só é publicada após aprovação do SHA testado. A base não precisa de migração e não há novo recurso pago.

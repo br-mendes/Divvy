@@ -28,11 +28,13 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
 ) {
   const autoId = React.useId();
   const safeAutoId = String(autoId).replace(/[:]/g, '');
-  const resolvedId = id ?? (label ? `input-${safeAutoId}` : undefined);
+  const hasPasswordToggle = showPasswordToggle && type === 'password';
+  const resolvedId = id ?? (label || hasPasswordToggle ? `input-${safeAutoId}` : undefined);
 
   const [showPassword, setShowPassword] = React.useState(false);
   const hasError = Boolean(error);
-  const inputType = showPasswordToggle && type === 'password' ? (showPassword ? 'text' : 'password') : type;
+  const inputType = hasPasswordToggle ? (showPassword ? 'text' : 'password') : type;
+  const toggleText = showPassword ? 'Ocultar senha' : 'Mostrar senha';
 
   const describedBy =
     hasError && resolvedId ? `${resolvedId}-error` : helperText && resolvedId ? `${resolvedId}-help` : undefined;
@@ -66,7 +68,7 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
             'block w-full rounded-md border px-3 py-2 text-sm outline-none transition',
             'focus:ring-2 focus:ring-gray-300',
             icon ? 'pl-10' : '',
-            showPasswordToggle && type === 'password' ? 'pr-12' : '',
+            hasPasswordToggle ? 'pr-32' : '',
             hasError ? 'border-red-300 focus:ring-red-200' : 'border-gray-300',
             disabled ? 'bg-gray-100 text-gray-600 cursor-not-allowed' : 'bg-white text-gray-900',
           ]
@@ -74,18 +76,11 @@ export const Input = React.forwardRef<HTMLInputElement, InputProps>(function Inp
             .join(' ')}
         />
 
-        {showPasswordToggle && type === 'password' ? (
-          <button
-            type="button"
-            className="absolute inset-y-0 right-0 flex items-center px-3 text-xs font-medium text-gray-600 hover:text-gray-900"
-            onClick={() => setShowPassword((v) => !v)}
-            aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-            aria-pressed={showPassword}
-            title={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
-          >
-            {showPassword ? 'Ocultar' : 'Mostrar'}
-          </button>
-        ) : null}
+        {hasPasswordToggle && (
+          <button type="button" disabled={disabled} aria-controls={resolvedId}
+            className="absolute inset-y-0 right-0 flex items-center whitespace-nowrap rounded-r-md px-3 text-xs font-semibold text-gray-700 hover:text-gray-900 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-[-2px] focus-visible:outline-gray-700 disabled:cursor-not-allowed disabled:opacity-60"
+            onClick={() => setShowPassword(value => !value)}>{toggleText}</button>
+        )}
       </div>
 
       {hasError ? (

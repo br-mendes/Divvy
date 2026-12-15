@@ -18,6 +18,7 @@ import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { displayedExpenseAmount, displayedExpenseCategory, displayedExpenseDate } from '@/lib/expenseDisplay';
 import { filterListedExpenses } from '@/lib/expenseListSearch';
+import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
 import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
 import { ExpenseSplitDetails } from './ExpenseSplitDetails';
@@ -170,8 +171,10 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   }, [divvyId, attempt]);
 
   const groupName = (pick(group, 'name', 'title') as string) || 'Grupo';
-  const groupDesc = (pick(group, 'description', 'details') as string) || '';
-  const createdAt = pick(group, 'created_at', 'createdat') as string | undefined;
+  const description = pick(group, 'description', 'details');
+  const groupDesc = typeof description === 'string' ? description.trim() : '';
+  const createdAt = groupHeaderDate(pick(group, 'created_at', 'createdat'));
+  const archivedHeader = Boolean(group?.isarchived);
 
   const emailByUserId = React.useMemo(() => {
     const m = new Map<string, string>();
@@ -197,11 +200,18 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
             <span className="rounded bg-gray-100 px-2 py-1 text-xs font-mono text-gray-600">{divvyId}</span>
           </div>
 
-          <h1 className="mt-2 truncate text-2xl font-bold text-gray-900">{groupName}</h1>
-          {groupDesc ? <p className="mt-1 text-sm text-gray-600">{groupDesc}</p> : null}
-          {createdAt ? (
-            <p className="mt-2 text-xs text-gray-500">Criado em {new Date(createdAt).toLocaleDateString('pt-BR')}</p>
-          ) : null}
+          <div className="mt-2 flex flex-wrap items-start gap-2">
+            <h1 className="min-w-0 break-words text-2xl font-bold text-gray-900">{groupName}</h1>
+            {archivedHeader && <span className="rounded bg-amber-100 px-2 py-1 text-xs font-semibold text-amber-900">Arquivado</span>}
+          </div>
+          {groupDesc ? <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-600">{groupDesc}</p> : null}
+          {createdAt && <p className="mt-2 text-xs text-gray-600">Criado em {createdAt}</p>}
+          {archivedHeader && (
+            <div className="mt-3 max-w-xl rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
+              <p id="archived-group-guidance">Não é possível cadastrar novas despesas enquanto o grupo estiver arquivado. Você ainda pode consultar o histórico, ver os saldos ou exportar o CSV.</p>
+              {tab !== 'balances' && <button type="button" className="mt-1 underline" onClick={() => onTabChange('balances')}>Ver saldos</button>}
+            </div>
+          )}
         </div>
 
         <div className="flex gap-2">
@@ -217,6 +227,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
             className="inline-flex items-center justify-center rounded-md bg-black px-3 py-2 text-sm text-white hover:opacity-90 disabled:opacity-50"
             type="button"
             disabled={!allowNew}
+            aria-describedby={archivedHeader ? 'archived-group-guidance' : undefined}
             onClick={() => setCreateOpen(true)}
           >
             + Nova despesa
