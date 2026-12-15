@@ -1,3 +1,4 @@
+import { duplicateSettlementPairs } from './divvyPaymentReviewView';
 import type { SettlementTransfer } from './settlement';
 
 type MemberBalance = {
@@ -42,7 +43,7 @@ export function readBalanceListing(payload: unknown, expectedGroup: string) {
     object(v) && text(v.fromUserId) && ids.has(v.fromUserId)
     && text(v.toUserId) && ids.has(v.toUserId) && v.fromUserId !== v.toUserId
     && count(v.amountCents) && v.amountCents > 0;
-  if (!transfers.every(isTransfer)) return null;
+  if (!transfers.every(isTransfer) || duplicateSettlementPairs(transfers)) return null;
 
   return {
     members,

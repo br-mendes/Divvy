@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { visibleSettlementMoney } from '@/lib/settlementVisibleHistory';
-import { useId, useRef, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { balanceCalculatedAt, balancePresentation } from '@/lib/balancePresentation';
 import { settlementClipboardText, tryCopySettlement } from '@/lib/settlementClipboard';
 import { settlementMoney, type SettlementTransfer } from '@/lib/settlement';
@@ -22,6 +22,9 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
   const [participant,setParticipant]=useState('');
   const [copyState,setCopyState] = useState<'idle'|'pending'|'copied'|'manual'>('idle');
   const copyAttempt = useRef(0);
+  const copyFallback=useRef<HTMLTextAreaElement>(null);
+  const [manualText,setManualText]=useState('');
+  useEffect(()=>{if(copyState==='manual')copyFallback.current?.focus();},[copyState]);
   const id = useId();
   const titleId = id + '-title';
   const breakdownId = id + '-breakdown';
@@ -43,11 +46,13 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
   const total=transfers.reduce((sum,t)=>sum+BigInt(t.amountCents),0n);
   const copyText = settlementClipboardText(period,disclaimer,lines);
 
-  async function copy() {
+  async function copy(target:'all'|'shown') {
     const attempt = ++copyAttempt.current;
     setCopyState('pending');
+    const text=target==='all' ? copyText : settlementClipboardText(period, disclaimer+' Cópia filtrada para '+label(shownParticipant)+'.',visible.map(item=>item.line));
+    setManualText(text);
     let copied = false;
-    try { copied = await tryCopySettlement(copyText,navigator.clipboard); } catch { /* browser blocks clipboard access */ }
+    try { copied = await tryCopySettlement(text,navigator.clipboard); } catch { /* browser blocks clipboard access */ }
     if (attempt === copyAttempt.current) setCopyState(copied ? 'copied' : 'manual');
   }
 
@@ -69,27 +74,29 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
             {participants.length>1&&<div className="mb-2">
               <label htmlFor={id+'-participant'} className="block text-sm font-medium">Participante na sugestão</label>
               <select id={id+'-participant'} className="rounded border px-3 py-2" value={shownParticipant}
-                onChange={event=>setParticipant(event.currentTarget.value)}>
+                onChange={event=>{setParticipant(event.currentTarget.value);++copyAttempt.current;setCopyState('idle');}}>
                 <option value="">Todos</option>
                 {participants.map(person=><option key={person} value={person}>{label(person)}</option>)}
               </select>
-              {shownParticipant&&<p role="status" className="text-sm">Exibindo {visible.length} de {transfers.length}. A cópia inclui toda a sugestão.</p>}
+              {shownParticipant&&<p role="status" className="text-sm">Exibindo {visible.length} de {transfers.length}. Escolha se quer copiar toda a sugestão ou somente o que aparece aqui.</p>}
             </div>}
             <ul className="mb-3 space-y-1" aria-label="Transferências sugeridas">
               {visible.map(({transfer:t,line}) => <li key={t.fromUserId+':'+t.toUserId} className="break-words rounded bg-gray-50 p-2 text-sm">{line}</li>)}
             </ul>
-            <button type="button" onClick={() => void copy()} disabled={copyState==='pending'}
+            <button type="button" onClick={() => void copy('all')} disabled={copyState==='pending'}
               className="rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">
               {copyState==='pending' ? 'Copiando…' : 'Copiar sugestão'}
             </button>
+            {shownParticipant&&<button type="button" onClick={()=>void copy('shown')} disabled={copyState==='pending'}
+              className="ml-2 rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50">Copiar sugestões exibidas</button>}
             <p className="text-sm" role="status">
               {copyState==='copied' ? 'Sugestão copiada.'
                 : copyState==='manual' ? 'A cópia automática não está disponível. Selecione o texto abaixo e copie manualmente.' : ''}
             </p>
             {copyState==='manual' && (
               <div className="mt-2 space-y-1">
-                <label className="block text-sm font-medium" htmlFor={textId}>Texto completo da sugestão</label>
-                <textarea id={textId} value={copyText} readOnly rows={5} onFocus={event=>event.currentTarget.select()}
+                <label className="block text-sm font-medium" htmlFor={textId}>Texto da cópia solicitada</label>
+                <textarea id={textId} ref={copyFallback} value={manualText} readOnly rows={5} onFocus={event=>event.currentTarget.select()}
                   className="w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm" />
               </div>
             )}
@@ -97,7 +104,7 @@ export function SettlementProposal({transfers,members,from,to,calculatedAt,basis
         ) : <div className="space-y-1 text-sm">
           <p>Nenhuma transferência sugerida para este período.</p>
           {basis==='confirmed_payments'&&!!pendingCount&&<p>Ainda há pagamentos a confirmar. A falta de sugestões não significa que o grupo pode ser concluído.{' '}
-            <Link href="?tab=payments" className="underline">Conferir pagamentos pendentes</Link>
+            <Link href="?tab=payments&paymentView=pending" className="underline">Conferir pagamentos pendentes</Link>
           </p>}
         </div>}
         {calculatedLabel && <p className="mt-2 text-xs text-gray-600">Calculado em {calculatedLabel}.</p>}

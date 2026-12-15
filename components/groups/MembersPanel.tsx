@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { copyInviteLink } from '@/lib/inviteClipboard';
 import { useEffect,useId,useReducer,useRef,useState,type FormEvent } from 'react';
 import { createMutationGate } from '@/lib/mutationGate';
 import { readMemberRemoval, readVerifiedMemberIds, verifyMemberGone } from '@/lib/memberRemoval';
@@ -58,6 +59,12 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   const [order,setOrder]=useState<MemberOrder>('default');
 
   const [contact,setContact]=useState<ContactFilter>('all');
+  const [onlySelf, setOnlySelf] = useState(false);
+  const [contactNotice, setContactNotice] = useState('');
+  async function copyMemberEmail(email: string) {
+    setContactNotice(await copyInviteLink(email, navigator.clipboard)
+      ? 'E-mail copiado.' : 'Não foi possível copiar automaticamente. Selecione o e-mail na lista para copiá-lo.');
+  }
   const searchInput=useRef<HTMLInputElement>(null);
   const contactMatches=(email:string|null)=>contact==='all' ||
     (contact==='with-email' ? Boolean(email?.trim()) : !email?.trim());
@@ -72,17 +79,18 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
   const roleCounts: Record<MemberRole, number> = { owner: 0, admin: 0, member: 0, unknown: 0 };
   const matching = members.filter((member) => {
     const searchText = normalizeMemberSearch([member.email, memberRoleLabel(member.role), member.role].join(' '));
-    return contactMatches(member.email) && terms.every((term) => searchText.includes(term));
+    return (!onlySelf || isMemberSelf(member.userid, viewerId)) && contactMatches(member.email) && terms.every((term) => searchText.includes(term));
   });
   for (const member of matching) roleCounts[memberRoleKey(member.role)] += 1;
   const visibleMembers = sortMemberRows(roleFilter === 'all' ? matching : matching.filter((member) => memberRoleKey(member.role) === roleFilter),order);
 
-  const hasFilters=Boolean(query) || roleFilter !== 'all' || contact !== 'all' || order !== 'default';
+  const hasFilters=Boolean(query) || roleFilter !== 'all' || contact !== 'all' || order !== 'default' || onlySelf;
   function resetFilters() {
     setSearch({divvyId,value:''});
     setRoleSelection({divvyId,value:'all'});
     setContact('all');
     setOrder('default');
+    setOnlySelf(false);
     searchInput.current?.focus();
   }
 
@@ -243,14 +251,19 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                   <option value="recent">Entradas mais recentes</option>
                 </select>
               </label>
+              {viewerId && <label className="flex items-center gap-2 text-sm">
+                <input type="checkbox" checked={onlySelf} onChange={event => setOnlySelf(event.currentTarget.checked)} />
+                Mostrar só meu cadastro
+              </label>}
               {hasFilters && <button type="button" className="rounded border px-3 py-1" onClick={resetFilters}>Restaurar lista</button>}
             </div>
           )}
           <p id={`${searchId}-count`} role="status" className="text-sm opacity-70">
-            {terms.length || roleFilter !== 'all' || contact !== 'all'
+            {terms.length || roleFilter !== 'all' || contact !== 'all' || onlySelf
               ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
               : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
           </p>
+          <p role="status" className="text-sm">{contactNotice}</p>
           {visibleMembers.map((m) => {
             const self=isMemberSelf(m.userid,viewerId);
             const joined=joinedLabel(m.joinedat);
@@ -266,6 +279,8 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                 </div>
               </div>
 
+              {m.email?.trim() && <button type="button" className="rounded border px-3 py-1"
+                onClick={() => void copyMemberEmail(m.email!.trim())} aria-label={`Copiar e-mail: ${m.email.trim()}`}>Copiar e-mail</button>}
               {viewerId && !self && <button className="border rounded px-3 py-1" type="button" disabled={removing !== null || checking || uncertain.has(m.userid) || confirmedAbsent.has(m.userid)}
                 aria-label={`Remover ${m.email || 'membro sem e-mail'}`}
                 onClick={event=>{

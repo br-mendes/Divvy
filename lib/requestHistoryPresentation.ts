@@ -23,3 +23,13 @@ export function matchesRequestSearch(query: string, fields: readonly (string | n
   const text = normalize(fields.filter(Boolean).join(' '));
   return terms.every(term => text.includes(term));
 }
+
+export type RequestHistoryOrder = 'newest' | 'oldest';
+
+export function orderRequestHistory<T extends { createdat: string }>(rows: readonly T[], order: RequestHistoryOrder): T[] {
+  return rows.map(row => ({ row, time: Date.parse(row.createdat) })).sort((a, b) => {
+    if (!Number.isFinite(a.time)) return Number.isFinite(b.time) ? 1 : 0;
+    if (!Number.isFinite(b.time)) return -1;
+    return order === 'oldest' ? a.time - b.time : b.time - a.time;
+  }).map(({ row }) => row);
+}

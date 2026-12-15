@@ -6,6 +6,7 @@ import React, { useState, useEffect, useId, useRef } from 'react';
 import { brasiliaGroupDay } from '@/lib/groupPeriod';
 import { currentExpenseParticipants, exactExpenseReview } from '@/lib/expenseFormReview';
 import { expenseDateShortcut, expenseDefaultParticipants, expensePercentageProgress } from '@/lib/expenseCreationGuidance';
+import { exactRemainderForPayer, removedExpenseAllocationIds } from '@/lib/expenseAllocationDraft';
 import { expenseWriteResult } from '@/lib/expenseWriteResult';
 import { expenseAmountDecimal, formatExpenseAmount, parseExpenseAmount } from '@/lib/expenseAmountInput';
 
@@ -60,7 +61,10 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
     const current = new Set(selectedIds);
     return [...selectedParticipants].filter(id => current.has(id));
   }, [selectedIds, selectedParticipants]);
+  const removed = React.useMemo(() => removedExpenseAllocationIds(splitType, memberIds, selectedParticipants,
+    splitType === 'exact' ? manualAmounts : manualPercentages), [splitType, memberIds, selectedParticipants, manualAmounts, manualPercentages]);
   const exact = React.useMemo(() => exactExpenseReview(amountCents, memberIds, manualAmounts), [amountCents, memberIds, manualAmounts]);
+  const payerRemainder = exactRemainderForPayer(payerId, memberIds, manualAmounts, exact.difference);
   const percent = React.useMemo(() => expensePercentageProgress(memberIds, manualPercentages), [memberIds, manualPercentages]);
   const formatPercent = (hundredthsOfPercent: number) =>
     (hundredthsOfPercent / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
@@ -131,6 +135,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
     setSaveError('');
 
     if (!retry) {
+      if (removed.length) {
+        setSaveError('Confira os participantes que não fazem mais parte do grupo antes de salvar.');
+        document.getElementById(formId + '-removed-review')?.focus();
+        return;
+      }
       if (!amountCents) {
         setSaveError('Informe um valor maior que zero em reais, com até duas casas decimais.');
         return;
@@ -325,6 +334,21 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
              <span role="status">{selectedIds.length} de {members.length} participantes selecionados</span>
            </div>
          )}
+         {!!removed.length && <div className="mb-3 space-y-2 rounded border border-amber-300 p-2 text-sm">
+           <p role="alert">{removed.length === 1 ? 'Um participante do rascunho saiu' : removed.length + ' participantes do rascunho saíram'} do grupo. Revise as parcelas antes de salvar.</p>
+           <button type="button" id={formId + '-removed-review'} className="rounded border px-2 py-1"
+             onClick={() => {
+               const deleted = new Set(removed);
+               if (splitType === 'equal') {
+                 equalChosen.current = true;
+                 setSelectedParticipants(current => new Set([...current].filter(id => !deleted.has(id))));
+               } else {
+                 const setDraft = splitType === 'exact' ? setManualAmounts : setManualPercentages;
+                 setDraft(current => Object.fromEntries(Object.entries(current).filter(([id]) => !deleted.has(id))));
+               }
+               setSaveError('');
+             }}>Manter apenas participantes atuais neste rateio</button>
+         </div>}
          {splitType === 'exact' && (
            <p id={`${formId}-exact-help`} role="status" className="mb-2 text-sm text-gray-700">
              {exact.invalid.length ? 'Confira os valores sinalizados. Exemplo: 35,50.'
@@ -334,6 +358,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                : 'As parcelas somam o valor da despesa.'}
            </p>
          )}
+         {splitType === 'exact' && payerRemainder !== null && !removed.length &&
+           <button type="button" className="mb-2 rounded border px-2 py-1 text-sm"
+             onClick={() => setManualAmounts(current => ({
+               ...current, [payerId]: expenseAmountDecimal(payerRemainder).replace('.', ','),
+             }))}>Atribuir {formatExpenseAmount(payerRemainder)} restantes ao pagador</button>}
          {splitType === 'percentage' && (
            <p id={`${formId}-percent-help`} role="status" className="mb-2 text-sm text-gray-700">
              {percent.difference === null ? 'Confira os percentuais marcados: use de 0% a 100%, com até duas casas decimais.'
@@ -392,7 +421,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                              </span>
                              <div className="relative">
                                 <input 
-                                    type="number" step="0.01" min="0" max="100" aria-label={`Percentual de ${getMemberName(m.userid)}`}
+                                    type="text" inputMode="decimal" autoComplete="off" aria-label={`Percentual de ${getMemberName(m.userid)}`}
                                     aria-describedby={`${formId}-percent-help`}
                                     aria-invalid={percent.invalid.has(m.userid) || undefined}
                                     value={manualPercentages[m.userid] || ''} 

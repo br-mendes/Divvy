@@ -11,7 +11,7 @@ import { Input } from '../ui/Input';
 import SuccessCheck from '../ui/SuccessCheck';
 import toast from 'react-hot-toast';
 import { Copy, Share2 } from 'lucide-react';
-import { normalizeInviteRecipient } from '@/lib/invitePresentation';
+import { inviteShareMessage, normalizeInviteRecipient } from '@/lib/invitePresentation';
 
 interface InviteModalProps {
   divvyId: string;
@@ -43,6 +43,9 @@ export default function InviteModal({
   const inviteInput = useRef<HTMLInputElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [copyHint, setCopyHint] = useState('');
+  const shareText = useRef<HTMLTextAreaElement>(null);
+  const resultRevision = useRef(0);
+  const [shareHint, setShareHint] = useState('');
   const [failure, setFailure] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [email, setEmail] = useState('');
@@ -131,15 +134,47 @@ export default function InviteModal({
 
   async function copyToClipboard() {
     if (!inviteLink) return;
-    if (!await copyInviteLink(inviteLink, navigator.clipboard)) {
+    const revision = resultRevision.current;
+    const copied = await copyInviteLink(inviteLink, navigator.clipboard);
+    if (resultRevision.current !== revision) return;
+    if (!copied) {
       setCopiedToClipboard(false);
       setCopyHint('Link selecionado. Use a opção Copiar do seu dispositivo.');
       selectInviteLink();
       return;
     }
     setCopiedToClipboard(true);
-    setTimeout(() => setCopiedToClipboard(false), 2000);
+    setTimeout(() => { if (resultRevision.current === revision) setCopiedToClipboard(false); }, 2000);
     setCopyHint('Link copiado.');
+  }
+
+  async function copyShareMessage() {
+    if (!inviteLink) return;
+    const revision = resultRevision.current;
+    const copied = await copyInviteLink(inviteShareMessage(divvyName, inviteLink), navigator.clipboard);
+    if (resultRevision.current !== revision) return;
+    if (copied) {
+      setShareHint('Mensagem com link copiada.');
+    } else {
+      shareText.current?.focus();
+      shareText.current?.select();
+      setShareHint('Mensagem selecionada. Copie pelo seu dispositivo.');
+    }
+  }
+
+  function startAnotherInvite() {
+    resultRevision.current += 1;
+    setEmail('');
+    setReviewEmail('');
+    setInviteLink('');
+    setShowQR(false);
+    setQrCodeUrl('');
+    setQRError(false);
+    setFailure('');
+    setCopyHint('');
+    setShareHint('');
+    setCopiedToClipboard(false);
+    requestAnimationFrame(() => document.getElementById(emailId)?.focus());
   }
 
   function handleClose() {
@@ -210,7 +245,7 @@ export default function InviteModal({
           </div>
         </form>
       ) : (
-        <div className="space-y-6">
+        <div key={inviteLink} className="space-y-6">
           <div className="flex flex-col items-center justify-center">
             <SuccessCheck />
             <p className="text-lg font-bold text-gray-900 dark:text-white mt-2">Convite Gerado!</p>
@@ -254,6 +289,15 @@ export default function InviteModal({
             <p role="status" className="mt-1 text-sm text-gray-700 dark:text-gray-300">{copyHint}</p>
           </div>
 
+          <details className="space-y-2 rounded border p-3 text-sm">
+            <summary>Mensagem pronta para enviar</summary>
+            <label className="block">Mensagem com link
+              <textarea ref={shareText} className="mt-1 block w-full rounded border bg-transparent p-2" readOnly rows={4}
+                value={inviteShareMessage(divvyName, inviteLink)} />
+            </label>
+            <button type="button" className="rounded border px-3 py-1" onClick={() => void copyShareMessage()}>Copiar mensagem com link</button>
+            <p role="status">{shareHint}</p>
+          </details>
           <div className="grid grid-cols-1 gap-3">
             <button
               type="button"
@@ -264,6 +308,7 @@ export default function InviteModal({
             </button>
           </div>
 
+          <button type="button" className="rounded border px-3 py-2" onClick={startAnotherInvite}>Preparar outro convite</button>
           <Button
             type="button"
             variant="primary"

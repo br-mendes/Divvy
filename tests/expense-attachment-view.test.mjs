@@ -38,3 +38,23 @@ test('exibe data em Brasília, classifica tipo informado e busca por nome ignora
   assert.deepEqual(filterAttachments(rows,'cafe','image').map(row=>row.id),['2']);
   assert.equal(filterAttachments(rows,'cafe','other').length,0);
 });
+
+test('ordena por nome em português e por número sem modificar a lista recebida',async()=>{
+  const {sortAttachmentRows}=await import('../lib/expenseAttachmentView.ts');
+  const rows=['Recibo 10','Recibo 2','Água'].map(label=>({label}));
+  assert.equal(sortAttachmentRows(rows,false),rows);
+  assert.deepEqual(sortAttachmentRows(rows,true).map(row=>row.label),['Água','Recibo 2','Recibo 10']);
+  assert.equal(rows[0].label,'Recibo 10');
+});
+
+test('o filtro de origem combina com nome e tipo e mantém a coleção padrão',async()=>{
+  const {filterAttachments}=await import('../lib/expenseAttachmentView.ts');
+  const rows=[
+    {id:'1',label:'Água.pdf',kind:'pdf'},
+    {id:'2',label:'Água.pdf',kind:'pdf',legacy:true},
+    {id:'3',label:'Luz.png',kind:'image',legacy:true},
+  ];
+  assert.deepEqual(filterAttachments(rows,'agua','pdf','legacy').map(row=>row.id),['2']);
+  assert.deepEqual(filterAttachments(rows,'','all','current').map(row=>row.id),['1']);
+  assert.deepEqual(filterAttachments(rows,'','all'),rows);
+});

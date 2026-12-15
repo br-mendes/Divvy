@@ -11,7 +11,7 @@ test('manual refresh bypasses caches and shares the error retry request path wit
   assert.match(ui, /onClick=\{reloadBalances\}>Tentar novamente/);
 });
 test('the same group payment history is offered only for confirmed-payment balance scope', () => {
-  assert.match(ui, /settlement\.basis === 'confirmed_payments' && \(\s*<Link href="\?tab=payments"/);
+  assert.match(ui, /settlement\.basis === 'confirmed_payments' && \(\s*<Link href=\{settlement\.pendingCount\?"\?tab=payments&paymentView=pending":"\?tab=payments"\}/);
 });
 test('search and balance filter reset is actionable even with results and preserves sorting', () => {
   assert.match(ui, /hasMemberFilters = Boolean\(memberQuery\.trim\(\)\) \|\| balanceFilter !== 'all'/);

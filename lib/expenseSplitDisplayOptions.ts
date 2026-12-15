@@ -13,9 +13,9 @@ export function matchingSplitShares<T extends NamedShare>(rows: T[], query: stri
 }
 
 const percentages = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
-export function displayedSplitPercentage(hundredths: number): string {
-  // Saved split rows are strictly positive; a rounded zero is a small share, not no share.
-  if (hundredths === 0) return '< 0,01%';
+export function displayedSplitPercentage(hundredths: number, cents?: number): string {
+  // Distinguish a recorded zero allocation from a positive share below display precision.
+  if (hundredths === 0 && cents !== 0) return '< 0,01%';
   return percentages.format(hundredths / 100) + '%';
 }
 
@@ -28,6 +28,6 @@ export function renderedSplitCopy(rows: NamedShare[], includePercentages: boolea
   return rows.map(row => [
     row.label.replace(/\s+/g, ' '),
     formatMoney(row.amount_cents),
-    ...(includePercentages ? [displayedSplitPercentage(row.percentageHundredths)] : []),
+    ...(includePercentages ? [displayedSplitPercentage(row.percentageHundredths, row.amount_cents)] : []),
   ].join(' · ')).join('\n');
 }

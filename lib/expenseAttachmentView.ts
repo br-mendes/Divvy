@@ -21,10 +21,16 @@ export function attachmentDate(value: unknown) {
 }
 
 const searchable=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
-export function filterAttachments(rows: ExpenseAttachmentRow[], query: string, type: 'all' | AttachmentKind) {
+export function filterAttachments(rows: ExpenseAttachmentRow[], query: string, type: 'all' | AttachmentKind, source: 'all'|'current'|'legacy' = 'all') {
   const terms=searchable(query).trim().split(/\s+/).filter(Boolean);
   return rows.filter(row=>(type==='all'||type===(row.kind??'other'))
+    && (source==='all' || (source==='legacy')===Boolean(row.legacy))
     && terms.every(term=>searchable(row.label).includes(term)));
+}
+
+const attachmentNameOrder = new Intl.Collator('pt-BR', {numeric:true, sensitivity:'base'});
+export function sortAttachmentRows<T extends Pick<ExpenseAttachmentRow,'label'>>(rows:T[], alphabetical:boolean) {
+  return alphabetical ? [...rows].sort((a,b)=>attachmentNameOrder.compare(a.label,b.label)) : rows;
 }
 
 export function expenseAttachmentRows(items: unknown, groupId: string, expenseId: string): ExpenseAttachmentRow[] | null {

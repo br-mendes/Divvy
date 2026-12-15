@@ -4,9 +4,9 @@ import * as React from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { groupCreationDraft, groupTypeLabel, type GroupType } from './groupCreationDraft';
+import { groupCreationDraft, groupCreationRejection, groupTypeLabel, type GroupType } from './groupCreationDraft';
 
-type Submission = { kind: 'editing' | 'sending' | 'uncertain' } | { kind: 'created'; id: string };
+type Submission = { kind: 'editing' | 'sending' | 'uncertain' | 'session' } | { kind: 'created'; id: string };
 
 function getCreatedGroupId(payload: unknown) {
   if (!payload || typeof payload !== 'object' || !('ok' in payload) || payload.ok !== true || !('group' in payload)) return null;
@@ -23,6 +23,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
   const [reviewing, setReviewing] = React.useState(false);
   const nameInput = React.useRef<HTMLInputElement>(null);
   const reviewHeading = React.useRef<HTMLHeadingElement>(null);
+  const nextAction = React.useRef<HTMLAnchorElement>(null);
   const [type, setType] = React.useState<GroupType>('trip');
   const [submission, setSubmission] = React.useState<Submission>({ kind: 'editing' });
   const submitted = React.useRef(false);
@@ -35,6 +36,10 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
     if (reviewing) reviewHeading.current?.focus();
   }, [reviewing]);
 
+
+  React.useEffect(() => {
+    if (['session','uncertain','created'].includes(submission.kind)) nextAction.current?.focus();
+  }, [submission.kind]);
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -58,8 +63,15 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
         body: JSON.stringify(draft),
       });
       const json = await res.json().catch(() => null);
-      if (res.status === 401 && json?.code === 'UNAUTHENTICATED') {
-        setError('Sua sessão expirou. Entre novamente antes de criar o grupo.');
+      const rejection = groupCreationRejection(res.status, json);
+      if (rejection === 'session') {
+        setSubmission({ kind: 'session' });
+        return;
+      }
+      if (rejection === 'validation') {
+        setError('Confira o nome, o tipo e a configuração do grupo antes de tentar novamente.');
+        setReviewing(false);
+        requestAnimationFrame(() => nameInput.current?.focus());
         submitted.current = false;
         setSubmission({ kind: 'editing' });
         return;
@@ -146,6 +158,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
             <dl className="space-y-1 text-sm">
               <div><dt className="inline font-medium">Nome: </dt><dd className="inline break-words">{draft.name}</dd></div>
               <div><dt className="inline font-medium">Tipo: </dt><dd className="inline">{groupTypeLabel[draft.type]}</dd></div>
+              <div><dt className="inline font-medium">Descrição: </dt><dd className="inline whitespace-pre-wrap break-words">{draft.description ?? 'Sem descrição'}</dd></div>
               {recurringRules && <div><dt className="inline font-medium">Recorrências: </dt><dd className="inline">{draft.type === 'home' || draft.is_fixed ? 'Permitidas' : 'Não habilitadas'}</dd></div>}
             </dl>
             {!locked && <button type="button" className="text-sm underline" onClick={() => {
@@ -161,16 +174,27 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           </div>
         ) : null}
 
+        {submission.kind === 'session' && (
+          <p role="alert" className="text-sm text-red-700">
+            Sua sessão terminou. <Link ref={nextAction} className="underline" href="/auth/login?redirect=%2Fdashboard%2Fcreate-divvy"
+              target="_blank" rel="noopener">Entre em uma nova aba</Link> para manter o rascunho aberto.
+            Depois de entrar, volte aqui e <button type="button" className="underline" onClick={() => {
+              submitted.current = false;
+              setSubmission({ kind:'editing' });
+              reviewHeading.current?.focus();
+            }}>retome a revisão</button>.
+          </p>
+        )}
         {submission.kind === 'uncertain' && (
           <p role="alert" className="text-sm text-red-700">
             Não foi possível confirmar a criação. Confira se o grupo apareceu no{' '}
-            <Link className="underline" href="/dashboard" target="_blank" rel="noopener">painel (nova aba)</Link>{' '}
+            <Link ref={nextAction} className="underline" href="/groups" target="_blank" rel="noopener">lista de grupos (nova aba)</Link>{' '}
             antes de enviar outro pedido. Os dados preenchidos continuam aqui.
           </p>
         )}
         {submission.kind === 'created' && (
           <p role="status" className="text-sm">
-            Grupo criado. <Link className="underline" href={`/groups/${submission.id}`}>Abrir grupo</Link>
+            Grupo criado. <Link ref={nextAction} className="underline" href={`/groups/${submission.id}`}>Abrir grupo</Link>
           </p>
         )}
         <button

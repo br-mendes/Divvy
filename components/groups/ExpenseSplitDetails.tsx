@@ -1,9 +1,10 @@
 'use client';
 
+import Link from 'next/link';
 import { useId, useRef, useState } from 'react';
 import { settlementMoney } from '@/lib/settlement';
 import { hundredths } from '@/lib/splits';
-import { compareExpenseSplitTotal, expenseSplitPresentation, validExpenseSplits, type ExpenseSplit, type SplitOrder } from '@/lib/expenseSplitDetails';
+import { compareExpenseSplitTotal, expenseSplitPresentation, savedViewerShare, validExpenseSplits, type ExpenseSplit, type SplitOrder } from '@/lib/expenseSplitDetails';
 import { displayedSplitPercentage, matchingSplitShares, renderedSplitCopy, shownSplitSubtotal } from '@/lib/expenseSplitDisplayOptions';
 import { useCollectionRead } from './useCollectionRead';
 
@@ -12,13 +13,15 @@ type ExpenseSplitDetailsProps = {
   expenseId: string;
   amount: number;
   names: ReadonlyMap<string, string>;
+  viewerId?: string;
+  loginHref: string;
 };
 
 export function ExpenseSplitDetails(props: ExpenseSplitDetailsProps) {
   return <ScopedExpenseSplitDetails key={JSON.stringify([props.groupId, props.expenseId])} {...props} />;
 }
 
-function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: ExpenseSplitDetailsProps) {
+function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names, viewerId, loginHref }: ExpenseSplitDetailsProps) {
   const id = useId();
   const [open, setOpen] = useState(false);
   const [order, setOrder] = useState<SplitOrder>('saved');
@@ -34,10 +37,11 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
   const group = encodeURIComponent(groupId), expense = encodeURIComponent(expenseId);
   const { state, reload } = useCollectionRead<ExpenseSplit>(
     open ? `/api/groups/${group}/expenses/${expense}/splits` : null,
-    'splits', undefined, { divvyId: groupId, expenseId },
+    'splits', undefined, { divvyId: groupId, expenseId, reportSignedOut: true },
   );
   const rows = state.kind === 'ready' ? validExpenseSplits(state.rows) : null;
   const { entries, total } = expenseSplitPresentation(rows ?? [], names, order);
+  const ownShare = savedViewerShare(entries, viewerId);
   const visibleEntries = matchingSplitShares(entries, search);
   const shownSubtotal = shownSplitSubtotal(visibleEntries, entries.length);
   const expected = hundredths(amount);
@@ -66,7 +70,9 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
         {open ? 'Ocultar rateio' : 'Ver rateio'}
       </button>
       <div id={id} hidden={!open} className="mt-2 space-y-2 text-sm">
-        {open && (state.kind === 'loading' ? <p role="status">Carregando o rateio…</p> : state.kind === 'forbidden' ? (
+        {open && (state.kind === 'loading' ? <p role="status">Carregando o rateio…</p> : state.kind === 'signed-out' ? (
+          <p role="alert">Sua sessão terminou. <Link className="underline" href={loginHref}>Entrar novamente para ver o rateio</Link>.</p>
+        ) : state.kind === 'forbidden' ? (
           <p role="alert">Você não tem acesso ao rateio desta despesa.</p>
         ) : !rows ? (
           <p role="alert">Não foi possível consultar o rateio desta despesa.</p>
@@ -78,13 +84,14 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
             {entries.length > 1 && <select id={id + '-order'} className="rounded border px-2 py-1" value={order}
               onChange={event => {
                 const value = event.currentTarget.value;
-                if (value === 'saved' || value === 'amount' || value === 'name') {
+                if (value === 'saved' || value === 'amount' || value === 'name' || value === 'lowest') {
                   setOrder(value);
                   invalidateCopy();
                 }
               }}>
               <option value="saved">Ordem do registro</option>
               <option value="amount">Maior valor</option>
+              <option value="lowest">Menor valor</option>
               <option value="name">Nome (A–Z)</option>
             </select>}
             {(entries.length > 1 || !!search) && <div className="space-y-1">
@@ -114,13 +121,16 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
               Mostrar percentuais do rateio
             </label>
             {showPercentages && <p className="text-gray-600">Os percentuais são aproximados e representam a participação no total do rateio.</p>}
+            {ownShare && <p className="rounded border p-2">
+              <strong>Sua parcela registrada:</strong> {settlementMoney(ownShare.amount_cents)}
+            </p>}
             {!visibleEntries.length && <p>Nenhum participante corresponde à busca.</p>}
             <dl className="space-y-1">
               {visibleEntries.map(row => (
                 <div key={row.userid} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5">
                   <dt className="min-w-0 break-all">{row.label}</dt>
                   <dd className="tabular-nums">
-                    {settlementMoney(row.amount_cents)} {showPercentages && <span className="text-gray-600">· {displayedSplitPercentage(row.percentageHundredths)}</span>}
+                    {settlementMoney(row.amount_cents)} {showPercentages && <span className="text-gray-600">· {displayedSplitPercentage(row.percentageHundredths, row.amount_cents)}</span>}
                   </dd>
                 </div>
               ))}
@@ -149,7 +159,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
             )}
           </>
         ))}
-        {open && state.kind !== 'forbidden' && (
+        {open && state.kind !== 'forbidden' && state.kind !== 'signed-out' && (
           <button
             type="button"
             className="rounded border px-3 py-1 aria-disabled:opacity-60"
