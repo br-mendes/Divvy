@@ -1,0 +1,26 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {profileNameDraft,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods} from '../lib/profileSettingsView.ts';
+
+test('name guidance separates spaces-only changes from a saveable Unicode draft',()=>{
+  assert.deepEqual(profileNameDraft('  João  ','João'),{value:'João',length:4,error:null,changed:false,hasDraft:true});
+  assert.equal(profileNameDraft('𝔘'.repeat(PROFILE_NAME_LIMIT),'').error,null);
+  assert.match(profileNameDraft('𝔘'.repeat(PROFILE_NAME_LIMIT+1),'').error,/120/);
+  assert.match(profileNameDraft('a\u202Eb','').error,/formatação/);
+  assert.match(profileNameDraft('\u200d','').error,/visíveis/);
+  assert.match(profileNameDraft('   ','').error,/Informe um nome/);
+  assert.equal(profileNameDraft('João do Carmo','').changed,true);
+});
+test('an uncertain profile write is confirmed only by the same account and attempted name',()=>{
+  assert.equal(profileNameReceipt({id:'other',displayname:'Joana'},'self','Joana'),'invalid');
+  assert.equal(profileNameReceipt({id:'self',displayname:'Outro'},'self','Joana'),'different');
+  assert.equal(profileNameReceipt({id:'self',displayname:'Joana'},'self','Joana'),'confirmed');
+  assert.equal(profileNameReceipt(null,'self','Joana'),'different');
+  assert.equal(profileNameReceipt({id:'self'},'self','Joana'),'invalid');
+});
+test('sign-in hints only name known providers and prefer linked identity data',()=>{
+  assert.deepEqual(profileSignInMethods({identities:[{provider:'google'},{provider:'google'},{provider:'email'},{provider:'internal-id'}]}),['Google','E-mail']);
+  assert.deepEqual(profileSignInMethods({identities:[],app_metadata:{provider:'google'}}),[]);
+  assert.deepEqual(profileSignInMethods({app_metadata:{provider:'google',providers:['email',42]}}),['Google','E-mail']);
+  assert.deepEqual(profileSignInMethods({user_metadata:{provider:'google'}}),[]);
+});

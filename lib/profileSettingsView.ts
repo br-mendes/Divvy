@@ -1,0 +1,41 @@
+export const PROFILE_NAME_LIMIT = 120;
+
+export function profileNameDraft(raw: string, saved: string) {
+  const value = raw.trim();
+  const length = Array.from(value).length;
+  const error = !value ? 'Informe um nome ou apelido para salvar.'
+    : /[\p{Cc}\u202a-\u202e\u2066-\u2069]/u.test(value) || !/[^\p{Cf}\p{Z}\p{M}]/u.test(value)
+      ? 'Digite um nome com caracteres visíveis, sem comandos de formatação.'
+      : length > PROFILE_NAME_LIMIT ? `Use até ${PROFILE_NAME_LIMIT} caracteres.` : null;
+  return { value, length, error, changed: value !== saved, hasDraft: raw !== saved };
+}
+
+export function profileNameReceipt(
+  row: unknown, userId: string, submittedName: string,
+): 'confirmed' | 'different' | 'invalid' {
+  if (row === null) return 'different';
+  if (typeof row !== 'object' || !row || !('id' in row) || row.id !== userId
+      || !('displayname' in row) || (typeof row.displayname !== 'string' && row.displayname !== null)) return 'invalid';
+  return row.displayname === submittedName ? 'confirmed' : 'different';
+}
+
+/** Use only the Auth response (never user_metadata or profile fields). Don't display raw provider names. */
+export function profileSignInMethods(user: {
+  identities?: { provider?: string }[];
+  app_metadata?: { providers?: unknown; provider?: unknown };
+}): Array<'Google' | 'E-mail'> {
+  const providers = new Set<unknown>();
+  const linked = user.identities;
+  if (Array.isArray(linked)) {
+    for (const identity of linked) providers.add(identity?.provider);
+  } else {
+    if (Array.isArray(user.app_metadata?.providers)) {
+      for (const provider of user.app_metadata.providers) providers.add(provider);
+    }
+    providers.add(user.app_metadata?.provider);
+  }
+  return [
+    ...(providers.has('google') ? ['Google' as const] : []),
+    ...(providers.has('email') ? ['E-mail' as const] : []),
+  ];
+}

@@ -1,5 +1,5 @@
 'use client';
-import { sanitizeNextPath } from '@/lib/getURL';
+import { authSwitchHref, readAuthDestination } from './destination';
 
 import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
@@ -11,11 +11,6 @@ import { toast } from 'react-hot-toast';
 
 type LoginMethod = 'password' | 'google';
 
-function loginDestination() {
-  const params = new URLSearchParams(window.location.search);
-  return sanitizeNextPath(params.get('redirect') || params.get('next'));
-}
-
 export default function LoginPage() {
   const router = useRouter();
   const { login, signInWithGoogle } = useAuth();
@@ -26,11 +21,27 @@ export default function LoginPage() {
   const [formError, setFormError] = useState('');
   const loading = pending === 'password';
   const googleLoading = pending === 'google';
+  const errorStatus = useRef<HTMLParagraphElement>(null);
+  const [destination, setDestination] = useState<string | null>(null);
   const [idleNotice, setIdleNotice] = useState(false);
   useEffect(() => {
-    setIdleNotice(new URLSearchParams(window.location.search).get('reason') === 'inactivity');
+    const params = new URLSearchParams(window.location.search);
+    setIdleNotice(params.get('reason') === 'inactivity');
+    setDestination(readAuthDestination(params));
+    const recover = (event: PageTransitionEvent) => {
+      if (!event.persisted || !inFlight.current) return;
+      inFlight.current = null;
+      setPending(null);
+      setFormError('');
+    };
+    window.addEventListener('pageshow', recover);
+    return () => window.removeEventListener('pageshow', recover);
   }, []);
 
+
+  useEffect(() => {
+    if (formError) errorStatus.current?.focus();
+  }, [formError]);
 
   function begin(method: LoginMethod) {
     if (inFlight.current) return false;
@@ -48,7 +59,7 @@ export default function LoginPage() {
     e.preventDefault();
     if (!begin('password')) return;
     try {
-      const next = loginDestination();
+      const next = readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard';
       await login(email.trim(), password);
       toast.success('Login realizado com sucesso!');
       router.replace(next);
@@ -61,7 +72,7 @@ export default function LoginPage() {
   async function handleGoogleLogin() {
     if (!begin('google')) return;
     try {
-      await signInWithGoogle(loginDestination());
+      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard');
     } catch {
       setFormError('Não foi possível iniciar o login com Google. Tente novamente ou use e-mail e senha.');
       finish();
@@ -79,13 +90,15 @@ export default function LoginPage() {
         </p>
       )}
 
-      {formError && <p role="alert" className="mb-4 text-sm text-red-700">{formError}</p>}
+      {formError && <p ref={errorStatus} tabIndex={-1} role="alert" className="mb-4 text-sm text-red-700">{formError}</p>}
+      <p role="status" className="sr-only">{googleLoading ? 'Abrindo o login com Google.' : loading ? 'Entrando com e-mail e senha.' : ''}</p>
       <form onSubmit={handleLogin} className="space-y-4" aria-busy={pending !== null}>
         <Input
           label="Email"
           type="email"
           name="email"
           autoComplete="username"
+          disabled={pending !== null}
           value={email}
           onChange={(e) => setEmail(e.target.value)}
           placeholder="seu@email.com"
@@ -151,7 +164,7 @@ export default function LoginPage() {
 
       <div className="mt-6 text-center text-gray-600">
         Não tem conta?{' '}
-        <Link href="/auth/signup" className="text-brand-600 font-semibold hover:underline">
+        <Link href={authSwitchHref('/auth/signup', destination)} className="text-brand-600 font-semibold hover:underline">
           Criar conta
         </Link>
       </div>
