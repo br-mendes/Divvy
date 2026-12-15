@@ -10,6 +10,7 @@ import { Modal } from '../ui/Modal';
 import { PaymentMethod } from '../../types';
 import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react';
 import { POPULAR_BANKS } from '../../lib/constants';
+import { updatePaymentMethod } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
 
 export default function PaymentMethodsForm() {
@@ -133,14 +134,10 @@ export default function PaymentMethodsForm() {
 
       if (editingId) {
         // Update existing
-        const { data, error } = await supabase
-          .from('payment_methods')
-          .update({ ...payload, updated_at: new Date().toISOString() })
-          .eq('id', editingId)
-          .select()
-          .single();
+        const { data, error } = await updatePaymentMethod(supabase, editingId, user.id, payload);
         
         if (error) throw error;
+        if (!data) throw new Error('Método não encontrado ou edição não permitida.');
         setMethods(methods.map(m => m.id === editingId ? data : m));
         toast.success('Método atualizado!');
       } else {
