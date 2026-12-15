@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #136](https://github.com/br-mendes/Divvy/pull/136) foi publicado após aprovação de Bruno, no commit [4f0b471](https://github.com/br-mendes/Divvy/commit/4f0b47198d2b093c1604917c67d3780f30e9bbe8), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #137](https://github.com/br-mendes/Divvy/pull/137) foi publicado após aprovação de Bruno, no commit [36aa8a3](https://github.com/br-mendes/Divvy/commit/36aa8a3448c311e552a3e4f99ac0c897abb2fb91), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -15,6 +15,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 | GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 15/12/2026 — Isolamento, fechamento e resumo financeiro
+
+O PR #137 foi verificado nos dois domínios e sua branch foi removida.
+O próximo [lote financeiro](grupos-fechamento-projecoes.md) prepara melhorias de isolamento,
+regras de recorrência, confirmação de fechamento, pagamentos parciais e o resumo mensal.
+As migrations foram ensaiadas em ambiente descartável, sem tocar o banco live.
 
 ## 15/12/2026 — Mega bloco de categorias, CSV e atendimento
 

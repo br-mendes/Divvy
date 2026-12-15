@@ -13,6 +13,10 @@ import { SettlementPaymentsPanel } from '@/components/groups/SettlementPaymentsP
 import { PeriodPicker } from '@/components/groups/PeriodPicker';
 import { PeriodsPanel } from '@/components/groups/PeriodsPanel';
 import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
+import { FixedGroupSetting } from '@/components/groups/FixedGroupSetting';
+import { GroupClosureControls } from '@/components/groups/GroupClosureControls';
+import { ClosedRecurrenceProjection } from '@/components/groups/ClosedRecurrenceProjection';
+import { fixedGroupType } from '@/lib/recurrenceProjection';
 import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
@@ -65,7 +69,7 @@ function pick(obj: AnyObj | null | undefined, ...keys: string[]) {
   return undefined;
 }
 
-export default function GroupPageClient({ divvyId, recurring = false, settlementLedger = false }: { divvyId: string; recurring?: boolean; settlementLedger?: boolean }) {
+export default function GroupPageClient({ divvyId, recurring = false, recurringRules = false, settlementLedger = false }: { divvyId: string; recurring?: boolean; recurringRules?: boolean; settlementLedger?: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -192,6 +196,8 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const groupDesc = typeof description === 'string' ? description.trim() : '';
   const createdAt = groupHeaderDate(pick(group, 'created_at', 'createdat'));
   const archivedHeader = Boolean(group?.isarchived);
+  const recurringAllowed = !recurringRules || group?.is_fixed === true || fixedGroupType(group?.type);
+  const knownNonfixed = recurringRules && group?.is_fixed === false && !fixedGroupType(group?.type);
 
   const emailByUserId = React.useMemo(() => {
     const m = new Map<string, string>();
@@ -227,6 +233,14 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           </div>
           {groupDesc ? <p className="mt-1 whitespace-pre-line break-words text-sm text-gray-600">{groupDesc}</p> : null}
           {createdAt && <p className="mt-2 text-xs text-gray-600">Criado em {createdAt}</p>}
+          {recurringRules && overview?.kind==='ready' && overview.canEditFixed && typeof group?.is_fixed==='boolean' && !archivedHeader &&
+            <FixedGroupSetting divvyId={divvyId} initialFixed={group.is_fixed} groupType={group.type}
+              onSaved={fixed=>setOverview(previous=>previous?.kind==='ready'?{...previous,group:{...previous.group,is_fixed:fixed}}:previous)} />}
+          {recurringRules && overview?.kind==='ready' && overview.canClose && !archivedHeader &&
+            <GroupClosureControls divvyId={divvyId} onClosed={()=>{
+              setOverview(previous=>previous?.kind==='ready'?{...previous,group:{...previous.group,isarchived:true}}:previous);
+              refreshOverview();
+            }} />}
           {archivedHeader && (
             <div className="mt-3 max-w-xl rounded border border-amber-300 bg-amber-50 p-3 text-sm text-amber-950">
               <p id="archived-group-guidance">Não é possível cadastrar novas despesas enquanto o grupo estiver arquivado. Você ainda pode consultar o histórico, ver os saldos ou exportar o CSV.</p>
@@ -269,6 +283,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         CSV: {expenseCsvPeriodLabel(chosenPeriod)}. A busca por texto e o filtro de categoria não se aplicam ao CSV.
       </p>}
       <p role="status" className="text-sm text-gray-600">{exportBusy ? 'Preparando o CSV…' : exportNotice}</p>
+      {archivedHeader && knownNonfixed && <ClosedRecurrenceProjection key={divvyId} divvyId={divvyId} members={members}/>}
       {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
       {loadingGroup ? (
         <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando dados do grupo…</div>
@@ -373,7 +388,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
       ) : null}
 
       {tab === 'recurring' && recurring ? (
-        <div className="mt-4"><RecurringPanel key={divvyId} divvyId={divvyId} members={members} archived={Boolean(group?.isarchived)} /></div>
+        <div className="mt-4"><RecurringPanel key={divvyId} divvyId={divvyId} members={members} archived={Boolean(group?.isarchived)} eligible={recurringAllowed} /></div>
       ) : null}
 
       {tab === 'categories' ? (

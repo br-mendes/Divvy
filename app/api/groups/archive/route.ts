@@ -1,50 +1,24 @@
 import { NextResponse } from 'next/server';
-
 import { requireUser } from '@/app/api/_utils/supabase';
-import { getGroupRow, requireMemberOrCreator } from '@/app/api/_utils/divvy';
+import { uuid } from '@/lib/recurrence';
+import { archiveFailure, confirmedGroupClosure } from '@/lib/groupClosure';
 
 export const dynamic = 'force-dynamic';
+
+const response=(status:number,error:string)=>NextResponse.json({ok:false,error},{status,headers:{'Cache-Control':'private, no-store'}});
 
 export async function POST(req: Request) {
   const auth = await requireUser();
   if (auth.error) return auth.error;
-
+  if (process.env.DIVVY_RECURRING_RULES_ENABLED!=='1') return response(503,'Conclusão com conferência ainda não habilitada.');
   const { supabase, user } = auth;
+  const body = await req.json().catch(()=>null);
+  const raw = body?.divvyId ?? body?.id;
+  if (!uuid(raw)) return response(400,'Grupo inválido.');
+  const divvyId=raw.toLowerCase();
 
-  let body: any = {};
-  try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
-
-  const divvyId = String(body?.divvyId ?? body?.id ?? '').trim();
-  if (!divvyId) return NextResponse.json({ ok: false, error: 'Missing divvyId' }, { status: 400 });
-
-  const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
-  if (!perm.ok) return perm.error;
-  if (!perm.isAdmin) return NextResponse.json({ ok: false, error: 'Forbidden' }, { status: 403 });
-
-  const groupRes = await getGroupRow(supabase, divvyId);
-  if (!groupRes.ok) {
-    return NextResponse.json({ ok: false, error: groupRes.error?.message ?? 'Failed to load group' }, { status: groupRes.status });
-  }
-
-  const table = groupRes.shape.table;
-  const now = new Date().toISOString();
-
-  // Best-effort: support both camel-ish and snake-ish schemas.
-  const payloads = [
-    { isarchived: true, endedat: now, archivesuggested: false, archivesuggestedat: null },
-    { is_archived: true, ended_at: now, archive_suggested: false, archive_suggested_at: null },
-  ];
-
-  let lastErr: any = null;
-  for (const p of payloads) {
-    const { data, error } = await supabase.from(table).update(p as any).eq('id', divvyId).select('*').maybeSingle();
-    if (!error) return NextResponse.json({ ok: true, group: data ?? null });
-    lastErr = error;
-  }
-
-  return NextResponse.json({ ok: false, error: lastErr?.message ?? 'Failed to archive' }, { status: 500 });
+  const {data,error}=await supabase.rpc('divvy_close_group',{p_group:divvyId}).maybeSingle();
+  if (error) { const fail=archiveFailure(error.code); return response(fail.status,fail.message); }
+  if (!confirmedGroupClosure(data,divvyId)) return response(409,'Conclusão não confirmada. Recarregue os dados do grupo.');
+  return NextResponse.json({ok:true,group:data},{headers:{'Cache-Control':'private, no-store'}});
 }

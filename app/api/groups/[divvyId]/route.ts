@@ -131,7 +131,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
     }
 
     let lastErr: any = null;
-    for (const s of GROUP_SHAPES) {
+    const rules = process.env.DIVVY_RECURRING_RULES_ENABLED==='1';
+    const shapes = rules ? [{...GROUP_SHAPES[0],select:GROUP_SHAPES[0].select+',is_fixed'},...GROUP_SHAPES] : GROUP_SHAPES;
+    for (const s of shapes) {
       const { data, error } = await supabase.from(s.table).select(s.select).eq('id', divvyId).maybeSingle();
       if (error) {
         lastErr = error;
@@ -151,10 +153,19 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
 
       const membersRes = await listMembers(supabase, divvyId);
 
+      if (!membersRes.ok || membersRes.members.length === 0) {
+        return NextResponse.json({ ok: false, code: 'DB_ERROR', message: 'Não foi possível carregar os participantes.' }, { status: 500 });
+      }
+
+      const canonical = s.table==='divvies' && s.ownerCol==='creatorid' && membersRes.via==='divvy_members';
+      const group = data as unknown as Record<string,unknown>;
+      const ownRole = membersRes.members.find(m=>m.userid===user.id)?.role;
       return NextResponse.json({
         ok: true,
         group: data,
-        members: membersRes.ok ? membersRes.members : [],
+        ...(rules&&canonical&&group.isarchived!==true&&(ownRole==='owner'||ownRole==='admin')?{canClose:true}:{}),
+        ...(rules&&canonical&&group.isarchived!==true&&ownerId===user.id&&typeof group.is_fixed==='boolean'?{canEditFixed:true}:{}),
+        members: membersRes.members,
         authMode: 'cookie',
         userId: user.id,
       });
