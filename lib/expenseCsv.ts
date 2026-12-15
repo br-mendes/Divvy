@@ -40,3 +40,8 @@ export function exportPeriod(params: URLSearchParams) {
   const from = read('from'), to = read('to');
   return from === undefined || to === undefined || (from && to && from > to) ? null : { from, to };
 }
+
+export function expenseCsvFilename(group: string, period: NonNullable<ReturnType<typeof exportPeriod>>) {
+  const limit = period.from || period.to ? `-${period.from ?? 'inicio'}_a_${period.to ?? 'fim'}` : '';
+  return `divvy-despesas-${group.toLowerCase()}${limit}.csv`;
+}

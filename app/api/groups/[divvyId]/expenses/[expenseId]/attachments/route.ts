@@ -27,13 +27,13 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
   const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
-    return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
+    return jsonError(401, 'UNAUTHENTICATED', 'Entre novamente.');
   }
 
   const divvyId = (await ctx.params).divvyId;
   const expenseId = (await ctx.params).expenseId;
   if (!divvyId || !expenseId) {
-    return jsonError(400, 'BAD_REQUEST', 'Missing divvyId/expenseId');
+    return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
   }
 
   const { data, error } = await supabase
@@ -44,7 +44,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
     .order('created_at', { ascending: false });
 
   if (error) {
-    return jsonError(500, 'DB_ERROR', error.message, { where: 'expense_attachments_list' });
+    return jsonError(500, 'DB_ERROR', 'Não foi possível listar os comprovantes.', { where: 'expense_attachments_list' });
   }
 
   return NextResponse.json({ ok: true, attachments: (data ?? []).map(mapRow) });
@@ -54,13 +54,13 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
   const supabase = await createSupabaseServerClient();
   const { data: auth, error: authErr } = await supabase.auth.getUser();
   if (authErr || !auth?.user) {
-    return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
+    return jsonError(401, 'UNAUTHENTICATED', 'Entre novamente.');
   }
 
   const divvyId = (await ctx.params).divvyId;
   const expenseId = (await ctx.params).expenseId;
   if (!divvyId || !expenseId) {
-    return jsonError(400, 'BAD_REQUEST', 'Missing divvyId/expenseId');
+    return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
   }
 
   let body: any = {};
@@ -78,14 +78,14 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
   const sizebytes = typeof sizebytesRaw === 'number' && Number.isFinite(sizebytesRaw) ? sizebytesRaw : null;
 
   if (!path) {
-    return jsonError(400, 'BAD_REQUEST', 'Missing path');
+    return jsonError(400, 'BAD_REQUEST', 'Informe o arquivo do comprovante.');
   }
   if (bucket !== 'expense-attachments') {
-    return jsonError(400, 'BAD_REQUEST', 'Invalid bucket');
+    return jsonError(400, 'BAD_REQUEST', 'Local de armazenamento inválido.');
   }
   const prefix = `${divvyId}/${expenseId}/`;
   if (!path.startsWith(prefix)) {
-    return jsonError(400, 'BAD_REQUEST', `Invalid path; must start with ${prefix}`);
+    return jsonError(400, 'BAD_REQUEST', 'O comprovante não pertence à despesa informada.');
   }
 
   const { data, error } = await supabase
@@ -104,7 +104,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
     .single();
 
   if (error) {
-    return jsonError(500, 'DB_ERROR', error.message, { where: 'expense_attachments_insert' });
+    return jsonError(500, 'DB_ERROR', 'Não foi possível vincular o comprovante à despesa.', { where: 'expense_attachments_insert' });
   }
 
   return NextResponse.json({ ok: true, attachment: mapRow(data) }, { status: 201 });

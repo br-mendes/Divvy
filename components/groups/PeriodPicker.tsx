@@ -3,23 +3,7 @@
 import { useMemo, useState } from 'react';
 import { useGroupPeriod } from '@/components/groups/useGroupPeriod';
 
-function todayISO() {
-  const d = new Date();
-  const yyyy = d.getFullYear();
-  const mm = String(d.getMonth() + 1).padStart(2, '0');
-  const dd = String(d.getDate()).padStart(2, '0');
-  return `${yyyy}-${mm}-${dd}`;
-}
-
-function monthRangeISO(offsetMonths = 0) {
-  const d = new Date();
-  d.setMonth(d.getMonth() + offsetMonths);
-  const start = new Date(d.getFullYear(), d.getMonth(), 1);
-  const end = new Date(d.getFullYear(), d.getMonth() + 1, 0);
-  const s = `${start.getFullYear()}-${String(start.getMonth() + 1).padStart(2, '0')}-${String(start.getDate()).padStart(2, '0')}`;
-  const e = `${end.getFullYear()}-${String(end.getMonth() + 1).padStart(2, '0')}-${String(end.getDate()).padStart(2, '0')}`;
-  return { s, e };
-}
+import { groupLast30Days, groupMonthRange } from '@/lib/groupPeriod';
 
 export function PeriodPicker() {
   const { from, to, setPeriod } = useGroupPeriod();
@@ -27,19 +11,11 @@ export function PeriodPicker() {
   const [customTo, setCustomTo] = useState(to);
 
   const presets = useMemo(() => {
-    const cur = monthRangeISO(0);
-    const prev = monthRangeISO(-1);
-    const t = todayISO();
-
-    // últimos 30 dias
-    const d30 = new Date();
-    d30.setDate(d30.getDate() - 30);
-    const last30 = `${d30.getFullYear()}-${String(d30.getMonth() + 1).padStart(2, '0')}-${String(d30.getDate()).padStart(2, '0')}`;
-
+    const now = new Date();
     return [
-      { label: 'Mês atual', from: cur.s, to: cur.e },
-      { label: 'Mês anterior', from: prev.s, to: prev.e },
-      { label: 'Últimos 30 dias', from: last30, to: t },
+      { label: 'Mês atual', ...groupMonthRange(0, now) },
+      { label: 'Mês anterior', ...groupMonthRange(-1, now) },
+      { label: 'Últimos 30 dias', ...groupLast30Days(now) },
       { label: 'Tudo', from: '', to: '' },
     ];
   }, []);
