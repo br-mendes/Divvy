@@ -327,3 +327,21 @@ não mudam. Ver [inventário](inventario-banco-legado.md#tratamento-de-transaç�
    Registrar como tarefas separadas a revisão das regras de edição/exclusão
    de categorias e a retirada do endpoint genérico de despesas que não
    processa gravações. Não mesclar os PRs #55 ou #93 neste lote.
+
+## 14/12/2026 — Permissões e respostas falsas de sucesso
+
+O PR #111 foi publicado nos dois domínios. A tabela vazia transactions foi
+retirada sem alterar acertos, despesas, recorrências ou auditoria.
+
+- A exclusão de categorias só confirma sucesso quando o banco devolve a
+  linha removida. Sem linha, responde 404 sem expor se existe outro registro.
+  Não altera políticas nem papéis do grupo.
+- A rota genérica /api/expenses deixa de responder sucesso sem persistir.
+  As rotas de despesas por grupo continuam responsáveis por gravar dados.
+- A [manutenção manual](../supabase/maintenance/restrict-legacy-payment-functions.sql)
+  restringe duas funções antigas de métodos de pagamento a identidades
+  autorizadas. Sem alteração de código dessas funções, dados ou tabelas.
+  Não redireciona a interface para as rotinas antigas. A aplicação do SQL no
+  live exige aprovação do escopo; não é migration automática. Em caso de
+  incompatibilidade, investigar o consumidor e restaurar apenas o acesso
+  estritamente necessário; não reabrir o acesso anônimo automaticamente.
