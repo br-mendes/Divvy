@@ -7,22 +7,23 @@ import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { Modal } from '../ui/Modal';
-import { PaymentMethod } from '../../types';
 import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react';
 import { POPULAR_BANKS } from '../../lib/constants';
-import { deletePaymentMethod, updatePaymentMethod } from '../../lib/paymentMethods';
+import { createPaymentMethod, deletePaymentMethod, listPaymentMethods, readPaymentMethodForEdit, updatePaymentMethod, type PaymentMethodSummary } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
 import { createMutationGate } from '../../lib/mutationGate';
 
 export default function PaymentMethodsForm() {
   const { user } = useAuth();
-  const [methods, setMethods] = useState<PaymentMethod[]>([]);
+  const [methods, setMethods] = useState<PaymentMethodSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
   const [deletingId, setDeletingId] = useState<string | null>(null);
+  const [openingId, setOpeningId] = useState<string | null>(null);
+  const [loadFailed, setLoadFailed] = useState(false);
   const mutation = useRef(createMutationGate());
-  const busy = saving || deletingId !== null;
+  const busy = loading || saving || deletingId !== null || openingId !== null;
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Form States
@@ -37,26 +38,35 @@ export default function PaymentMethodsForm() {
   const [holderName, setHolderName] = useState('');
   const [holderDoc, setHolderDoc] = useState('');
 
-  useEffect(() => {
-    if (user) fetchMethods();
-  }, [user]);
+  const ownerId = user?.id;
+  const latestOwner = useRef(ownerId);
+  latestOwner.current = ownerId;
 
-  const fetchMethods = async () => {
+  const fetchMethods = async (id: string, stale: () => boolean = () => false) => {
+    setLoading(true);
+    setLoadFailed(false);
     try {
-      const { data, error } = await supabase
-        .from('payment_methods')
-        .select('*')
-        .eq('user_id', user?.id)
-        .order('is_primary', { ascending: false });
-
+      const { data, error } = await listPaymentMethods(supabase, id);
       if (error) throw error;
-      setMethods(data || []);
-    } catch (error) {
-      console.error('Error fetching payment methods:', error);
+      if (!stale() && latestOwner.current === id) setMethods(data || []);
+    } catch {
+      if (!stale() && latestOwner.current === id) setLoadFailed(true);
     } finally {
-      setLoading(false);
+      if (!stale() && latestOwner.current === id) setLoading(false);
     }
   };
+
+  useEffect(() => {
+    let abandoned = false;
+    setMethods([]);
+    setLoadFailed(false);
+    setIsModalOpen(false);
+    setEditingId(null);
+    resetForm();
+    if (ownerId) void fetchMethods(ownerId, () => abandoned);
+    else setLoading(false);
+    return () => { abandoned = true; };
+  }, [ownerId]);
 
   const handleDelete = async (id: string) => {
     if (!user || mutation.current.busy || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
@@ -66,6 +76,7 @@ export default function PaymentMethodsForm() {
     try {
       const { data, error } = await deletePaymentMethod(supabase, id, user.id);
       if (error) throw error;
+      if (latestOwner.current !== user.id) return;
       if (data?.id !== id) throw new Error('Método não encontrado ou remoção não permitida.');
       toast.success('Removido com sucesso.');
       setMethods(current => current.filter(m => m.id !== id));
@@ -77,24 +88,36 @@ export default function PaymentMethodsForm() {
     }
   };
 
-  const handleEdit = (method: PaymentMethod) => {
-    if (mutation.current.busy) return;
-    setEditingId(method.id);
-    setType(method.type);
-    
-    if (method.type === 'pix') {
-      setPixKey(method.pix_key || '');
-      setPixKeyType(method.pix_key_type || 'cpf');
-    } else {
-      setBankCode(method.bank_id || '260');
-      setAgency(method.agency || '');
-      setAccountNumber(method.account_number || '');
-      setAccountDigit(method.account_digit || '');
-      setHolderName(method.account_holder_name || '');
-      setHolderDoc(method.account_holder_document || '');
+  const handleEdit = async (id: string) => {
+    if (!ownerId) return;
+    const finish = mutation.current.begin();
+    if (!finish) return;
+    setOpeningId(id);
+    try {
+      const { data, error } = await readPaymentMethodForEdit(supabase, id, ownerId);
+      if (latestOwner.current !== ownerId) return;
+      if (error || !data) throw new Error('Não foi possível abrir esse método.');
+      resetForm();
+      setEditingId(data.id);
+      setType(data.type);
+      if (data.type === 'pix') {
+        setPixKey(data.pix_key || '');
+        setPixKeyType(data.pix_key_type || 'cpf');
+      } else {
+        setBankCode(data.bank_id || '260');
+        setAgency(data.agency || '');
+        setAccountNumber(data.account_number || '');
+        setAccountDigit(data.account_digit || '');
+        setHolderName(data.account_holder_name || '');
+        setHolderDoc(data.account_holder_document || '');
+      }
+      setIsModalOpen(true);
+    } catch {
+      if (latestOwner.current === ownerId) toast.error('Não foi possível abrir esse método.');
+    } finally {
+      finish();
+      setOpeningId(null);
     }
-    
-    setIsModalOpen(true);
   };
 
   const openAddModal = () => {
@@ -151,19 +174,18 @@ export default function PaymentMethodsForm() {
         // Update existing
         const { data, error } = await updatePaymentMethod(supabase, editingId, user.id, payload);
         
+        if (latestOwner.current !== user.id) return;
         if (error) throw error;
         if (!data) throw new Error('Método não encontrado ou edição não permitida.');
         setMethods(current => current.map(m => m.id === editingId ? data : m));
         toast.success('Método atualizado!');
       } else {
         // Create new
-        const { data, error } = await supabase
-          .from('payment_methods')
-          .insert(payload)
-          .select()
-          .single();
+        const { data, error } = await createPaymentMethod(supabase, payload);
         
+        if (latestOwner.current !== user.id) return;
         if (error) throw error;
+        if (!data) throw new Error('Não foi possível confirmar o novo método.');
         setMethods(current => [...current, data]);
         toast.success('Método adicionado!');
       }
@@ -202,7 +224,7 @@ export default function PaymentMethodsForm() {
           <CreditCard size={24} className="text-brand-600" />
           Métodos de Pagamento
         </h2>
-        <Button size="sm" onClick={openAddModal} disabled={busy}>
+        <Button size="sm" onClick={openAddModal} disabled={busy || !ownerId || loadFailed}>
           <Plus size={16} className="mr-1" /> Adicionar
         </Button>
       </div>
@@ -210,13 +232,17 @@ export default function PaymentMethodsForm() {
       <div className="space-y-4">
         {loading ? (
           <p className="text-gray-500 text-sm">Carregando...</p>
+        ) : loadFailed ? (
+          <div role="alert" className="text-sm">Não foi possível carregar os métodos de pagamento.{' '}
+            <button type="button" className="underline" onClick={() => { if (ownerId) void fetchMethods(ownerId); }}>Tentar novamente</button>
+          </div>
         ) : methods.length === 0 ? (
           <div className="text-center py-6 bg-gray-50 dark:bg-dark-800 rounded-lg border border-dashed border-gray-300 dark:border-dark-600">
             <p className="text-gray-500 dark:text-gray-400 text-sm">Nenhum método cadastrado.</p>
             <p className="text-gray-400 dark:text-gray-500 text-xs mt-1">Adicione sua Chave Pix ou conta para facilitar o recebimento.</p>
           </div>
         ) : (
-          methods.map(method => (
+          methods.map((method, index) => (
             <div key={method.id} className="flex items-center justify-between p-4 bg-gray-50 dark:bg-dark-800 border border-gray-200 dark:border-dark-700 rounded-xl">
               <div className="flex items-center gap-4">
                 <div className="w-10 h-10 rounded-full bg-white dark:bg-dark-700 flex items-center justify-center shadow-sm">
@@ -227,16 +253,14 @@ export default function PaymentMethodsForm() {
                     {method.type === 'pix' ? 'Chave Pix' : getBankName(method.bank_id)}
                   </p>
                   <p className="text-xs text-gray-500 dark:text-gray-400 font-mono">
-                    {method.type === 'pix' 
-                      ? method.pix_key 
-                      : `Ag ${method.agency} Cc ${method.account_number}-${method.account_digit}`
-                    }
+                    Método {index + 1}{method.is_primary ? ' · Principal' : ''}
+                    {method.type === 'pix' && method.pix_key_type ? ' · ' + (({cpf:'CPF',email:'E-mail',phone:'Telefone',random:'Aleatória'} as Record<string,string>)[method.pix_key_type] ?? 'Pix') : ''}
                   </p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <button 
-                  onClick={() => handleEdit(method)} disabled={busy}
+                  onClick={() => void handleEdit(method.id)} disabled={busy} aria-busy={openingId === method.id}
                   className="p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 rounded-lg transition-colors"
                   title="Editar"
                 >
@@ -255,7 +279,7 @@ export default function PaymentMethodsForm() {
         )}
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => { if (!mutation.current.busy) setIsModalOpen(false); }} title={editingId ? "Editar Método" : "Adicionar Método"}>
+      <Modal isOpen={isModalOpen} onClose={() => { if (!mutation.current.busy) { setIsModalOpen(false); setEditingId(null); resetForm(); } }} title={editingId ? "Editar Método" : "Adicionar Método"}>
         <form onSubmit={handleSaveMethod} className="space-y-4">
           <div className="flex p-1 bg-gray-100 dark:bg-dark-700 rounded-lg mb-4">
             <button
@@ -322,7 +346,7 @@ export default function PaymentMethodsForm() {
           )}
 
           <div className="flex justify-end gap-3 pt-4">
-            <Button type="button" variant="outline" disabled={busy} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => { if (!mutation.current.busy) { setIsModalOpen(false); setEditingId(null); resetForm(); } }}>Cancelar</Button>
             <Button type="submit" disabled={busy} isLoading={saving}>
                 {editingId ? 'Salvar Alterações' : 'Adicionar'}
             </Button>

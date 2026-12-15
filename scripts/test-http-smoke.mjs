@@ -68,6 +68,11 @@ try {
     if (!path.endsWith('/balances')) assert.equal(result.code, 'UNAUTHENTICATED');
   }
 
+  const reorderUrl = '/api/groups/12345678-1234-1234-1234-123456789abc/categories/reorder';
+  const reorder = await fetch(base + reorderUrl, { method: 'POST', signal: AbortSignal.timeout(5000) });
+  assert.equal(reorder.status, 401, 'Category reorder must not run without a session');
+  assert.equal((await reorder.json()).ok, false);
+
   const exportUrl = '/api/groups/12345678-1234-1234-1234-123456789abc/expenses/export.csv';
   const csv = await request(exportUrl);
   assert.equal(csv.status, 401);

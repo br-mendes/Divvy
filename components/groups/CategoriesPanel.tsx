@@ -101,7 +101,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     return () => currentLoad.current?.abort();
   }, [divvyId]);
 
-  async function mutate(id: string | null, action: () => Promise<void>, possiblePartialChange = false) {
+  async function mutate(id: string | null, action: () => Promise<void>, refreshOnError = false) {
     if (loading) return;
     const finish = write.current.begin();
     if (!finish) return;
@@ -112,10 +112,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       await action();
       await load();
     } catch (error) {
-      setNotice({type:'error', message: possiblePartialChange
-        ? 'Não foi possível concluir a troca de ordem. Uma alteração pode ter sido aplicada.'
-        : friendlyError(error)});
-      if (possiblePartialChange) await load();
+      setNotice({type:'error', message:friendlyError(error)});
+      if (refreshOnError) await load();
     } finally {
       finish();
       setBusyId(null);
@@ -190,8 +188,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (idx<0||other<0||other>=active.length) return;
     const a=active[idx], b=active[other];
     await mutate(categoryId,async()=>{
-      await jsonRequest(endpoint+'/'+encodeURIComponent(a.id),'PATCH',{sortorder:b.sortorder});
-      await jsonRequest(endpoint+'/'+encodeURIComponent(b.id),'PATCH',{sortorder:a.sortorder});
+      await jsonRequest(endpoint+'/reorder','POST',{
+        firstId:a.id, secondId:b.id, firstOrder:a.sortorder, secondOrder:b.sortorder,
+      });
       setNotice({type:'success',message:'Ordem atualizada.'});
     },true);
   }
