@@ -17,6 +17,7 @@ import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
+import { useCollectionRead } from './useCollectionRead';
 import { createMutationGate } from '@/lib/mutationGate';
 import { Modal } from '@/components/ui/Modal';
 
@@ -76,9 +77,15 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const [group, setGroup] = React.useState<AnyObj | null>(null);
   const [members, setMembers] = React.useState<Member[]>([]);
 
-  const [expensesFailed, setExpensesFailed] = React.useState(false);
-  const [expensesLoading, setExpensesLoading] = React.useState(false);
-  const [expenses, setExpenses] = React.useState<Expense[]>([]);
+  const expensesParams = new URLSearchParams();
+  for (const key of ['from', 'to']) {
+    const value = searchParams.get(key);
+    if (value) expensesParams.set(key, value);
+  }
+  const { state: expenseState, reload: reloadExpenses } = useCollectionRead<Expense>(
+    tab === 'expenses' ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
+    'expenses',
+  );
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const expenseSubmission = React.useRef(createMutationGate());
@@ -162,36 +169,6 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const groupDesc = (pick(group, 'description', 'details') as string) || '';
   const createdAt = pick(group, 'created_at', 'createdat') as string | undefined;
 
-  async function loadExpenses() {
-    const sp = new URLSearchParams(searchParams.toString());
-    const from = sp.get('from') || '';
-    const to = sp.get('to') || '';
-    const q = new URLSearchParams();
-    if (from) q.set('from', from);
-    if (to) q.set('to', to);
-
-    setExpensesLoading(true);
-
-    try {
-      const res = await fetch(`/api/groups/${divvyId}/expenses?${q.toString()}`, { cache: 'no-store' });
-      const json = await res.json();
-      if (!res.ok || !Array.isArray(json?.expenses)) throw Error('expenses');
-      setExpenses(json.expenses);
-      setExpensesFailed(false);
-    } catch {
-      setExpensesFailed(true);
-      setExpenses([]);
-    } finally {
-      setExpensesLoading(false);
-    }
-  }
-
-  React.useEffect(() => {
-    if (tab !== 'expenses') return;
-    loadExpenses();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [tab, divvyId, searchParams]);
-
   const emailByUserId = React.useMemo(() => {
     const m = new Map<string, string>();
     for (const x of members) {
@@ -255,20 +232,20 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-6">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-gray-900">Despesas</h2>
-            <button className="border rounded px-3 py-1" onClick={loadExpenses} type="button" disabled={expensesLoading}>
+            <button className="border rounded px-3 py-1" onClick={reloadExpenses} type="button" disabled={expenseState.kind === 'loading'}>
               Recarregar
             </button>
           </div>
 
-          {expensesLoading ? (
-            <div className="text-sm text-gray-600">Carregando…</div>
-          ) : expensesFailed ? (
+          {expenseState.kind === 'loading' ? (
+            <div role="status" className="text-sm text-gray-600">Carregando despesas…</div>
+          ) : expenseState.kind !== 'ready' ? (
             <div role="alert">Não foi possível carregar as despesas. Clique em Recarregar.</div>
-          ) : expenses.length === 0 ? (
+          ) : expenseState.rows.length === 0 ? (
             <div className="text-sm text-gray-600">Nenhuma despesa no período.</div>
           ) : (
             <div className="space-y-2">
-              {expenses.map((e) => (
+              {expenseState.rows.map((e) => (
                 <div key={e.id} className="border rounded p-3 flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{e.description || 'Sem descrição'}</div>
@@ -328,7 +305,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
 
       {tab === 'invites' ? (
         <section className="rounded-lg border border-gray-200 bg-white p-6">
-          <InvitesPanel divvyId={divvyId} />
+          <InvitesPanel key={divvyId} divvyId={divvyId} groupName={groupName} />
         </section>
       ) : null}
 
@@ -340,7 +317,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
 
       {tab === 'periods' ? (
         <section className="rounded-lg border border-gray-200 bg-white p-6">
-          <PeriodsPanel divvyId={divvyId} />
+          <PeriodsPanel key={divvyId} divvyId={divvyId} />
         </section>
       ) : null}
 
@@ -350,9 +327,9 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           divvyId={divvyId}
           members={(members as any) ?? []}
           onCancel={() => setCreateOpen(false)}
-          onSuccess={async () => {
+          onSuccess={() => {
             setCreateOpen(false);
-            if (tab === 'expenses') await loadExpenses();
+            reloadExpenses();
           }}
         />
       </Modal>
