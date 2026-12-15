@@ -1,13 +1,13 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Button from '@/components/common/Button';
 import Input from '@/components/common/Input';
 import Link from 'next/link';
 import { toast } from 'react-hot-toast';
-import { sanitizeNextPath } from '@/lib/getURL';
+import { authSwitchHref, readAuthDestination } from '../login/destination';
 
 type Method = 'form' | 'google';
 
@@ -24,6 +24,25 @@ export default function SignupPage() {
   const [confirmError, setConfirmError] = useState('');
   const confirmation = useRef<HTMLInputElement>(null);
   const googleLoading = pending === 'google';
+  const errorStatus = useRef<HTMLParagraphElement>(null);
+  const [destination, setDestination] = useState<string | null>(null);
+
+  useEffect(() => {
+    setDestination(readAuthDestination(new URLSearchParams(window.location.search)));
+    const recover = (event: PageTransitionEvent) => {
+      if (!event.persisted || active.current !== 'google') return;
+      active.current = null;
+      setPending(null);
+      setSubmitError('');
+      setConfirmError('');
+    };
+    window.addEventListener('pageshow', recover);
+    return () => window.removeEventListener('pageshow', recover);
+  }, []);
+
+  useEffect(() => {
+    if (submitError) errorStatus.current?.focus();
+  }, [submitError]);
 
   function begin(method: Method) {
     if (active.current) return false;
@@ -37,18 +56,6 @@ export default function SignupPage() {
     active.current = null;
     setPending(null);
   }
-  function nextPath() {
-    const sp = new URLSearchParams(window.location.search);
-    const destination = sp.get('redirect') || sp.get('next');
-    return destination ? sanitizeNextPath(destination) : null;
-  }
-  function existingAccount(event: React.MouseEvent<HTMLAnchorElement>) {
-    const destination = nextPath();
-    if (!destination || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-    event.preventDefault();
-    router.push('/auth/login?redirect=' + encodeURIComponent(destination));
-  }
-
   async function handleSignup(e: React.FormEvent) {
     e.preventDefault();
     if (active.current) return;
@@ -61,10 +68,10 @@ export default function SignupPage() {
     }
     if (!begin('form')) return;
     try {
-      const destination = nextPath();
+      const destination = readAuthDestination(new URLSearchParams(window.location.search));
       await signup(email.trim(), password, fullName.trim());
       toast.success('Confira seu e-mail para as instruções de confirmação.');
-      router.push('/auth/login' + (destination ? '?redirect=' + encodeURIComponent(destination) : ''));
+      router.push(authSwitchHref('/auth/login', destination));
     } catch {
       setSubmitError('Não foi possível concluir o cadastro. Se recebeu um e-mail de confirmação, siga as instruções nele antes de tentar novamente.');
       finish();
@@ -74,7 +81,7 @@ export default function SignupPage() {
   async function handleGoogleSignup() {
     if (!begin('google')) return;
     try {
-      await signInWithGoogle(nextPath() ?? '/dashboard');
+      await signInWithGoogle(readAuthDestination(new URLSearchParams(window.location.search)) ?? '/dashboard');
     } catch {
       setSubmitError('Não foi possível iniciar o cadastro com Google. Tente novamente ou use e-mail e senha.');
       finish();
@@ -86,7 +93,8 @@ export default function SignupPage() {
       <h1 className="text-2xl font-bold text-gray-900 mb-2">Criar conta no Divvy</h1>
       <p className="text-gray-600 mb-6">Comece a organizar suas despesas em grupo</p>
 
-      {submitError && <p role="alert" className="mb-4 text-sm text-red-700">{submitError}</p>}
+      {submitError && <p ref={errorStatus} tabIndex={-1} role="alert" className="mb-4 text-sm text-red-700">{submitError}</p>}
+      <p role="status" className="sr-only">{googleLoading ? 'Abrindo o cadastro com Google.' : pending === 'form' ? 'Enviando o cadastro.' : ''}</p>
       <form onSubmit={handleSignup} className="space-y-4" aria-busy={pending !== null}>
         <Input
           label="Nome completo"
@@ -179,7 +187,7 @@ export default function SignupPage() {
 
       <div className="mt-6 text-center text-gray-600">
         Já tem conta?{' '}
-        <Link href="/auth/login" onClick={existingAccount} className="text-brand-600 font-semibold hover:underline">
+        <Link href={authSwitchHref('/auth/login', destination)} className="text-brand-600 font-semibold hover:underline">
           Fazer login
         </Link>
       </div>

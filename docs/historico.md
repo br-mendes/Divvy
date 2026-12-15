@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Mega bloco de acesso e conta
+
+O PR #141 foi publicado nos dois domínios sem migração e a branch
+temporária foi removida. A [próxima rodada](mega-bloco-15-acesso-conta.md)
+organiza quinze mudanças de acesso e documenta as opções de marca do
+Google sem prometer ocultação do endereço ou trocar o provedor.
+
 ## 15/12/2026 — Mega bloco de uso diário
 
 O PR #140 foi publicado nos dois domínios sem migração, e a branch

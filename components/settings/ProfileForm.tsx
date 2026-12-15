@@ -5,6 +5,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
+import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameReceipt, profileSignInMethods } from '@/lib/profileSettingsView';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { User, Camera, Trash2, Loader2 } from 'lucide-react';
@@ -25,6 +26,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
   const [savedName, setSavedName] = useState('');
   const [loadStatus, setLoadStatus] = useState<'loading' | 'ready' | 'error'>('loading');
   const [retry, setRetry] = useState(0);
+  const [pendingName, setPendingName] = useState<string | null>(null);
   const [saveFeedback, setSaveFeedback] = useState<'idle' | 'saved' | 'unconfirmed' | 'not-saved' | 'check-error'>('idle');
   const [email, setEmail] = useState('');
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null);
@@ -41,6 +43,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
     let active = true;
     setLoadStatus('loading');
     setSaveFeedback('idle');
+    setPendingName(null);
     setEmailNotice('');
 
     async function loadProfileData() {
@@ -128,8 +131,9 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    const nextName = name.trim();
-    if (!user || loadStatus !== 'ready' || loadedUserId !== user.id || savingName.current || !nextName || nextName === savedName) return;
+    const draft = profileNameDraft(name, savedName);
+    if (!user || loadStatus !== 'ready' || loadedUserId !== user.id || savingName.current || pendingName || draft.error || !draft.changed) return;
+    const nextName = draft.value;
     setSaveFeedback('idle');
     savingName.current = true;
     setLoading(true);
@@ -146,13 +150,14 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
         .select('id,displayname')
         .maybeSingle();
 
-      if (error || savedProfile?.id !== user.id || savedProfile.displayname !== nextName) {
+      if (error || profileNameReceipt(savedProfile, user.id, nextName) !== 'confirmed') {
         throw new Error('Nome não confirmado');
       }
       setSavedName(nextName);
       setName(nextName);
       setSaveFeedback('saved');
     } catch {
+      setPendingName(nextName);
       setSaveFeedback('unconfirmed');
     } finally {
       savingName.current = false;
@@ -161,18 +166,21 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
   };
 
   async function verifySavedName() {
-    if (!user || loadedUserId !== user.id || savingName.current) return;
-    const requested = name.trim();
+    if (!user || loadedUserId !== user.id || savingName.current || !pendingName) return;
+    const requested = pendingName;
     savingName.current = true;
     setCheckingName(true);
     try {
       const { data, error } = await supabase.from('userprofiles').select('id,displayname').eq('id',user.id).maybeSingle();
-      if (error || (data && data.id !== user.id)) throw new Error('Nome não confirmado');
-      if (data?.displayname === requested) {
+      const receipt = profileNameReceipt(data, user.id, requested);
+      if (error || receipt === 'invalid') throw new Error('Nome não confirmado');
+      setPendingName(null);
+      if (receipt === 'confirmed') {
         setSavedName(requested);
         setName(requested);
         setSaveFeedback('saved');
       } else {
+        if (typeof data?.displayname === 'string' && data.displayname.trim()) setSavedName(data.displayname.trim());
         setSaveFeedback('not-saved');
       }
     } catch {
@@ -219,8 +227,8 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
     );
   }
 
-  const hasNameChanges = name.trim() !== savedName;
-  const emptyName = !name.trim();
+  const draft = profileNameDraft(name, savedName);
+  const methods = profileSignInMethods(user);
 
   return (
     <div className="bg-white dark:bg-dark-900 rounded-xl shadow-sm border border-gray-100 dark:border-dark-800 p-6 md:p-8">
@@ -279,10 +287,14 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
                 label="Nome ou Apelido"
                 value={name}
                 onChange={(e) => { setName(e.target.value); setSaveFeedback('idle'); }}
-                disabled={loading || checkingName}
-                aria-describedby={`${id}-name-feedback`}
+                disabled={loading || checkingName || !!pendingName}
+                aria-invalid={draft.hasDraft && !!draft.error}
+                aria-describedby={`${id}-name-feedback ${id}-name-hint`}
                 required
               />
+              <p id={`${id}-name-hint`} className="text-sm text-gray-600 dark:text-gray-400">
+                Até {PROFILE_NAME_LIMIT} caracteres. Espaços no início e no fim não são salvos.
+              </p>
           </div>
           <div>
             <label htmlFor={`${id}-email`} className="mb-1 block text-sm font-medium">E-mail</label>
@@ -295,10 +307,10 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
           </div>
         </div>
         <div className="flex flex-wrap gap-2">
-          <Button type="submit" isLoading={loading} disabled={loading || checkingName || emptyName || !hasNameChanges || saveFeedback === 'unconfirmed' || saveFeedback === 'check-error'}>
+          <Button type="submit" isLoading={loading} disabled={loading || checkingName || !!draft.error || !draft.changed || !!pendingName}>
             Salvar Alterações
           </Button>
-          {hasNameChanges && (
+          {draft.hasDraft && !pendingName && (
             <button
               type="button"
               className="rounded-md border px-4 py-2 text-sm font-medium disabled:opacity-50"
@@ -310,7 +322,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
           )}
         </div>
         <p id={`${id}-name-feedback`} role="status" className="text-sm text-gray-700 dark:text-gray-300">
-          {checkingName ? 'Conferindo o nome salvo…' : loading ? 'Salvando nome…' : saveFeedback === 'saved' ? 'Nome salvo.' : emptyName ? 'Informe um nome ou apelido para salvar.' : ''}
+          {checkingName ? 'Conferindo o nome salvo…' : loading ? 'Salvando nome…' : saveFeedback === 'saved' ? 'Nome salvo.' : pendingName ? '' : draft.error ?? (draft.changed ? 'Você tem uma alteração de nome não salva.' : draft.hasDraft ? 'Apenas espaços foram alterados.' : '')}
         </p>
         {(saveFeedback === 'unconfirmed' || saveFeedback === 'check-error') && (
           <div className="space-y-2">
@@ -323,6 +335,12 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges}: {
         )}
         {saveFeedback === 'not-saved' && <p role="status" className="text-sm">O nome salvo ainda é diferente. Sua edição foi mantida; agora você pode tentar salvar novamente.</p>}
       </form>
+      <section className="mt-6 space-y-2 border-t pt-4 text-sm" aria-labelledby={`${id}-sign-in-methods`}>
+        <h3 id={`${id}-sign-in-methods`} className="font-semibold">Formas de entrada vinculadas</h3>
+        {methods.length ? <ul className="list-disc space-y-1 pl-5">{methods.map(method=><li key={method}>{method}</li>)}</ul>
+          : <p>Não foi possível identificar uma forma de entrada conhecida nesta sessão.</p>}
+        <p className="text-gray-600 dark:text-gray-400">Esta tela não altera suas formas de entrada.</p>
+      </section>
     </div>
   );
 }
