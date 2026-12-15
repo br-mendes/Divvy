@@ -16,6 +16,7 @@ import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
 import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
+import { createMutationGate } from '@/lib/mutationGate';
 import { Modal } from '@/components/ui/Modal';
 
 type AnyObj = Record<string, any>;
@@ -79,6 +80,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const [expenses, setExpenses] = React.useState<Expense[]>([]);
 
   const [createOpen, setCreateOpen] = React.useState(false);
+  const expenseSubmission = React.useRef(createMutationGate());
   const [exportBusy, setExportBusy] = React.useState(false);
   const [exportError, setExportError] = React.useState('');
 
@@ -341,8 +343,9 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
         </section>
       ) : null}
 
-      <Modal isOpen={createOpen} onClose={() => setCreateOpen(false)} title="Nova despesa">
+      <Modal isOpen={createOpen} onClose={() => { if (!expenseSubmission.current.busy) setCreateOpen(false); }} title="Nova despesa">
         <ExpenseForm
+          submissionGate={expenseSubmission.current}
           divvyId={divvyId}
           members={(members as any) ?? []}
           onCancel={() => setCreateOpen(false)}

@@ -19,3 +19,22 @@ test('one active operation, with independent panels',()=>{
   assert.equal(a.busy,false);
   assert.equal(b.busy,false);
 });
+
+test('envios simultâneos de uma despesa não executam duas gravações', async () => {
+  const gate = createMutationGate();
+  let calls = 0;
+  let resolve;
+  const write = new Promise(r => { resolve = r; });
+  const submit = async () => {
+    const end = gate.begin();
+    if (!end) return false;
+    try { calls++; await write; return true; } finally { end(); }
+  };
+  const first = submit();
+  assert.equal(gate.busy,true);
+  assert.equal(await submit(),false);
+  assert.equal(calls,1);
+  resolve();
+  assert.equal(await first,true);
+  assert.equal(gate.busy,false);
+});

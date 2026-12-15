@@ -1,4 +1,5 @@
 
+import type { createMutationGate } from '@/lib/mutationGate';
 import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
 import React, { useState, useEffect } from 'react';
 
@@ -14,9 +15,10 @@ interface ExpenseFormProps {
   onSuccess: () => void;
   onCancel: () => void;
   initialData?: Expense;
+  submissionGate: ReturnType<typeof createMutationGate>;
 }
 
-export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, initialData }: ExpenseFormProps) {
+export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, initialData, submissionGate }: ExpenseFormProps) {
   const { user } = useAuth();
   
   // Form State
@@ -97,6 +99,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (submissionGate.busy) return;
     const val = amountValue;
     
     if (isNaN(val) || val <= 0 || !description.trim() || !payerId) {
@@ -104,6 +107,8 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
         return;
     }
 
+    const finish = submissionGate.begin();
+    if (!finish) return;
     setLoading(true);
 
     try {
@@ -145,12 +150,14 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
       console.error(err);
       toast.error(err.message || "Erro ao salvar despesa.");
     } finally {
+      finish();
       setLoading(false);
     }
   };
 
   return (
-    <form onSubmit={handleSubmit} className="space-y-6">
+    <form onSubmit={handleSubmit} aria-busy={loading}>
+      <fieldset className="min-w-0 space-y-6" disabled={loading}>
       {/* Basic Info */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
          <div className="md:col-span-2">
@@ -295,6 +302,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, ini
             {initialData ? 'Atualizar Despesa' : 'Salvar Despesa'}
         </Button>
       </div>
+      </fieldset>
     </form>
   );
 }

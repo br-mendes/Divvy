@@ -2,6 +2,7 @@
 "use client";
 
 import React, { useState, useEffect } from 'react';
+import { copyInviteLink } from '@/lib/inviteClipboard';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
@@ -83,8 +84,13 @@ export default function InviteModal({
     }
   }
 
-  function copyToClipboard() {
-    navigator.clipboard.writeText(inviteLink);
+  async function copyToClipboard() {
+    if (!inviteLink) return;
+    if (!await copyInviteLink(inviteLink, navigator.clipboard)) {
+      setCopiedToClipboard(false);
+      toast.error('Não foi possível copiar automaticamente. Selecione e copie o link manualmente.');
+      return;
+    }
     setCopiedToClipboard(true);
     setTimeout(() => setCopiedToClipboard(false), 2000);
     toast.success('Link copiado!');
@@ -154,6 +160,7 @@ export default function InviteModal({
               <input
                 type="text"
                 value={inviteLink}
+                aria-label="Link do convite"
                 readOnly
                 className="flex-1 px-3 py-2 border border-gray-200 dark:border-dark-600 rounded-lg bg-white dark:bg-dark-800 text-sm text-gray-600 dark:text-gray-300 focus:outline-none"
               />
@@ -161,7 +168,8 @@ export default function InviteModal({
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={copyToClipboard}
+                onClick={() => void copyToClipboard()}
+                aria-label="Copiar link do convite"
               >
                 {copiedToClipboard ? 'Copiado' : <Copy size={16} />}
               </Button>
