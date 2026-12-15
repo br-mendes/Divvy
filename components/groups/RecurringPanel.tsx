@@ -1,6 +1,8 @@
 'use client';
 
-import { useEffect, useState, type FormEvent } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { financialActionsBlocked } from '@/lib/financialPanelState';
+import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories } from '@/lib/recurrence';
 
 type Member = { userid: string; email: string | null };
@@ -22,27 +24,45 @@ export function RecurringPanel({ divvyId, members, archived }: {
   const [today, setToday] = useState('');
   const [truncated, setTruncated] = useState(false);
   const [error, setError] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const [loading, setLoading] = useState(true);
+  const mutation = useRef(createMutationGate());
   const [notice, setNotice] = useState('');
   const [busy, setBusy] = useState(false);
   const [refresh, setRefresh] = useState(0);
+  const writingBlocked = financialActionsBlocked({ archived, busy, loading, loadError });
+
+  function reload() {
+    setLoading(true);
+    setLoadError('');
+    setRefresh(value => value + 1);
+  }
 
   useEffect(() => {
     const controller = new AbortController();
+    setLoading(true);
+    setLoadError('');
     fetch(endpoint, { cache: 'no-store', signal: controller.signal }).then(async r => {
       const data = await r.json();
       if (controller.signal.aborted) return;
-      if (!r.ok) throw new Error(data.message || 'Não foi possível carregar a lista.');
+      if (!r.ok || !Array.isArray(data?.schedules) || typeof data?.today !== 'string') {
+        throw new Error(data?.message || 'Não foi possível carregar a lista.');
+      }
       setSchedules(data.schedules);
       setToday(data.today);
       setTruncated(data.truncated);
     }).catch(e => {
-      if (!controller.signal.aborted) setError(e instanceof Error ? e.message : 'Não foi possível carregar a lista.');
+      if (!controller.signal.aborted) setLoadError(e instanceof Error ? e.message : 'Não foi possível carregar a lista.');
+    }).finally(() => {
+      if (!controller.signal.aborted) setLoading(false);
     });
     return () => controller.abort();
   }, [endpoint, refresh]);
 
   async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, success: string) {
-    if (busy || archived) return false;
+    if (writingBlocked) return false;
+    const finish = mutation.current.begin();
+    if (!finish) return false;
     setBusy(true);
     setError('');
     setNotice('');
@@ -58,7 +78,8 @@ export function RecurringPanel({ divvyId, members, archived }: {
       setError(e instanceof Error ? e.message : 'Não foi possível concluir a operação.');
       return false;
     } finally {
-      setRefresh(value => value + 1);
+      reload();
+      finish();
       setBusy(false);
     }
   }
@@ -83,12 +104,13 @@ export function RecurringPanel({ divvyId, members, archived }: {
       </div>
       {error && <p role="alert" className="text-sm text-red-700">{error}</p>}
       {notice && <p role="status" className="text-sm text-green-700">{notice}</p>}
-      {!schedules && !error && <p role="status">Carregando recorrências…</p>}
-      {error && <button type="button" className={button} onClick={() => { setError(''); setRefresh(v => v + 1); }}>Atualizar lista</button>}
+      {loading && <p role="status">Carregando recorrências…</p>}
+      {loadError && <p role="alert" className="text-sm text-red-700">{loadError} Atualize a lista para voltar a editar.</p>}
+      {loadError && <button type="button" className={button} disabled={busy || loading} onClick={reload}>Atualizar lista</button>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
       {today && !archived && (
         <form onSubmit={create} className="rounded-lg border border-gray-200 p-4">
-          <fieldset disabled={busy} className="space-y-3">
+          <fieldset disabled={writingBlocked} className="space-y-3">
             <legend className="font-semibold">Nova recorrência</legend>
             <div className="grid gap-3 sm:grid-cols-2">
               <label>Descrição<input className={field} name="description" maxLength={200} required /></label>
@@ -116,7 +138,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
           </fieldset>
         </form>
       )}
-      {!!schedules && schedules.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
+      {!loading && !loadError && schedules?.length === 0 && <p className="text-sm">Nenhuma recorrência cadastrada por você neste grupo.</p>}
       {truncated && <p className="text-sm">Exibindo as primeiras 100 recorrências.</p>}
       {schedules?.map(s => (
         <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
@@ -124,10 +146,10 @@ export function RecurringPanel({ divvyId, members, archived }: {
           <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {s.active ? 'Ativa' : 'Pausada'}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
           <div className="flex flex-wrap gap-2">
-            {s.active && <button type="button" className={button} disabled={archived || busy || !today || s.next_on > today}
+            {s.active && <button type="button" className={button} disabled={writingBlocked || !today || s.next_on > today}
               onClick={() => void act('POST', { action: 'generate', id: s.id, due: s.next_on },
                 'Despesa lançada. O próximo vencimento foi atualizado.')}>Lançar vencimento</button>}
-            <button type="button" className={button} disabled={archived || busy}
+            <button type="button" className={button} disabled={writingBlocked}
               onClick={() => void act('PATCH', { id: s.id, active: !s.active },
                 s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
           </div>

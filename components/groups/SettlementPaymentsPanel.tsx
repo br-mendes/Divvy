@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { settlementMoney } from '@/lib/settlement';
 import { historyViews, type HistoryView } from '@/lib/settlementHistory';
 
@@ -27,6 +28,7 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
   const [showForm,setShowForm]=useState(false);
   const request=useRef<{fingerprint:string;id:string}|null>(null);
   const locked=useRef(false);
+  const writingBlocked=financialActionsBlocked({archived,busy,loading,loadError:historyError});
   const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
@@ -47,15 +49,21 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     return ()=>controller.abort();
   },[endpoint,refresh,view,pages]);
 
-  async function act(method:'POST'|'PATCH',payload:object,success:string) {
-    if(locked.current||archived)return false;
+  async function act(method:'POST'|'PATCH',payload:object,success:string,expected?:{id:string;status:State}) {
+    if(locked.current||writingBlocked||!data)return false;
     locked.current=true;
     setBusy(true);setError('');setNotice('');
     try{
       const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
-      const json=await r.json();
-      if(!r.ok)throw new Error(json.message||'Não foi possível concluir a operação.');
-      setNotice(success);
+      const json=await r.json().catch(()=>null);
+      if(!r.ok)throw new Error(json?.message||'Não foi possível concluir a operação.');
+      const receipt=settlementReceipt(json,expected);
+      if(!receipt) throw new Error('O servidor não confirmou o acerto. Atualize o histórico antes de tentar novamente.');
+      if(method==='POST'){
+        setView('all');
+        setPages([null]);
+      }
+      setNotice(method==='POST'&&receipt.status!=='pending'?'Este acerto já foi registrado. Confira o estado no histórico.':success);
       return true;
     } catch(e) {
       setError(e instanceof Error?e.message:'Falha ao registrar acerto.');
@@ -80,7 +88,7 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     }
   }
   function decision(id:string,status:Exclude<State,'pending'>){
-    void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'));
+    void act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status});
   }
 
   return <section className="space-y-4 text-gray-900" aria-labelledby="settlement-payments-title">
@@ -92,14 +100,14 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
-    {historyError&&<button type="button" className={button} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
+    {historyError&&<button type="button" className={button} disabled={busy||loading} onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>Atualizar histórico</button>}
     {!!data&&!archived&&recipients.length>0&&(
-      <button className={button} type="button" aria-expanded={showForm} disabled={busy}
+      <button className={button} type="button" aria-expanded={showForm} disabled={busy || (writingBlocked && !showForm)}
         onClick={()=>setShowForm(v=>!v)}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
     )}
     {!!data&&showForm&&!archived&&(
       <form onSubmit={report} className="rounded-lg border border-gray-200 p-4">
-        <fieldset disabled={busy} className="grid gap-3 sm:grid-cols-2">
+        <fieldset disabled={writingBlocked} className="grid gap-3 sm:grid-cols-2">
           <legend className="font-semibold">Pagamento já feito</legend>
           <label className="sm:col-span-2">Quem recebeu
             <select name="recipient" className={field} required defaultValue="">
@@ -130,12 +138,12 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
         {!archived&&record.status==='pending'&&record.to_user_id===data.currentUser&&(
           <div className="flex flex-wrap gap-2">
-            <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'confirmed')}>Confirmar recebimento</button>
-            <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'rejected')}>Recusar</button>
+            <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'confirmed')}>Confirmar recebimento</button>
+            <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'rejected')}>Recusar</button>
           </div>
         )}
         {!archived&&record.status==='pending'&&record.from_user_id===data.currentUser&&(
-          <button type="button" className={button} disabled={busy} onClick={()=>decision(record.id,'withdrawn')}>Cancelar registro</button>
+          <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,'withdrawn')}>Cancelar registro</button>
         )}
       </article>
     ))}

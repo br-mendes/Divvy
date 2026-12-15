@@ -3,6 +3,7 @@
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
+import { balancesPayload } from '@/lib/financialPanelState';
 import type { SettlementTransfer } from '@/lib/settlement';
 
 type BalancesPanelProps = {
@@ -37,48 +38,54 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const from = params.get('from') || '';
   const to = params.get('to') || '';
   const [error, setError] = useState('');
+  const [retry, setRetry] = useState(0);
   const [loadedKey, setLoadedKey] = useState('');
   const key = [divvyId,from,to].join('|');
   useEffect(() => {
-    let active = true;
+    const controller = new AbortController();
     setError('');
     setLoading(true);
-    if (!divvyId) return;
+    if (!divvyId) return () => controller.abort();
 
     async function load() {
       const q = new URLSearchParams();
       if (from) q.set('from', from);
       if (to) q.set('to', to);
 
-      const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`);
-      const payload = await res.json();
-      if (!active) return;
+      const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`, { signal:controller.signal });
+      const payload = await res.json().catch(() => null);
+      if (controller.signal.aborted) return;
       setLoadedKey(key);
-      if (!res.ok || !Array.isArray(payload?.member_balances)) {
-        setError(payload?.message || 'Não foi possível consultar os saldos.');
+      const body = balancesPayload(payload) as BalancesResponse | null;
+      if (!res.ok || !body) {
+        const message = payload?.message ?? payload?.error;
+        setError(typeof message === 'string' && message.trim() ? message : 'Não foi possível consultar os saldos.');
         setLoading(false);
         return;
       }
-      const body = (payload?.data ?? payload) as BalancesResponse;
       setData(body);
       setLoading(false);
     }
 
     load().catch(() => {
-      if (active) {
+      if (!controller.signal.aborted) {
         setLoadedKey(key);
-        setError('Falha ao consultar os saldos. Recarregue a página.');
+        setError('Falha ao consultar os saldos.');
         setLoading(false);
       }
     });
-    return () => { active = false; };
-  }, [divvyId, from, to, key]);
+    return () => controller.abort();
+  }, [divvyId, from, to, key, retry]);
 
   if (loading || loadedKey !== key) {
     return <div>Carregando...</div>;
   }
 
-  if (error) return <p role="alert">{error}</p>;
+  if (error) return <div className="space-y-2">
+    <p role="alert">{error}</p>
+    <button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm"
+      onClick={() => { setLoading(true); setRetry(n => n + 1); }}>Tentar novamente</button>
+  </div>;
   if (!data) {
     return <div className="text-sm text-gray-500">Carregando...</div>;
   }
