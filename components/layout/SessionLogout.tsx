@@ -1,6 +1,7 @@
 'use client';
 
 import { usePathname } from 'next/navigation';
+import Link from 'next/link';
 import { useRef, useState } from 'react';
 import { useAuth } from '@/hooks/useAuth';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -11,10 +12,10 @@ export function SessionLogout() {
   const { user, loading, logout } = useAuth();
   if (!user || !showSessionLogout(pathname, true, loading)) return null;
 
-  return <SessionLogoutControl key={user.id} logout={logout} />;
+  return <SessionLogoutControl key={user.id} logout={logout} profileOpen={pathname === '/profile'} />;
 }
 
-function SessionLogoutControl({ logout }: { logout: () => Promise<void> }) {
+function SessionLogoutControl({ logout, profileOpen }: { logout: () => Promise<void>; profileOpen: boolean }) {
   const gate = useRef(createMutationGate());
   const [pending, setPending] = useState(false);
   const [error, setError] = useState(false);
@@ -35,7 +36,8 @@ function SessionLogoutControl({ logout }: { logout: () => Promise<void> }) {
 
   return (
     <div className="mx-auto flex max-w-6xl flex-wrap items-center justify-end gap-x-3 gap-y-1 px-4 pt-3 sm:px-6">
-      {error && <p role="alert" className="text-sm text-red-700">Não foi possível sair. Tente novamente.</p>}
+      {!profileOpen && <Link href="/profile" className="rounded-md px-3 py-2 text-sm underline focus-visible:outline">Perfil</Link>}
+      {error && <p role="alert"  className="text-sm text-red-700">Não foi possível sair. Tente novamente.</p>}
       <button
         type="button"
         onClick={() => void leaveSession()}

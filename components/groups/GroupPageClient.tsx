@@ -17,6 +17,8 @@ import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
+import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
+import { ExpenseSplitDetails } from './ExpenseSplitDetails';
 import { useCollectionRead } from './useCollectionRead';
 import { readGroupOverview, type GroupOverview } from '@/lib/groupOverview';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -92,34 +94,53 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const expenseSubmission = React.useRef(createMutationGate());
+  const exportRequest = React.useRef<AbortController | null>(null);
   const [exportBusy, setExportBusy] = React.useState(false);
   const [exportError, setExportError] = React.useState('');
 
+  React.useLayoutEffect(() => {
+    setExportBusy(false);
+    setExportError('');
+    return () => {
+      exportRequest.current?.abort();
+      exportRequest.current = null;
+    };
+  }, [exportHref]);
+
   async function downloadCsv() {
+    if (exportRequest.current) return;
+    const period = exportPeriod(exportParams);
+    if (!period) {
+      setExportError('Período inválido. Confira as datas antes de exportar.');
+      return;
+    }
+    const controller = new AbortController();
+    exportRequest.current = controller;
     setExportBusy(true);
     setExportError('');
     try {
-      const response = await fetch(exportHref, { cache: 'no-store' });
-      if (!response.ok) {
-        const info = await response.json().catch(() => null);
-        throw new Error(typeof info?.message === 'string' ? info.message : 'Não foi possível exportar as despesas.');
-      }
-      if (!response.headers.get('content-type')?.includes('text/csv')) {
-        throw new Error('O servidor não retornou o arquivo CSV.');
-      }
-      const url = URL.createObjectURL(await response.blob());
+      const blob = await readGroupCsvDownload(exportHref, controller.signal);
+      if (!blob || controller.signal.aborted) return;
+      const url = URL.createObjectURL(blob);
       const link = document.createElement('a');
-      link.href = url;
-      link.download = expenseCsvFilename(divvyId, exportPeriod(exportParams) ?? {from:null,to:null});
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      try {
+        link.href = url;
+        link.download = expenseCsvFilename(divvyId, period);
+        document.body.appendChild(link);
+        link.click();
+      } finally {
+        link.remove();
+        window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
+      }
     } catch (error) {
-      setExportError(error instanceof TypeError ? 'Falha de conexão ao exportar. Tente novamente.' :
-        error instanceof Error ? error.message : 'Não foi possível exportar as despesas.');
+      if (!controller.signal.aborted) {
+        setExportError(error instanceof Error ? error.message : 'Não foi possível exportar as despesas.');
+      }
     } finally {
-      setExportBusy(false);
+      if (exportRequest.current === controller) {
+        exportRequest.current = null;
+        setExportBusy(false);
+      }
     }
   }
 
@@ -238,7 +259,8 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           ) : (
             <div className="space-y-2">
               {expenseState.rows.map((e) => (
-                <div key={e.id} className="border rounded p-3 flex items-start justify-between gap-3">
+                <article key={e.id} className="border rounded p-3">
+                  <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{e.description || 'Sem descrição'}</div>
                     <div className="text-xs text-gray-500">
@@ -248,14 +270,16 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
                     </div>
                     {e.paidByUserId ? (
                       <div className="text-xs text-gray-500">
-                        pagou: {emailByUserId.get(e.paidByUserId) ?? e.paidByUserId}
+                        Pagou: {emailByUserId.get(e.paidByUserId) ?? 'Integrante sem nome'}
                       </div>
                     ) : null}
                   </div>
                   <div className="shrink-0 font-semibold">
                     R$ {Number(e.amount ?? 0).toFixed(2)}
                   </div>
-                </div>
+                  </div>
+                  <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={Number(e.amount)} names={emailByUserId} />
+                </article>
               ))}
             </div>
           )}

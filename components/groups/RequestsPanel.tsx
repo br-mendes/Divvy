@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
+import { useCollectionRead } from './useCollectionRead';
 import { Notice } from '@/components/common/Notice';
 
 type ReqRow = {
@@ -15,8 +16,9 @@ type ReqRow = {
 };
 
 export function RequestsPanel({ divvyId, members }: { divvyId: string; members: any[] }) {
-  const [items, setItems] = useState<ReqRow[]>([]);
-  const [loading, setLoading] = useState(true);
+  const { state, reload } = useCollectionRead<ReqRow>(
+    `/api/groups/${divvyId}/requests`, 'requests', 'No requests table found.', { divvyId },
+  );
   const [notice, setNotice] = useState<{ type: 'success' | 'error' | 'info'; message: string } | null>(
     null
   );
@@ -28,19 +30,6 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
     return m;
   }, [members]);
 
-  async function load() {
-    setLoading(true);
-    const res = await fetch(`/api/groups/${divvyId}/requests`);
-    const data = await res.json();
-    if (res.ok) setItems(data.requests ?? []);
-    else setNotice({ type: 'error', message: String(data.error ?? 'Erro ao carregar') });
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    load();
-  }, [divvyId]);
-
   async function decide(id: string, action: 'approve' | 'reject') {
     setBusyId(id);
     setNotice(null);
@@ -49,10 +38,8 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
     setBusyId(null);
     if (!res.ok) return setNotice({ type: 'error', message: String(data.error ?? 'Erro') });
     setNotice({ type: 'success', message: action === 'approve' ? 'Aprovado.' : 'Rejeitado.' });
-    await load();
+    reload();
   }
-
-  if (loading) return <div>Carregando...</div>;
 
   return (
     <div className="space-y-3">
@@ -63,16 +50,22 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
         <div className="text-sm opacity-70">
           Aqui aparecem pedidos pendentes (ex.: remover membro) para aprovação.
         </div>
-        <button className="border rounded px-3 py-1" onClick={load} type="button">
+        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || busyId !== null}>
           Recarregar
         </button>
       </div>
 
-      {items.length === 0 ? (
+      {state.kind === 'loading' ? (
+        <p role="status">Carregando solicitações…</p>
+      ) : state.kind === 'unavailable' ? (
+        <p role="status">O histórico de solicitações não está disponível neste ambiente.</p>
+      ) : state.kind !== 'ready' ? (
+        <p role="alert">Não foi possível carregar as solicitações. Clique em Recarregar.</p>
+      ) : state.rows.length === 0 ? (
         <div className="opacity-70">Nenhuma solicitação.</div>
       ) : (
         <div className="space-y-2">
-          {items.map((r) => (
+          {state.rows.map((r) => (
             <div key={r.id} className="border rounded p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-medium truncate">

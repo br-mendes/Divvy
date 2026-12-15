@@ -78,7 +78,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
 
         {state.kind === 'loading' ? (
           <div role="status">Carregando períodos…</div>
-        ) : state.kind === 'error' ? (
+        ) : state.kind === 'error' || state.kind === 'forbidden' ? (
           <div role="alert">Não foi possível carregar os períodos. Clique em Recarregar.</div>
         ) : state.kind === 'unavailable' ? (
           <div role="status">O histórico de períodos não está disponível neste ambiente.</div>
