@@ -1,4 +1,4 @@
-export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null; legacy?: true; kind?: AttachmentKind; createdAt?: string };
+export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null; legacy?: true; kind?: AttachmentKind; createdAt?: string; createdTime?: number };
 
 export type AttachmentKind = 'pdf' | 'image' | 'other';
 const imageTypes = new Set(['image/jpeg','image/png','image/webp','image/gif','image/avif']);
@@ -10,14 +10,19 @@ function attachmentKind(value: unknown): AttachmentKind | undefined {
   return mime==='application/pdf'?'pdf':imageTypes.has(mime)?'image':'other';
 }
 
-export function attachmentDate(value: unknown) {
+function attachmentTimestamp(value: unknown) {
   if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{2}(?::?\d{2})?)?$/.test(value)) return null;
   const iso=value.replace(' ','T').replace(/([+-]\d{2})$/, '$1:00');
   if (!/Z$|[+-]\d{2}:?\d{2}$/i.test(iso)) return null;
   const sourceDay=new Date(iso.slice(0,10)+'T00:00:00Z');
   if (!Number.isFinite(sourceDay.valueOf()) || sourceDay.toISOString().slice(0,10)!==iso.slice(0,10)) return null;
   const time=Date.parse(iso);
-  return Number.isFinite(time)?dateDisplay.format(time):null;
+  return Number.isFinite(time)?time:null;
+}
+
+export function attachmentDate(value: unknown) {
+  const time=attachmentTimestamp(value);
+  return time===null?null:dateDisplay.format(time);
 }
 
 const searchable=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
@@ -29,9 +34,21 @@ export function filterAttachments(rows: ExpenseAttachmentRow[], query: string, t
 }
 
 const attachmentNameOrder = new Intl.Collator('pt-BR', {numeric:true, sensitivity:'base'});
-export function sortAttachmentRows<T extends Pick<ExpenseAttachmentRow,'label'>>(rows:T[], alphabetical:boolean) {
-  return alphabetical ? [...rows].sort((a,b)=>attachmentNameOrder.compare(a.label,b.label)) : rows;
+export type AttachmentOrder='original'|'name'|'newest'|'oldest';
+export function sortAttachmentRows<T extends Pick<ExpenseAttachmentRow,'label'|'createdTime'>>(rows:T[], order:AttachmentOrder|boolean) {
+  if (order==='name'||order===true) return [...rows].sort((a,b)=>attachmentNameOrder.compare(a.label,b.label));
+  if (order==='original'||order===false) return rows;
+  return [...rows].sort((a,b)=>{
+    if (a.createdTime===b.createdTime) return 0;
+    if (a.createdTime===undefined) return 1;
+    if (b.createdTime===undefined) return -1;
+    return order==='newest'?b.createdTime-a.createdTime:a.createdTime-b.createdTime;
+  });
 }
+
+const expiryDisplay=new Intl.DateTimeFormat('pt-BR',{hour:'2-digit',minute:'2-digit',second:'2-digit',timeZone:'America/Sao_Paulo'});
+export const attachmentLinkExpiry=(expiresAt:number)=>expiryDisplay.format(expiresAt);
+
 
 export function expenseAttachmentRows(items: unknown, groupId: string, expenseId: string): ExpenseAttachmentRow[] | null {
   if (!Array.isArray(items)) return null;
@@ -46,12 +63,12 @@ export function expenseAttachmentRows(items: unknown, groupId: string, expenseId
         !row.path.startsWith(legacy ? 'divvy/' + prefix : prefix)) return null;
     ids.add(row.id);
     const kind=attachmentKind(row.mimetype);
-    const createdAt=attachmentDate(row.createdat);
+    const createdTime=attachmentTimestamp(row.createdat);
     rows.push({
       id: row.id,
       ...(legacy ? { legacy: true as const } : {}),
       ...(kind ? {kind} : {}),
-      ...(createdAt ? {createdAt} : {}),
+      ...(createdTime===null ? {} : {createdTime,createdAt:dateDisplay.format(createdTime)}),
       label: typeof row.filename === 'string' && row.filename.trim() ? row.filename : 'Comprovante',
       sizebytes: Number.isSafeInteger(row.sizebytes) && row.sizebytes >= 0 ? row.sizebytes : null,
     });

@@ -18,14 +18,25 @@ function GroupInvites({ divvyId, groupName }: InvitePanelProps) {
   const opener = useRef<HTMLButtonElement>(null);
   const heading = useId();
   const template = useRef<HTMLTextAreaElement>(null);
+  const guidance = useRef<HTMLDetailsElement>(null);
+  const copyGate = useRef(false);
+  const [copying, setCopying] = useState(false);
   const [copyStatus, setCopyStatus] = useState('');
   async function copyInstructions() {
-    if (await copyInviteLink(instructions, navigator.clipboard)) {
-      setCopyStatus('Orientação copiada. Adicione o link do convite antes de enviar.');
-    } else {
-      template.current?.focus();
-      template.current?.select();
-      setCopyStatus('Cópia automática não disponível. Copie o texto selecionado manualmente.');
+    if(copyGate.current) return;
+    copyGate.current=true;
+    setCopying(true);
+    try {
+      if (await copyInviteLink(instructions, navigator.clipboard)) {
+        if(guidance.current?.open) setCopyStatus('Orientação copiada. Adicione o link do convite antes de enviar.');
+      } else if(guidance.current?.open) {
+        template.current?.focus();
+        template.current?.select();
+        setCopyStatus('Cópia automática não disponível. Copie o texto selecionado manualmente.');
+      }
+    } finally {
+      copyGate.current=false;
+      setCopying(false);
     }
   }
 
@@ -48,7 +59,7 @@ function GroupInvites({ divvyId, groupName }: InvitePanelProps) {
       <p className="text-sm">
         Você está convidando para <strong className="break-words">{groupName}</strong>. O Divvy gera o link, mas não envia e-mail.
       </p>
-      <details className="space-y-2 rounded border p-3 text-sm">
+      <details ref={guidance} onToggle={event=>{if(!event.currentTarget.open) setCopyStatus('');}} className="space-y-2 rounded border p-3 text-sm">
         <summary className="cursor-pointer font-medium">Validade e compartilhamento do link</summary>
         <ul className="list-disc space-y-1 pl-5">
           <li>O convite vale por sete dias. Envie o link em particular à pessoa convidada.</li>
@@ -60,7 +71,7 @@ function GroupInvites({ divvyId, groupName }: InvitePanelProps) {
           <textarea ref={template} readOnly rows={3} value={instructions}
             className="mt-1 block w-full resize-y rounded border bg-transparent px-2 py-1 font-normal" />
         </label>
-        <button type="button" className="rounded border px-3 py-1" onClick={() => void copyInstructions()}>Copiar orientação</button>
+        <button type="button" className="rounded border px-3 py-1" disabled={copying} onClick={() => void copyInstructions()}>{copying?'Copiando orientação…':'Copiar orientação'}</button>
         {copyStatus && <p role="status">{copyStatus}</p>}
       </details>
 

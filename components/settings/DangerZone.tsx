@@ -47,7 +47,7 @@ export default function DangerZone() {
         
         toast.success("Você saiu de todos os grupos e excluiu os seus.");
         setModalOpen(false);
-        router.push('/dashboard');
+        router.push('/groups');
       } else if (action === 'delete_account') {
         if (confirmationInput !== 'DELETAR') {
            toast.error("Digite DELETAR para confirmar.");

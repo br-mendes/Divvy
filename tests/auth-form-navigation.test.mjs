@@ -25,9 +25,9 @@ test('auth switch keeps safe in-app targets across normal links', () => {
 });
 
 test('auth links never preserve an external URL or bypass redirect precedence', () => {
-  assert.equal(readAuthDestination(new URLSearchParams({redirect: '//outside.test', next: '/groups'})), '/dashboard');
-  assert.equal(readAuthDestination(new URLSearchParams({redirect: 'https://outside.test/groups'})), '/dashboard');
-  assert.equal(authSwitchHref('/auth/login','/\\outside.test'),'/auth/login?redirect=%2Fdashboard');
+  assert.equal(readAuthDestination(new URLSearchParams({redirect: '//outside.test', next: '/groups'})), '/groups');
+  assert.equal(readAuthDestination(new URLSearchParams({redirect: 'https://outside.test/groups'})), '/groups');
+  assert.equal(authSwitchHref('/auth/login','/\\outside.test'),'/auth/login?redirect=%2Fgroups');
   assert.equal(readAuthDestination(new URLSearchParams()), null);
 });
 

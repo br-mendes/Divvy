@@ -40,6 +40,37 @@ function normalizeMemberSearch(value: string) {
   return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
 }
 
+function MemberEmailCopy({email}:{email:string}) {
+  const [state,setState]=useState<'idle'|'copying'|'copied'|'manual'>('idle');
+  const pending=useRef(false);
+  const manual=useRef<HTMLInputElement>(null);
+  useEffect(()=>{
+    if(state==='manual') {
+      manual.current?.focus();
+      manual.current?.select();
+    }
+  },[state]);
+  async function copy() {
+    if(pending.current) return;
+    pending.current=true;
+    setState('copying');
+    try {
+      setState(await copyInviteLink(email,navigator.clipboard)?'copied':'manual');
+    } finally {
+      pending.current=false;
+    }
+  }
+  return <div className="min-w-0 space-y-1">
+    <button type="button" className="rounded border px-3 py-1" disabled={state==='copying'}
+      onClick={()=>void copy()} aria-label={`Copiar e-mail: ${email}`}>Copiar e-mail</button>
+    {state==='copied'&&<p role="status" className="text-sm">E-mail copiado.</p>}
+    {state==='manual'&&<label className="block text-sm">
+      Copie este e-mail manualmente
+      <input ref={manual} type="text" readOnly value={email} className="block w-full min-w-0 rounded border px-2 py-1" />
+    </label>}
+  </div>;
+}
+
 export function MembersPanel({ divvyId }: { divvyId: string }) {
   return <MembersForGroup key={divvyId} divvyId={divvyId} />;
 }
@@ -60,11 +91,6 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
 
   const [contact,setContact]=useState<ContactFilter>('all');
   const [onlySelf, setOnlySelf] = useState(false);
-  const [contactNotice, setContactNotice] = useState('');
-  async function copyMemberEmail(email: string) {
-    setContactNotice(await copyInviteLink(email, navigator.clipboard)
-      ? 'E-mail copiado.' : 'Não foi possível copiar automaticamente. Selecione o e-mail na lista para copiá-lo.');
-  }
   const searchInput=useRef<HTMLInputElement>(null);
   const contactMatches=(email:string|null)=>contact==='all' ||
     (contact==='with-email' ? Boolean(email?.trim()) : !email?.trim());
@@ -187,6 +213,9 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
       {uncertain.size > 0 && state.kind === 'ready' && (
         <div className="space-y-2">
           <p className="text-sm">Há remoções sem confirmação. A conferência não faz novo pedido.</p>
+          <Link className="block text-sm underline" href={'/groups/'+encodeURIComponent(divvyId)+'?tab=requests'}>
+            Ver solicitações deste grupo
+          </Link>
           <button type="button" className="rounded border px-3 py-1" disabled={checking || removing !== null}
             onClick={() => void recheckRemovals()}>{checking ? 'Conferindo…' : 'Conferir situação na lista'}</button>
         </div>
@@ -219,7 +248,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                   className="min-w-0 flex-1 rounded border bg-transparent px-3 py-1"
                   aria-describedby={`${searchId}-count`}
                 />
-                {query && <button type="button" className="rounded border px-3 py-1" onClick={() => setSearch({ divvyId, value: '' })}>Limpar busca</button>}
+                {query && <button type="button" className="rounded border px-3 py-1" onClick={() => {setSearch({ divvyId, value: '' });searchInput.current?.focus();}}>Limpar busca</button>}
               </div>
               <div>
                 <label className="block text-sm font-medium" htmlFor={`${searchId}-role`}>Filtrar por função</label>
@@ -263,7 +292,6 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
               ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
               : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
           </p>
-          <p role="status" className="text-sm">{contactNotice}</p>
           {visibleMembers.map((m) => {
             const self=isMemberSelf(m.userid,viewerId);
             const joined=joinedLabel(m.joinedat);
@@ -279,8 +307,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
                 </div>
               </div>
 
-              {m.email?.trim() && <button type="button" className="rounded border px-3 py-1"
-                onClick={() => void copyMemberEmail(m.email!.trim())} aria-label={`Copiar e-mail: ${m.email.trim()}`}>Copiar e-mail</button>}
+              {m.email?.trim() && <MemberEmailCopy key={m.email.trim()} email={m.email.trim()} />}
               {viewerId && !self && <button className="border rounded px-3 py-1" type="button" disabled={removing !== null || checking || uncertain.has(m.userid) || confirmedAbsent.has(m.userid)}
                 aria-label={`Remover ${m.email || 'membro sem e-mail'}`}
                 onClick={event=>{
@@ -302,7 +329,14 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
       <dialog ref={modal} className="m-auto w-[min(92%,28rem)] rounded-lg border bg-white p-5 text-gray-900 backdrop:bg-black/50"
         aria-labelledby={searchId+'-remove-title'} aria-describedby={searchId+'-remove-help'}
         onCancel={event=>{if(gate.current.busy)event.preventDefault();}}
-        onClose={()=>{if(returnedFromRequest.current) heading.current?.focus(); else opener.current?.focus();}}>
+        onClose={()=>{
+          if(returnedFromRequest.current) heading.current?.focus();
+          else {
+            setTarget(null);
+            setReason('');
+            opener.current?.focus();
+          }
+        }}>
         <form className="space-y-3" onSubmit={event=>void removeMember(event)}>
           <h3 id={searchId+'-remove-title'} className="font-semibold">Revisar remoção</h3>
           <p id={searchId+'-remove-help'} className="break-words text-sm">Participante: <strong>{target?.label}</strong>. A remoção pode precisar de aprovação.</p>

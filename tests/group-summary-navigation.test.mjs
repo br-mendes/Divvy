@@ -51,10 +51,9 @@ function renderSummary(state, overrides = {}) {
   return { tree, updates };
 }
 
-test('groups active-only shortcut clears the previous query, resets pagination and focuses the list', () => {
+function renderGroupsList(initial, monthly = true) {
   const calls = [];
   const summary = Symbol('Summary');
-  const initial = [false, null, [active, archived], 3, 'Casa', 'archived'];
   let index = 0;
   const { default: GroupsListClient } = loadComponent('GroupsListClient', {
     react: {
@@ -70,15 +69,49 @@ test('groups active-only shortcut clears the previous query, resets pagination a
     '@/lib/groupPagination': { paginateGroups },
     '@/lib/groupsListNavigation': { groupTypesWithSelection },
     '@/lib/groupSearch': { filterGroupStatus, searchGroups },
-    '@/lib/dashboardBrowsing': { dashboardTypeOptions:()=>[],filterDashboardType:rows=>rows },
+    '@/lib/dashboardBrowsing': { dashboardTypeOptions:()=>[],dashboardVisibleGroups:(rows,query,_type,status)=>filterGroupStatus(searchGroups(rows,query),status),
+      dashboardGroupPath:(id,tab)=>'/groups/'+encodeURIComponent(id)+(tab?'?tab='+tab:'') },
     '@/lib/dashboardActiveSort': { sortActiveDashboardGroups:rows=>rows },
     '@/lib/dashboardGroupPresentation': { dashboardGroupTypeLabel:()=>null },
   });
-  const tree = GroupsListClient({ monthly: true });
+  return { tree: GroupsListClient({ monthly }), summary, calls };
+}
+
+test('groups active-only shortcut clears the previous query, resets pagination and focuses the list', () => {
+  const {tree, summary, calls} = renderGroupsList([false, null, [active, archived], 3, 'Casa', 'archived']);
   const card = nodes(tree, n => n.type === summary)[0];
   assert.deepEqual(card.props.groups, [active]);
   card.props.onShowActive();
   assert.deepEqual(calls, [[3, 1], [4, ''], [5, 'active'], 'focus']);
+});
+
+test('canonical group cards have independent group, expense and balance destinations', () => {
+  const groups = [
+    { ...active, id: 'first000-example', name:'República' },
+    { ...archived, id: 'second00-example', name:'República' },
+  ];
+  const { tree } = renderGroupsList([false, null, groups, 1, '', 'all']);
+  const cards = nodes(tree, n => n.type === 'article');
+  assert.equal(cards.length, 2);
+  for (const [i, card] of cards.entries()) {
+    const id = groups[i].id;
+    const links = nodes(card, n => n.type === 'Link');
+    assert.equal(links.length, 3);
+    assert.deepEqual(links.map(n => n.props.href),
+      ['/groups/'+id, '/groups/'+id+'?tab=expenses', '/groups/'+id+'?tab=balances']);
+    assert.equal(links[1].props['aria-label'], 'Ver despesas de República ('+id.slice(0,8)+')');
+    assert.equal(links[2].props['aria-label'], 'Ver saldos de República ('+id.slice(0,8)+')');
+    assert.equal(links.every(n => nodes(n.props.children, child => child.type === 'Link').length === 0), true);
+  }
+});
+
+test('groups permission error retries locally without returning to the legacy alias', () => {
+  const { tree, calls } = renderGroupsList([false, 'denied', [], 1, '', 'all']);
+  assert.equal(nodes(tree, n => n.type === 'Link').length, 0);
+  const retry = nodes(tree, n => n.type === 'button')[0];
+  assert.equal(retry.props.children, 'Tentar novamente');
+  retry.props.onClick();
+  assert.deepEqual(calls, [[0, true], [1, null]]);
 });
 
 test('confirmed total opens per-group details; current-month projection is labeled separately', () => {

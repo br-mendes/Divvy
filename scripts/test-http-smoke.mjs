@@ -44,7 +44,7 @@ try {
   }
   assert(ready, 'The built server did not start');
 
-  for (const path of ['/dashboard?tab=balances', '/groups/local-test', '/admin']) {
+  for (const path of ['/groups', '/dashboard?tab=balances', '/group?from=bookmark', '/dashboard/divvies', '/dashboard/divvies/local-test?tab=balances', '/divvy/local-test?tab=members', '/groups/local-test', '/admin']) {
     const response = await request(path);
     assert.equal(response.status, 307);
     const target = new URL(response.headers.get('location'), base);

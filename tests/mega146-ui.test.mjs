@@ -11,7 +11,7 @@ test('proposal uses exact suggested total and participant filter without shorten
 });
 test('group browsing combines status, search, type, and order before pagination',()=>{
  const s=source('GroupsListClient');
- assert.match(s,/filterDashboardType\(searchGroups\(filterGroupStatus\(groups,status\),query\)/);
+ assert.match(s,/dashboardVisibleGroups\(groups,query,typeFilter,status\)/);
  assert.match(s,/paginateGroups\(visible, requestedPage\)/);
  assert.match(s,/Ir para a página/);
 });

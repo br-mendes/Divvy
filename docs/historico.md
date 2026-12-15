@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Página de grupos unificada
+
+O PR #159 foi publicado nos dois domínios e sua branch temporária foi
+removida. A [rodada seguinte](grupos-unificados.md) mantém a lista e o
+resumo financeiro em uma só página, preserva links antigos e melhora
+comprovantes, convites e membros. Sem alterações no banco.
+
 ## 15/12/2026 — Painel, acertos e conclusão de grupos: 15 ajustes
 
 O PR #158 foi publicado nos dois domínios e a branch temporária foi

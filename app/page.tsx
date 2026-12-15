@@ -42,7 +42,7 @@ export default function HomePage() {
           <LogoAnimated />
           <div className="flex gap-3">
             {user ? (
-              <Link href="/dashboard">
+              <Link href="/groups">
                 <Button>Dashboard</Button>
               </Link>
             ) : (
@@ -73,7 +73,7 @@ export default function HomePage() {
               você não precise se preocupar.
             </p>
             <div className="flex gap-4 pt-2">
-              <Link href={user ? '/dashboard' : '/auth/signup'}>
+              <Link href={user ? '/groups' : '/auth/signup'}>
                 <Button size="lg">{user ? 'Ir para Dashboard' : 'Começar Agora'}</Button>
               </Link>
               <a href="#features">

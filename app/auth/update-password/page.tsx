@@ -121,7 +121,7 @@ export default function UpdatePassword() {
           {gate === 'saved' && <section className="space-y-3 text-sm text-gray-700">
             <h2 ref={savedHeading} tabIndex={-1} className="text-lg font-semibold text-green-800">Senha atualizada</h2>
             <p>Use a nova senha na próxima vez que entrar com e-mail.</p>
-            <Link href="/dashboard" className="inline-block rounded-md bg-black px-4 py-2 text-white">Continuar para o Divvy</Link>
+            <Link href="/groups" className="inline-block rounded-md bg-black px-4 py-2 text-white">Continuar para o Divvy</Link>
           </section>}
           {gate === 'ready' && <form onSubmit={handleUpdate} className="space-y-4" aria-busy={loading}>
             <Input label="Nova senha" type="password" autoComplete="new-password" value={password}
