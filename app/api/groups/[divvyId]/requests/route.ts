@@ -41,12 +41,17 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
   const picked = await pick(supabase);
   if (!picked) return NextResponse.json({ ok: true, divvyId, requests: [], note: 'No requests table found.' });
 
-  const { data, error } = await supabase
+  const listBy = (created: 'createdat' | 'created_at') => supabase
     .from(picked.table)
     .select('*')
     .eq(picked.divvyCol, divvyId)
-    .order('createdat', { ascending: false })
-    .order('created_at', { ascending: false });
+    .order(created, { ascending: false })
+    .order('id', { ascending: false });
+
+  let { data, error } = await listBy('createdat');
+  // The current schema has createdat; some legacy installations use created_at.
+  // Ordering by both at once fails if either column is absent.
+  if (error?.code === '42703') ({ data, error } = await listBy('created_at'));
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
   return NextResponse.json({ ok: true, divvyId, requests: data ?? [], source: picked });

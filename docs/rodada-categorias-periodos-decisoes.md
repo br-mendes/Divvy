@@ -6,4 +6,4 @@
 4. Pedidos de remoção usam o histórico para confirmar a decisão. Uma linha desaparecida da lista de pendentes não comprova a remoção do integrante.
 5. Recorrências conferem o registro devolvido para cadastro, pausa e lançamento. Resposta incompleta mantém o formulário e exige conferência antes de novo envio.
 
-Sem alteração em API, migrações, dados do banco ou permissões. Os testes não usam contas, grupos ou despesas reais.
+O GET de solicitações usa uma coluna de data por vez, com alternativa para a grafia legada. Sem alteração em operações de escrita da API, migrações, dados do banco ou permissões. Os testes não usam contas, grupos ou despesas reais.
