@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Cadastro e navegação
+
+O PR #143 foi publicado nos dois domínios e a branch temporária foi
+removida. O [bloco de cadastro](bloco-cadastro-e-navegacao.md) melhora
+a revisão de grupos, o formulário de despesas e o histórico entre seções,
+sem alterar o banco.
+
 ## 15/12/2026 — Comprovantes, solicitações e painel
 
 O PR #142 foi publicado nos dois domínios, sem alterações no DNS ou no

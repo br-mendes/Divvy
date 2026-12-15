@@ -1,9 +1,10 @@
 
 import type { createMutationGate } from '@/lib/mutationGate';
 import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
-import React, { useState, useEffect, useId } from 'react';
+import React, { useState, useEffect, useId, useRef } from 'react';
 import { brasiliaGroupDay } from '@/lib/groupPeriod';
 import { currentExpenseParticipants, exactExpenseReview } from '@/lib/expenseFormReview';
+import { expenseDateShortcut, expenseDefaultParticipants, expensePercentageProgress } from '@/lib/expenseCreationGuidance';
 import { expenseWriteResult } from '@/lib/expenseWriteResult';
 import { expenseAmountDecimal, formatExpenseAmount, parseExpenseAmount } from '@/lib/expenseAmountInput';
 
@@ -26,6 +27,8 @@ interface ExpenseFormProps {
 export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onReview, initialData, submissionGate }: ExpenseFormProps) {
   const { user } = useAuth();
   const formId = useId();
+  const payerChosen = useRef(false);
+  const equalChosen = useRef(false);
   
   // Form State
   const [description, setDescription] = useState('');
@@ -44,6 +47,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const [saveError, setSaveError] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const amountCents = parseExpenseAmount(amount);
+  const validPayer = members.some(member => member.userid === payerId);
   const invalidAmount = amount.trim() !== '' && !amountCents;
 
   const [ready, setReady] = useState(!initialData);
@@ -55,6 +59,9 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
     return [...selectedParticipants].filter(id => current.has(id));
   }, [selectedIds, selectedParticipants]);
   const exact = React.useMemo(() => exactExpenseReview(amountCents, memberIds, manualAmounts), [amountCents, memberIds, manualAmounts]);
+  const percent = React.useMemo(() => expensePercentageProgress(memberIds, manualPercentages), [memberIds, manualPercentages]);
+  const formatPercent = (hundredthsOfPercent: number) =>
+    (hundredthsOfPercent / 100).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + '%';
   const allocation = React.useMemo(() => {
     const cents = amountCents;
     if (!cents) return null;
@@ -98,12 +105,12 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
       load().catch(() => { if (active) toast.error('Não foi possível recuperar a divisão original.'); });
       return () => { active = false; };
     } else if (user && members.length > 0) {
-      // Defaults for new expense
-      const me = members.find(m => m.userid === user.id);
-      setPayerId(me ? me.userid : members[0].userid);
-      setSelectedParticipants(new Set(members.map(m => m.userid)));
+      // A refreshing list can update defaults, but must not overwrite a deliberate choice.
+      const defaults = expenseDefaultParticipants(memberIds, user.id);
+      if (!payerChosen.current) setPayerId(defaults.payer);
+      if (!equalChosen.current) setSelectedParticipants(defaults.participants);
     }
-  }, [initialData, user, members, divvyId]);
+  }, [initialData, user, members, memberIds, divvyId]);
 
   const getMemberName = (uid: string) => {
     const m = members.find(m => m.userid === uid);
@@ -120,9 +127,15 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
       return;
     }
 
-    if (!description.trim() || !payerId || !date) {
+    if (!description.trim() || !date) {
         setSaveError("Preencha os campos obrigatórios.");
         return;
+    }
+
+    if (!validPayer) {
+      setSaveError('Selecione quem pagou entre os membros atuais do grupo.');
+      document.getElementById(`${formId}-payer`)?.focus();
+      return;
     }
 
     const splitsPayload = allocation;
@@ -208,7 +221,14 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
           </p>
          </div>
          
-         <Input id={`${formId}-date`} label="Data" type="date" required value={date} onChange={e => setDate(e.target.value)} />
+         <div>
+           <Input id={`${formId}-date`} label="Data" type="date" required value={date} onChange={e => setDate(e.target.value)} />
+           <div className="mt-2 flex flex-wrap items-center gap-2 text-sm" aria-label="Atalhos de data da despesa">
+             <button type="button" className="rounded border px-2 py-1" onClick={() => setDate(expenseDateShortcut(0))}>Hoje</button>
+             <button type="button" className="rounded border px-2 py-1" onClick={() => setDate(expenseDateShortcut(-1))}>Ontem</button>
+             <span className="text-xs text-gray-500">Horário de Brasília</span>
+           </div>
+         </div>
          
          <div>
             <label htmlFor={`${formId}-category`} className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Categoria</label>
@@ -231,15 +251,22 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
             <label htmlFor={`${formId}-payer`} className="block text-sm font-medium mb-1 text-gray-700 dark:text-gray-300">Quem pagou?</label>
             <select id={`${formId}-payer`}
                 className="w-full rounded-lg border border-gray-300 dark:border-dark-600 px-3 py-2 bg-white dark:bg-dark-800 text-gray-900 dark:text-white" 
-                value={payerId} 
-                onChange={e => setPayerId(e.target.value)}
+                value={validPayer ? payerId : ''}
+                required
+                aria-invalid={Boolean(payerId) && !validPayer || undefined}
+                aria-describedby={payerId && !validPayer ? `${formId}-payer-help` : undefined}
+                onChange={e => { payerChosen.current = true; setPayerId(e.target.value); }}
             >
+               <option value="" disabled>Selecione o pagador</option>
                {members.map(m => (
                    <option key={m.userid} value={m.userid}>
                        {m.userid === user?.id ? 'Eu' : getMemberName(m.userid)}
                    </option>
                ))}
             </select>
+            {payerId && !validPayer && <p id={`${formId}-payer-help`} role="alert" className="mt-1 text-xs text-red-700">
+              Este pagador não está mais na lista. Selecione um membro atual antes de salvar.
+            </p>}
          </div>
       </div>
 
@@ -268,11 +295,11 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
            <div className="mb-3 flex flex-wrap items-center gap-2 text-sm">
              <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
                disabled={!members.length || selectedIds.length === members.length}
-               onClick={() => setSelectedParticipants(new Set([...equalIds, ...memberIds]))}>
+               onClick={() => { equalChosen.current = true; setSelectedParticipants(new Set([...equalIds, ...memberIds])); }}>
                Marcar todos
              </button>
              <button type="button" className="rounded border px-2 py-1 disabled:opacity-50"
-               disabled={!selectedIds.length} onClick={() => setSelectedParticipants(new Set())}>Limpar seleção</button>
+               disabled={!selectedIds.length} onClick={() => { equalChosen.current = true; setSelectedParticipants(new Set()); }}>Limpar seleção</button>
              <span role="status">{selectedIds.length} de {members.length} participantes selecionados</span>
            </div>
          )}
@@ -285,6 +312,14 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                : 'As parcelas somam o valor da despesa.'}
            </p>
          )}
+         {splitType === 'percentage' && (
+           <p id={`${formId}-percent-help`} role="status" className="mb-2 text-sm text-gray-700">
+             {percent.difference === null ? 'Confira os percentuais marcados: use de 0% a 100%, com até duas casas decimais.'
+               : percent.difference > 0 ? `Faltam ${formatPercent(percent.difference)} para completar o rateio.`
+               : percent.difference < 0 ? `O rateio excede 100% em ${formatPercent(-percent.difference)}.`
+               : 'Os percentuais somam 100%.'}
+           </p>
+         )}
          <div className="space-y-2 max-h-60 overflow-y-auto p-2 bg-gray-50 dark:bg-dark-800/50 rounded-xl custom-scrollbar border border-gray-100 dark:border-dark-800">
              {members.map(m => (
                  <div key={m.userid} className="flex items-center justify-between p-2 hover:bg-white dark:hover:bg-dark-800 rounded-lg transition-colors">
@@ -294,6 +329,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                                 type="checkbox" aria-label={`Incluir ${getMemberName(m.userid)} no rateio`}
                                 checked={selectedParticipants.has(m.userid)} 
                                 onChange={() => { 
+                                    equalChosen.current = true;
                                     const s = new Set(selectedParticipants); 
                                     s.has(m.userid) ? s.delete(m.userid) : s.add(m.userid); 
                                     setSelectedParticipants(s); 
@@ -335,6 +371,8 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                              <div className="relative">
                                 <input 
                                     type="number" step="0.01" min="0" max="100" aria-label={`Percentual de ${getMemberName(m.userid)}`}
+                                    aria-describedby={`${formId}-percent-help`}
+                                    aria-invalid={percent.invalid.has(m.userid) || undefined}
                                     value={manualPercentages[m.userid] || ''} 
                                     onChange={e => setManualPercentages({ ...manualPercentages, [m.userid]: e.target.value })} 
                                     className="w-16 p-1 border rounded text-right text-sm pr-6 focus:ring-brand-500 focus:border-brand-500" 
