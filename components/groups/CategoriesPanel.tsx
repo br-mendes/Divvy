@@ -1,8 +1,10 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
+import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
+import { createMutationGate } from '@/lib/mutationGate';
 
 type Category = {
   id: string;
@@ -40,6 +42,9 @@ function friendlyError(raw: any) {
 export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [items, setItems] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const write = useRef(createMutationGate());
+  const currentLoad = useRef<AbortController | null>(null);
   const [notice, setNotice] = useState<NoticeState>(null);
 
   const [showArchived, setShowArchived] = useState(false);
@@ -72,51 +77,71 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const active = useMemo(() => sorted.filter((x) => !x.isarchived), [sorted]);
   const archived = useMemo(() => sorted.filter((x) => x.isarchived), [sorted]);
 
+  const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
+  const locked = loading || creating || busyId !== null;
+
   async function load() {
+    currentLoad.current?.abort();
+    const controller = new AbortController();
+    currentLoad.current = controller;
     setLoading(true);
-    const res = await fetch(`/api/groups/${divvyId}/categories`);
-    const data = await res.json();
-    if (res.ok) setItems(data.categories ?? []);
-    else setNotice({ type: 'error', message: friendlyError(data) });
-    setLoading(false);
+    setLoadError(null);
+    try {
+      const rows = await loadCategoryRows(endpoint, controller.signal);
+      if (!controller.signal.aborted) setItems(rows as Category[]);
+    } catch (error) {
+      if (!controller.signal.aborted) setLoadError(friendlyError(error));
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
   }
 
   useEffect(() => {
-    load();
+    void load();
+    return () => currentLoad.current?.abort();
   }, [divvyId]);
+
+  async function mutate(id: string | null, action: () => Promise<void>, possiblePartialChange = false) {
+    if (loading) return;
+    const finish = write.current.begin();
+    if (!finish) return;
+    if (id === null) setCreating(true);
+    else setBusyId(id);
+    setNotice(null);
+    try {
+      await action();
+      await load();
+    } catch (error) {
+      setNotice({type:'error', message: possiblePartialChange
+        ? 'Não foi possível concluir a troca de ordem. Uma alteração pode ter sido aplicada.'
+        : friendlyError(error)});
+      if (possiblePartialChange) await load();
+    } finally {
+      finish();
+      setBusyId(null);
+      setCreating(false);
+    }
+  }
+
+  function jsonRequest(url: string, method: 'POST' | 'PATCH', body: unknown) {
+    return requestCategoryApi(url, {method, headers:{'Content-Type':'application/json'}, body:JSON.stringify(body)});
+  }
 
   async function createCategory() {
     const name = newName.trim();
     if (!name) {
-      setNotice({ type: 'error', message: 'Informe um nome para a categoria.' });
+      setNotice({type:'error', message:'Informe um nome para a categoria.'});
       return;
     }
-
-    setCreating(true);
-    setNotice(null);
-
-    const res = await fetch(`/api/groups/${divvyId}/categories`, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        name,
-        color: newColor || null,
-        sortorder: (sorted[sorted.length - 1]?.sortorder ?? 0) + 10,
-      }),
+    await mutate(null, async()=>{
+      await jsonRequest(endpoint, 'POST', {
+        name, color: newColor || null,
+        sortorder: Math.min(2147483647, (sorted[sorted.length - 1]?.sortorder ?? 0) + 10),
+      });
+      setNewName('');
+      setNewColor('#64748B');
+      setNotice({type:'success',message:'Categoria criada.'});
     });
-
-    const data = await res.json();
-    setCreating(false);
-
-    if (!res.ok) {
-      setNotice({ type: 'error', message: friendlyError(data) });
-      return;
-    }
-
-    setNewName('');
-    setNewColor('#64748B');
-    setNotice({ type: 'success', message: 'Categoria criada.' });
-    await load();
   }
 
   function startEdit(c: Category) {
@@ -135,142 +160,50 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   async function saveEdit(categoryId: string) {
     const name = editName.trim();
     if (!name) {
-      setNotice({ type: 'error', message: 'O nome não pode ser vazio.' });
+      setNotice({type:'error',message:'O nome não pode ser vazio.'});
       return;
     }
-
-    setBusyId(categoryId);
-    setNotice(null);
-
-    const res = await fetch(`/api/groups/${divvyId}/categories/${categoryId}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ name, color: editColor || null }),
+    await mutate(categoryId,async()=>{
+      await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',{name,color:editColor||null});
+      cancelEdit();
+      setNotice({type:'success',message:'Categoria atualizada.'});
     });
-
-    const data = await res.json();
-    setBusyId(null);
-
-    if (!res.ok) {
-      setNotice({ type: 'error', message: friendlyError(data) });
-      return;
-    }
-
-    cancelEdit();
-    setNotice({ type: 'success', message: 'Categoria atualizada.' });
-    await load();
   }
 
   async function toggleArchive(c: Category) {
-    setBusyId(c.id);
-    setNotice(null);
-
-    const res = await fetch(`/api/groups/${divvyId}/categories/${c.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ isarchived: !c.isarchived }),
+    await mutate(c.id,async()=>{
+      await jsonRequest(endpoint+'/'+encodeURIComponent(c.id),'PATCH',{isarchived:!c.isarchived});
+      setNotice({type:'success',message:c.isarchived?'Categoria desarquivada.':'Categoria arquivada.'});
     });
-    const data = await res.json();
-
-    setBusyId(null);
-
-    if (!res.ok) {
-      setNotice({ type: 'error', message: friendlyError(data) });
-      return;
-    }
-
-    setNotice({
-      type: 'success',
-      message: c.isarchived ? 'Categoria desarquivada.' : 'Categoria arquivada.',
-    });
-    await load();
   }
 
   async function removeCategoryConfirmed(c: Category) {
-    setBusyId(c.id);
-    setNotice(null);
-
-    const res = await fetch(`/api/groups/${divvyId}/categories/${c.id}`, { method: 'DELETE' });
-    const data = await res.json();
-
-    setBusyId(null);
-
-    if (!res.ok) {
-      setNotice({ type: 'error', message: friendlyError(data) });
-      return;
-    }
-
-    setNotice({ type: 'success', message: 'Categoria excluída.' });
-    await load();
+    await mutate(c.id,async()=>{
+      await requestCategoryApi(endpoint+'/'+encodeURIComponent(c.id),{method:'DELETE'});
+      setNotice({type:'success',message:'Categoria excluída.'});
+    });
   }
 
   async function move(categoryId: string, dir: 'up' | 'down') {
-    // Reordena só ativas (produto melhor)
-    const list = active;
-    const idx = list.findIndex((x) => x.id === categoryId);
-    if (idx < 0) return;
-
-    const swapWith = dir === 'up' ? idx - 1 : idx + 1;
-    if (swapWith < 0 || swapWith >= list.length) return;
-
-    const a = list[idx];
-    const b = list[swapWith];
-
-    // Otimista: já troca na UI para ficar instantâneo
-    setItems((prev) => {
-      const next = prev.slice();
-      const ia = next.findIndex((x) => x.id === a.id);
-      const ib = next.findIndex((x) => x.id === b.id);
-      if (ia >= 0 && ib >= 0) {
-        const tmp = next[ia].sortorder;
-        next[ia] = { ...next[ia], sortorder: next[ib].sortorder };
-        next[ib] = { ...next[ib], sortorder: tmp };
-      }
-      return next;
-    });
-
-    setBusyId(categoryId);
-    setNotice(null);
-
-    // swap no backend (2 PATCH)
-    const r1 = await fetch(`/api/groups/${divvyId}/categories/${a.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sortorder: b.sortorder }),
-    });
-    const d1 = await r1.json();
-    if (!r1.ok) {
-      setBusyId(null);
-      setNotice({ type: 'error', message: friendlyError(d1) });
-      await load(); // rollback real
-      return;
-    }
-
-    const r2 = await fetch(`/api/groups/${divvyId}/categories/${b.id}`, {
-      method: 'PATCH',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ sortorder: a.sortorder }),
-    });
-    const d2 = await r2.json();
-    setBusyId(null);
-
-    if (!r2.ok) {
-      setNotice({ type: 'error', message: friendlyError(d2) });
-      await load();
-      return;
-    }
-
-    setNotice({ type: 'success', message: 'Ordem atualizada.' });
-    await load();
+    const idx = active.findIndex(x=>x.id===categoryId);
+    const other = idx + (dir==='up'?-1:1);
+    if (idx<0||other<0||other>=active.length) return;
+    const a=active[idx], b=active[other];
+    await mutate(categoryId,async()=>{
+      await jsonRequest(endpoint+'/'+encodeURIComponent(a.id),'PATCH',{sortorder:b.sortorder});
+      await jsonRequest(endpoint+'/'+encodeURIComponent(b.id),'PATCH',{sortorder:a.sortorder});
+      setNotice({type:'success',message:'Ordem atualizada.'});
+    },true);
   }
-
-  if (loading) return <div>Carregando...</div>;
 
   return (
     <div className="space-y-4">
       {notice && (
         <Notice type={notice.type} message={notice.message} onClose={() => setNotice(null)} />
       )}
+
+      {loading && <p role="status">Carregando categorias…</p>}
+      {loadError && <p role="alert" className="text-sm text-red-700">Falha ao carregar categorias: {loadError}</p>}
 
       {/* Create */}
       <div className="border rounded p-4 space-y-2">
@@ -304,7 +237,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
           <button
             className="border rounded px-4 py-2 md:col-span-3"
             onClick={createCategory}
-            disabled={creating}
+            disabled={locked}
             type="button"
           >
             {creating ? 'Criando...' : 'Adicionar'}
@@ -321,7 +254,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             Mostrar arquivadas
           </label>
 
-          <button className="border rounded px-3 py-1" onClick={load} type="button">
+          <button className="border rounded px-3 py-1" onClick={() => void load()} disabled={locked} type="button">
             Recarregar
           </button>
         </div>
@@ -332,7 +265,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         <div className="font-semibold">Categorias ativas</div>
 
         {active.length === 0 ? (
-          <div className="opacity-70">Nenhuma categoria ativa.</div>
+          !loading && !loadError && <div className="opacity-70">Nenhuma categoria ativa.</div>
         ) : (
           <div className="space-y-2">
             {active.map((c) => {
@@ -355,7 +288,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           onChange={(e) => setEditName(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.key === 'Enter') saveEdit(c.id);
-                            if (e.key === 'Escape') cancelEdit();
+                            if (e.key === 'Escape' && !write.current.busy) cancelEdit();
                           }}
                           autoFocus
                         />
@@ -381,7 +314,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'up')}
                       title="Subir"
                       type="button"
-                      disabled={rowBusy || !!editingId}
+                      disabled={locked || !!editingId}
                     >
                       ↑
                     </button>
@@ -390,7 +323,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'down')}
                       title="Descer"
                       type="button"
-                      disabled={rowBusy || !!editingId}
+                      disabled={locked || !!editingId}
                     >
                       ↓
                     </button>
@@ -401,11 +334,11 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-1"
                           onClick={() => saveEdit(c.id)}
                           type="button"
-                          disabled={rowBusy}
+                          disabled={locked}
                         >
                           {rowBusy ? 'Salvando...' : 'Salvar'}
                         </button>
-                        <button className="border rounded px-3 py-1" onClick={cancelEdit} type="button">
+                        <button className="border rounded px-3 py-1" onClick={cancelEdit} disabled={locked} type="button">
                           Cancelar
                         </button>
                       </>
@@ -415,7 +348,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-1"
                           onClick={() => startEdit(c)}
                           type="button"
-                          disabled={!!editingId}
+                          disabled={locked || !!editingId}
                         >
                           Editar
                         </button>
@@ -423,7 +356,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-1"
                           onClick={() => toggleArchive(c)}
                           type="button"
-                          disabled={rowBusy || !!editingId}
+                          disabled={locked || !!editingId}
                         >
                           {rowBusy ? '...' : 'Arquivar'}
                         </button>
@@ -431,7 +364,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-1"
                           onClick={() => setConfirm({ open: true, cat: c })}
                           type="button"
-                          disabled={rowBusy || !!editingId}
+                          disabled={locked || !!editingId}
                         >
                           Excluir
                         </button>
@@ -451,7 +384,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
           <div className="font-semibold">Arquivadas</div>
 
           {archived.length === 0 ? (
-            <div className="opacity-70">Nenhuma categoria arquivada.</div>
+            !loading && !loadError && <div className="opacity-70">Nenhuma categoria arquivada.</div>
           ) : (
             <div className="space-y-2">
               {archived.map((c) => {
@@ -476,7 +409,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         className="border rounded px-3 py-1"
                         onClick={() => toggleArchive(c)}
                         type="button"
-                        disabled={rowBusy || !!editingId}
+                        disabled={locked || !!editingId}
                       >
                         {rowBusy ? '...' : 'Desarquivar'}
                       </button>
@@ -484,7 +417,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         className="border rounded px-3 py-1"
                         onClick={() => setConfirm({ open: true, cat: c })}
                         type="button"
-                        disabled={rowBusy || !!editingId}
+                        disabled={locked || !!editingId}
                       >
                         Excluir
                       </button>

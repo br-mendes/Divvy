@@ -38,3 +38,5 @@ bash tests/db/retire-legacy-transactions.sh
 bash tests/db/restrict-legacy-payment-functions.sh
 
 psql -X -v ON_ERROR_STOP=1 -f tests/db/audit-account-removal.sql
+
+psql -X -v ON_ERROR_STOP=1 -f tests/db/audit-owner-scope.sql

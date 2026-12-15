@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -12,6 +12,7 @@ import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react
 import { POPULAR_BANKS } from '../../lib/constants';
 import { deletePaymentMethod, updatePaymentMethod } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
+import { createMutationGate } from '../../lib/mutationGate';
 
 export default function PaymentMethodsForm() {
   const { user } = useAuth();
@@ -19,6 +20,9 @@ export default function PaymentMethodsForm() {
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
   const [saving, setSaving] = useState(false);
+  const [deletingId, setDeletingId] = useState<string | null>(null);
+  const mutation = useRef(createMutationGate());
+  const busy = saving || deletingId !== null;
   const [editingId, setEditingId] = useState<string | null>(null);
 
   // Form States
@@ -55,7 +59,10 @@ export default function PaymentMethodsForm() {
   };
 
   const handleDelete = async (id: string) => {
-    if (!user || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
+    if (!user || mutation.current.busy || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
+    const finish = mutation.current.begin();
+    if (!finish) return;
+    setDeletingId(id);
     try {
       const { data, error } = await deletePaymentMethod(supabase, id, user.id);
       if (error) throw error;
@@ -64,10 +71,14 @@ export default function PaymentMethodsForm() {
       setMethods(current => current.filter(m => m.id !== id));
     } catch (err: any) {
       toast.error('Erro ao remover: ' + err.message);
+    } finally {
+      finish();
+      setDeletingId(null);
     }
   };
 
   const handleEdit = (method: PaymentMethod) => {
+    if (mutation.current.busy) return;
     setEditingId(method.id);
     setType(method.type);
     
@@ -87,6 +98,7 @@ export default function PaymentMethodsForm() {
   };
 
   const openAddModal = () => {
+    if (mutation.current.busy) return;
     setEditingId(null);
     resetForm();
     setIsModalOpen(true);
@@ -95,6 +107,8 @@ export default function PaymentMethodsForm() {
   const handleSaveMethod = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!user) return;
+    const finish = mutation.current.begin();
+    if (!finish) return;
     setSaving(true);
 
     try {
@@ -139,7 +153,7 @@ export default function PaymentMethodsForm() {
         
         if (error) throw error;
         if (!data) throw new Error('Método não encontrado ou edição não permitida.');
-        setMethods(methods.map(m => m.id === editingId ? data : m));
+        setMethods(current => current.map(m => m.id === editingId ? data : m));
         toast.success('Método atualizado!');
       } else {
         // Create new
@@ -150,7 +164,7 @@ export default function PaymentMethodsForm() {
           .single();
         
         if (error) throw error;
-        setMethods([...methods, data]);
+        setMethods(current => [...current, data]);
         toast.success('Método adicionado!');
       }
 
@@ -160,6 +174,7 @@ export default function PaymentMethodsForm() {
     } catch (err: any) {
       toast.error(err.message);
     } finally {
+      finish();
       setSaving(false);
     }
   };
@@ -187,7 +202,7 @@ export default function PaymentMethodsForm() {
           <CreditCard size={24} className="text-brand-600" />
           Métodos de Pagamento
         </h2>
-        <Button size="sm" onClick={openAddModal}>
+        <Button size="sm" onClick={openAddModal} disabled={busy}>
           <Plus size={16} className="mr-1" /> Adicionar
         </Button>
       </div>
@@ -221,14 +236,14 @@ export default function PaymentMethodsForm() {
               </div>
               <div className="flex items-center gap-2">
                 <button 
-                  onClick={() => handleEdit(method)} 
+                  onClick={() => handleEdit(method)} disabled={busy}
                   className="p-2 text-gray-400 hover:text-brand-600 hover:bg-brand-50 dark:hover:bg-brand-900/20 rounded-lg transition-colors"
                   title="Editar"
                 >
                   <Pencil size={16} />
                 </button>
                 <button 
-                  onClick={() => handleDelete(method.id)} 
+                  onClick={() => handleDelete(method.id)} disabled={busy} aria-busy={deletingId === method.id}
                   className="p-2 text-gray-400 hover:text-red-500 hover:bg-red-50 dark:hover:bg-red-900/20 rounded-lg transition-colors"
                   title="Excluir"
                 >
@@ -240,7 +255,7 @@ export default function PaymentMethodsForm() {
         )}
       </div>
 
-      <Modal isOpen={isModalOpen} onClose={() => setIsModalOpen(false)} title={editingId ? "Editar Método" : "Adicionar Método"}>
+      <Modal isOpen={isModalOpen} onClose={() => { if (!mutation.current.busy) setIsModalOpen(false); }} title={editingId ? "Editar Método" : "Adicionar Método"}>
         <form onSubmit={handleSaveMethod} className="space-y-4">
           <div className="flex p-1 bg-gray-100 dark:bg-dark-700 rounded-lg mb-4">
             <button
@@ -307,8 +322,8 @@ export default function PaymentMethodsForm() {
           )}
 
           <div className="flex justify-end gap-3 pt-4">
-            <Button type="button" variant="outline" onClick={() => setIsModalOpen(false)}>Cancelar</Button>
-            <Button type="submit" isLoading={saving}>
+            <Button type="button" variant="outline" disabled={busy} onClick={() => setIsModalOpen(false)}>Cancelar</Button>
+            <Button type="submit" disabled={busy} isLoading={saving}>
                 {editingId ? 'Salvar Alterações' : 'Adicionar'}
             </Button>
           </div>
