@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useMemo, useRef, useState } from 'react';
+import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readCollection } from '@/lib/collectionRead';
 import { matchesRecordedDecision, type RequestDecision } from '@/lib/requestDecision';
 import { useCollectionRead } from './useCollectionRead';
-import { filterRequestHistory, requestHistoryDate, requestStatusLabels, type RequestStatus } from '@/lib/requestHistoryPresentation';
+import { filterRequestHistory, matchesRequestSearch, requestHistoryDate, requestStatusLabels, type RequestStatus } from '@/lib/requestHistoryPresentation';
 import { Notice } from '@/components/common/Notice';
 
 type ReqRow = {
@@ -18,7 +18,14 @@ type ReqRow = {
   createdat: string;
 };
 
-export function RequestsPanel({ divvyId, members }: { divvyId: string; members: any[] }) {
+type Props = { divvyId: string; members: { userid?: string; email?: string | null }[] };
+type DecisionDraft = { id: string; action: 'approve' | 'reject' };
+
+export function RequestsPanel(props: Props) {
+  return <GroupedRequestsPanel key={props.divvyId} {...props} />;
+}
+
+function GroupedRequestsPanel({ divvyId, members }: Props) {
   const { state, reload } = useCollectionRead<ReqRow>(
     `/api/groups/${divvyId}/requests`, 'requests', 'No requests table found.', { divvyId },
   );
@@ -27,39 +34,95 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
   );
   const [busyId, setBusyId] = useState<string | null>(null);
   const sending = useRef(false);
-  const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set());
+  const [unconfirmed, setUnconfirmed] = useState<ReadonlyMap<string, RequestDecision>>(() => new Map());
+  const [verified, setVerified] = useState<ReadonlySet<string>>(() => new Set());
+  const [draft, setDraft] = useState<DecisionDraft | null>(null);
+  const [query, setQuery] = useState('');
+  const [checking, setChecking] = useState(false);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const reviewTrigger = useRef<HTMLButtonElement>(null);
+  const listHeading = useRef<HTMLHeadingElement>(null);
+  const searchId = useId();
+  const reviewId = useId();
+  useEffect(() => { if (draft) reviewHeading.current?.focus(); }, [draft]);
 
   const statusId = useId();
   const [filter, setFilter] = useState<{ groupId: string; status: RequestStatus | 'all' }>({groupId: divvyId, status: 'all'});
   const selected = filter.groupId === divvyId ? filter.status : 'all';
   const rows = state.kind === 'ready' ? state.rows : [];
-  const visible = filterRequestHistory(rows, selected);
 
   const emailById = useMemo(() => {
     const m = new Map<string, string>();
-    (members ?? []).forEach((x: any) => m.set(x.userid, x.email));
+    (members ?? []).forEach(x => { if (x.userid && x.email?.trim()) m.set(x.userid, x.email); });
     return m;
   }, [members]);
 
+  const visible = filterRequestHistory(rows, selected).filter(row => matchesRequestSearch(query, [
+    emailById.get(row.requested_by), emailById.get(row.target_userid), row.reason,
+  ]));
+
+  function checkRecordedHistory() {
+    return readCollection<ReqRow>(
+      `/api/groups/${divvyId}/requests`, 'requests', new AbortController().signal,
+      'No requests table found.', { divvyId },
+    );
+  }
+
+  async function recheckDecisions() {
+    if (sending.current || !unconfirmed.size) return;
+    sending.current = true;
+    setChecking(true);
+    setNotice(null);
+    try {
+      const result = await checkRecordedHistory();
+      if (result?.kind !== 'ready') throw new Error();
+      const confirmed = [...unconfirmed].filter(([id, decision]) => matchesRecordedDecision(result.rows, id, decision));
+      setVerified(previous => new Set([...previous, ...confirmed.map(([id]) => id)]));
+      setUnconfirmed(previous => {
+        const next = new Map(previous);
+        confirmed.forEach(([id]) => next.delete(id));
+        return next;
+      });
+      setNotice({type:'info',message: confirmed.length
+        ? `${confirmed.length} de ${unconfirmed.size} decisões conferidas no histórico. Nenhuma decisão foi reenviada.`
+        : 'Nenhuma das decisões pendentes de conferência foi confirmada no histórico. Nada foi reenviado.'});
+    } catch {
+      setNotice({type:'error',message:'Não foi possível conferir o histórico agora. Nenhuma decisão foi reenviada.'});
+    } finally {
+      sending.current = false;
+      setChecking(false);
+      reload();
+    }
+  }
+
+  function cancelReview() {
+    const trigger = reviewTrigger.current;
+    setDraft(null);
+    requestAnimationFrame(() => {
+      if (trigger?.isConnected && !trigger.disabled) trigger.focus();
+      else listHeading.current?.focus();
+    });
+  }
+
   async function decide(id: string, action: 'approve' | 'reject') {
-    if (sending.current || unconfirmed.has(id) || state.kind !== 'ready' ||
+    if (sending.current || unconfirmed.has(id) || verified.has(id) || state.kind !== 'ready' ||
         !state.rows.some(row => row?.id === id && row.status === 'pending')) return;
-    if (!window.confirm(action === 'approve' ? 'Aprovar esta solicitação? A aprovação pode remover o membro do grupo.' : 'Rejeitar esta solicitação?')) return;
+    if (!draft || draft.id !== id || draft.action !== action) return;
+    setDraft(null);
+    listHeading.current?.focus();
     sending.current = true;
     setBusyId(id);
     setNotice(null);
     const decision: RequestDecision = action === 'approve' ? 'approved' : 'rejected';
     try {
       await fetch(`/api/groups/${divvyId}/requests/${id}/${action}`, { method: 'POST' }).catch(() => null);
-      const result = await readCollection<ReqRow>(
-        `/api/groups/${divvyId}/requests`, 'requests', new AbortController().signal,
-        'No requests table found.', { divvyId },
-      );
+      const result = await checkRecordedHistory();
       if (result?.kind !== 'ready' || !matchesRecordedDecision(result.rows, id, decision)) throw new Error();
+      setVerified(previous => new Set(previous).add(id));
       setNotice({ type: 'info', message: decision === 'approved'
         ? 'A solicitação consta como aprovada.' : 'A solicitação consta como rejeitada.' });
     } catch {
-      setUnconfirmed(previous => new Set(previous).add(id));
+      setUnconfirmed(previous => new Map(previous).set(id, decision));
       setNotice({ type: 'error', message: 'Não foi possível confirmar a decisão. Confira o pedido e os integrantes antes de tentar novamente.' });
     } finally {
       reload();
@@ -73,13 +136,18 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
       {notice && <Notice type={notice.type} message={notice.message} onClose={() => setNotice(null)} />}
 
       <div className="border rounded p-4 space-y-2">
-        <div className="font-semibold">Solicitações</div>
+        <h2 ref={listHeading} tabIndex={-1} className="font-semibold">Solicitações</h2>
         <div className="text-sm opacity-70">
           Acompanhe os pedidos pendentes e consulte as decisões anteriores.
         </div>
-        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || busyId !== null}>
+        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || busyId !== null || !!draft || checking}>
           Recarregar
         </button>
+        {unconfirmed.size > 0 && <div className="space-y-1">
+          <p className="text-sm">Há decisões aguardando conferência. A consulta não grava nem reenvia uma decisão.</p>
+          <button type="button" className="rounded border px-3 py-1" disabled={busyId !== null || !!draft || checking}
+            onClick={() => void recheckDecisions()}>{checking ? 'Conferindo…' : 'Conferir decisões no histórico'}</button>
+        </div>}
       </div>
 
       {state.kind === 'loading' ? (
@@ -92,15 +160,23 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
         <div className="opacity-70">Nenhuma solicitação.</div>
       ) : (
         <div className="space-y-2">
+          <div className="flex flex-wrap items-end gap-2 text-sm">
+            <div>
+              <label htmlFor={searchId} className="block">Buscar solicitações</label>
+              <input id={searchId} type="search" value={query} placeholder="Solicitante, membro ou motivo"
+                onChange={event => setQuery(event.currentTarget.value)} disabled={!!draft} className="w-full rounded border bg-transparent px-2 py-1" />
+            </div>
+            {query && <button type="button" className="rounded border px-2 py-1" disabled={!!draft} onClick={() => setQuery('')}>Limpar busca</button>}
+          </div>
           <div className="flex flex-wrap items-center gap-2 text-sm">
             <label htmlFor={statusId}>Status da solicitação</label>
-            <select id={statusId} value={selected} onChange={event => setFilter({ groupId: divvyId, status: event.target.value as RequestStatus | 'all' })} className="rounded border bg-transparent px-2 py-1">
+            <select id={statusId} value={selected} disabled={!!draft} onChange={event => setFilter({ groupId: divvyId, status: event.target.value as RequestStatus | 'all' })} className="rounded border bg-transparent px-2 py-1">
               <option value="all">Todos</option>
               {(Object.keys(requestStatusLabels) as RequestStatus[]).map(status => <option key={status} value={status}>{requestStatusLabels[status]}</option>)}
             </select>
             <span role="status">{visible.length} de {rows.length} solicitações exibidas.</span>
           </div>
-          {!visible.length && <p>Nenhuma solicitação corresponde ao status selecionado.</p>}
+          {!visible.length && <p>Nenhuma solicitação corresponde à busca e ao status selecionados.</p>}
           {visible.map((r) => (
 
             <div key={r.id} className="border rounded p-3 flex flex-wrap items-center justify-between gap-3">
@@ -117,21 +193,36 @@ export function RequestsPanel({ divvyId, members }: { divvyId: string; members: 
                 </div>
               </div>
 
-              {r.status === 'pending' ? (
-                <div className="flex items-center gap-2">
+              {r.status === 'pending' && draft?.id === r.id ? (
+                <form aria-labelledby={reviewId} className="w-full space-y-2 rounded border p-3"
+                  onSubmit={event => {event.preventDefault(); void decide(draft.id, draft.action);}}>
+                  <h3 id={reviewId} ref={reviewHeading} tabIndex={-1} className="font-semibold">{draft.action === 'approve' ? 'Revisar aprovação' : 'Revisar rejeição'}</h3>
+                  <p className="break-words text-sm">Membro indicado: <b>{emailById.get(r.target_userid) ?? 'Não identificado na lista atual'}</b>.</p>
+                  <p className="text-sm">{draft.action === 'approve' ? 'A aprovação pode remover esse membro do grupo.' : 'A rejeição não aprova a remoção desse membro.'}</p>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" className="rounded border px-3 py-1" onClick={cancelReview}>Cancelar revisão</button>
+                    <button type="submit" className="rounded border px-3 py-1">{draft.action === 'approve' ? 'Confirmar aprovação' : 'Confirmar rejeição'}</button>
+                  </div>
+                </form>
+              ) : r.status === 'pending' && verified.has(r.id) ? (
+                <p className="text-sm">Decisão conferida. Recarregue para atualizar a situação exibida.</p>
+              ) : r.status === 'pending' && unconfirmed.has(r.id) ? (
+                <p className="text-sm">Decisão não confirmada. Confira o histórico antes de tomar outra ação.</p>
+              ) : r.status === 'pending' ? (
+                <div className="flex flex-wrap items-center gap-2">
                   <button
                     className="border rounded px-3 py-1"
                     type="button"
-                    disabled={busyId !== null || unconfirmed.has(r.id)}
-                    onClick={() => decide(r.id, 'approve')}
+                    disabled={busyId !== null || !!draft || checking}
+                    onClick={event => {reviewTrigger.current = event.currentTarget; setDraft({id:r.id,action:'approve'});}}
                   >
-                    {busyId === r.id ? '...' : 'Aprovar'}
+                    {busyId === r.id ? 'Registrando…' : 'Aprovar'}
                   </button>
                   <button
                     className="border rounded px-3 py-1"
                     type="button"
-                    disabled={busyId !== null || unconfirmed.has(r.id)}
-                    onClick={() => decide(r.id, 'reject')}
+                    disabled={busyId !== null || !!draft || checking}
+                    onClick={event => {reviewTrigger.current = event.currentTarget; setDraft({id:r.id,action:'reject'});}}
                   >
                     Rejeitar
                   </button>

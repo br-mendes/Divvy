@@ -15,3 +15,11 @@ export function requestHistoryDate(value: string | null | undefined) {
   const timestamp = value ? Date.parse(value) : NaN;
   return Number.isFinite(timestamp) ? requestDate.format(timestamp) : null;
 }
+
+export function matchesRequestSearch(query: string, fields: readonly (string | null | undefined)[]) {
+  const normalize = (value: string) => value.toLocaleLowerCase('pt-BR').normalize('NFD').replace(/\p{M}/gu, '');
+  const terms = normalize(query).split(/\s+/).filter(Boolean);
+  if (!terms.length) return true;
+  const text = normalize(fields.filter(Boolean).join(' '));
+  return terms.every(term => text.includes(term));
+}

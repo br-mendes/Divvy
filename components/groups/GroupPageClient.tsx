@@ -28,6 +28,7 @@ import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, expenseCsvPeriodLabel, exportPeriod } from '@/lib/expenseCsv';
 import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
 import { ExpenseSplitDetails } from './ExpenseSplitDetails';
+import { ExpenseAttachments } from './ExpenseAttachments';
 import { useCollectionRead } from './useCollectionRead';
 import { readGroupOverview, type GroupOverview } from '@/lib/groupOverview';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -421,6 +422,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                   </div>
                   </div>
                   {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId} />}
+                  <ExpenseAttachments key={JSON.stringify([divvyId, e.id])} divvyId={divvyId} expenseId={e.id} />
                 </article>
                 );
               })}

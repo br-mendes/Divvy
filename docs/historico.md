@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Comprovantes, solicitações e painel
+
+O PR #142 foi publicado nos dois domínios, sem alterações no DNS ou no
+banco; a branch temporária foi removida. O [bloco seguinte](bloco-anexos-solicitacoes-painel.md)
+habilita a consulta de comprovantes existentes e melhora as solicitações
+e a navegação no painel sem alterar permissões.
+
 ## 15/12/2026 — Mega bloco de acesso e conta
 
 O PR #141 foi publicado nos dois domínios sem migração e a branch
