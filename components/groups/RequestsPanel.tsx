@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { readCollection } from '@/lib/collectionRead';
-import { matchesRecordedDecision, type RequestDecision } from '@/lib/requestDecision';
+import { matchesRecordedDecision, recordedFinalRequestStatus, type RequestDecision } from '@/lib/requestDecision';
 import { useCollectionRead } from './useCollectionRead';
 import { filterRequestHistory, matchesRequestSearch, requestHistoryDate, requestStatusLabels, type RequestStatus } from '@/lib/requestHistoryPresentation';
 import { Notice } from '@/components/common/Notice';
@@ -76,16 +76,24 @@ function GroupedRequestsPanel({ divvyId, members }: Props) {
     try {
       const result = await checkRecordedHistory();
       if (result?.kind !== 'ready') throw new Error();
-      const confirmed = [...unconfirmed].filter(([id, decision]) => matchesRecordedDecision(result.rows, id, decision));
-      setVerified(previous => new Set([...previous, ...confirmed.map(([id]) => id)]));
+      const resolved = [...unconfirmed].flatMap(([id, decision]) => {
+        const status = recordedFinalRequestStatus(result.rows, id);
+        return status ? [{id, status, expected: decision}] : [];
+      });
+      const different = resolved.filter(item => item.status !== item.expected);
+      setVerified(previous => new Set([...previous, ...resolved.map(item => item.id)]));
       setUnconfirmed(previous => {
         const next = new Map(previous);
-        confirmed.forEach(([id]) => next.delete(id));
+        resolved.forEach(item => next.delete(item.id));
         return next;
       });
-      setNotice({type:'info',message: confirmed.length
-        ? `${confirmed.length} de ${unconfirmed.size} decisões conferidas no histórico. Nenhuma decisão foi reenviada.`
-        : 'Nenhuma das decisões pendentes de conferência foi confirmada no histórico. Nada foi reenviado.'});
+      const outcome = resolved.length
+        ? `${resolved.length} de ${unconfirmed.size} solicitações já constam como encerradas no histórico.`
+        : 'O histórico ainda não confirmou o encerramento das solicitações consultadas.';
+      const detail = different.length
+        ? ' A decisão registrada não foi a solicitada nestes casos: ' + different.map(item => requestStatusLabels[item.status]).join(', ') + '.'
+        : '';
+      setNotice({type:'info',message: outcome + detail + ' Nenhuma decisão foi reenviada.'});
     } catch {
       setNotice({type:'error',message:'Não foi possível conferir o histórico agora. Nenhuma decisão foi reenviada.'});
     } finally {

@@ -26,6 +26,8 @@ import { filterListedExpenses, listedExpenseCategoryOptions } from '@/lib/expens
 import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
 import { EXPENSE_CARD_BATCH, expenseCardWindow, expenseLockFilter, expenseMonthlyBreakdown,
   listExpenseLock, lockedExpenseRows, type ExpenseLockFilter } from '@/lib/expenseListInspection';
+import { EMPTY_AMOUNT_BOUNDS, EMPTY_AMOUNT_DRAFT, filterListedExpenseAmounts, readExpenseAmountBounds,
+  type ExpenseAmountBounds, type ExpenseAmountDraft } from '@/lib/expenseAmountFilter';
 import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { readGroupPeriodQuery } from '@/lib/groupPeriod';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
@@ -115,6 +117,31 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const categoryScope = divvyId + '|' + expensesParams.toString();
   const [expenseLock, setExpenseLock] = React.useState<{ scope: string; value: ExpenseLockFilter }>({scope: categoryScope, value: 'all'});
   const [expenseWindow, setExpenseWindow] = React.useState({scope: '', limit: EXPENSE_CARD_BATCH});
+  const expenseRangeId = React.useId();
+  const minAmountInput = React.useRef<HTMLInputElement>(null);
+  const maxAmountInput = React.useRef<HTMLInputElement>(null);
+  const [expenseRange, setExpenseRange] = React.useState<{
+    scope: string; draft: ExpenseAmountDraft; applied: ExpenseAmountBounds;
+    error?: { message: string; field: keyof ExpenseAmountDraft };
+  }>({scope: categoryScope, draft: EMPTY_AMOUNT_DRAFT, applied: EMPTY_AMOUNT_BOUNDS});
+  const amountRange = expenseRange.scope === categoryScope ? expenseRange
+    : {scope: categoryScope, draft: EMPTY_AMOUNT_DRAFT, applied: EMPTY_AMOUNT_BOUNDS};
+  function changeAmountDraft(field: keyof ExpenseAmountDraft, value: string) {
+    setExpenseRange({...amountRange, draft: {...amountRange.draft, [field]: value}, error: undefined});
+  }
+  function applyExpenseRange(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const result = readExpenseAmountBounds(amountRange.draft);
+    if ('error' in result && result.error && result.field) {
+      setExpenseRange({...amountRange, error: {message: result.error, field: result.field}});
+      (result.field === 'minimum' ? minAmountInput : maxAmountInput).current?.focus();
+    } else if (result.bounds) {
+      setExpenseRange({...amountRange, applied: result.bounds, error: undefined});
+    }
+  }
+  function clearExpenseRange() {
+    setExpenseRange({scope: categoryScope, draft: EMPTY_AMOUNT_DRAFT, applied: EMPTY_AMOUNT_BOUNDS});
+  }
   const expenseCards = React.useRef<HTMLDivElement>(null);
   const nextExpenseFocus = React.useRef<number | null>(null);
   const [expensePayerFilter, setExpensePayerFilter] = React.useState({scope: categoryScope, value: ''});
@@ -239,14 +266,19 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     && payerOptions.some(option => option.value === expensePayerFilter.value) ? expensePayerFilter.value : '';
   const expenseOrdering = expenseOrder.groupId === divvyId ? expenseOrder.value : 'original';
   const lockFilter = expenseLock.scope === categoryScope ? expenseLock.value : 'all';
-  const hasExpenseFilters = Boolean(expenseQuery.trim() || expenseCategory || expensePayer || lockFilter !== 'all');
+  const { minimum: minimumCents, maximum: maximumCents } = amountRange.applied;
+  const usesAmountRange = minimumCents !== null || maximumCents !== null;
+  const hasExpenseFilters = Boolean(expenseQuery.trim() || expenseCategory || expensePayer || lockFilter !== 'all' || usesAmountRange ||
+    amountRange.draft.minimum || amountRange.draft.maximum);
   const { rows: matchingExpenses, subtotal: expenseSubtotal } = React.useMemo(() => expenseListView(
     expenseState.kind === 'ready'
-      ? lockedExpenseRows(filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory), lockFilter) : [],
+      ? filterListedExpenseAmounts(lockedExpenseRows(
+        filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory), lockFilter,
+      ), {minimum: minimumCents, maximum: maximumCents}) : [],
     expensePayer, expenseOrdering,
-  ), [expenseState, expenseQuery, emailByUserId, expenseCategory, expensePayer, expenseOrdering, lockFilter]);
+  ), [expenseState, expenseQuery, emailByUserId, expenseCategory, expensePayer, expenseOrdering, lockFilter, minimumCents, maximumCents]);
   const expenseBreakdown = React.useMemo(() => expenseMonthlyBreakdown(matchingExpenses), [matchingExpenses]);
-  const expenseWindowScope = JSON.stringify([categoryScope, expenseQuery, expenseCategory, expensePayer, expenseOrdering, lockFilter]);
+  const expenseWindowScope = JSON.stringify([categoryScope, expenseQuery, expenseCategory, expensePayer, expenseOrdering, lockFilter, minimumCents, maximumCents]);
   const visibleExpenseCards = expenseCardWindow(matchingExpenses, expenseWindowScope, expenseWindow);
   React.useEffect(() => {
     const index = nextExpenseFocus.current;
@@ -455,8 +487,46 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                       setExpenseCategoryFilter({scope: categoryScope, value: ''});
                       setExpensePayerFilter({scope: categoryScope, value: ''});
                       setExpenseLock({scope: categoryScope, value: 'all'});
+                      clearExpenseRange();
                     }}>Limpar filtros da lista</button>}
                 </div>
+                <form onSubmit={applyExpenseRange} className="space-y-2 rounded border border-gray-200 p-2 text-sm">
+                  <fieldset className="flex flex-wrap items-end gap-2">
+                    <legend className="font-medium">Faixa de valor</legend>
+                    <label className="block">Valor mínimo (R$)
+                      <input className="mt-1 block w-full max-w-40 rounded border px-3 py-2" ref={minAmountInput}
+                        inputMode="decimal" autoComplete="off" placeholder="Ex.: 25,00"
+                        aria-invalid={amountRange.error?.field === 'minimum'}
+                        aria-describedby={expenseRangeId + '-help' + (amountRange.error?.field === 'minimum' ? ' ' + expenseRangeId + '-error' : '')}
+                        value={amountRange.draft.minimum}
+                        onChange={event => changeAmountDraft('minimum', event.currentTarget.value)} />
+                    </label>
+                    <label className="block">Valor máximo (R$)
+                      <input className="mt-1 block w-full max-w-40 rounded border px-3 py-2" ref={maxAmountInput}
+                        inputMode="decimal" autoComplete="off" placeholder="Ex.: 100,00"
+                        aria-invalid={amountRange.error?.field === 'maximum'}
+                        aria-describedby={expenseRangeId + '-help' + (amountRange.error?.field === 'maximum' ? ' ' + expenseRangeId + '-error' : '')}
+                        value={amountRange.draft.maximum}
+                        onChange={event => changeAmountDraft('maximum', event.currentTarget.value)} />
+                    </label>
+                    <button type="submit" className="rounded border px-3 py-2">Aplicar faixa</button>
+                    {usesAmountRange && <button type="button" className="rounded border px-3 py-2" onClick={() => {
+                      clearExpenseRange();
+                      minAmountInput.current?.focus();
+                    }}>Remover faixa</button>}
+                  </fieldset>
+                  <p id={expenseRangeId + '-help'} className="text-xs text-gray-600">
+                    Preencha um ou ambos os limites. Os limites são inclusivos; despesas sem valor válido não entram na faixa.
+                  </p>
+                  {amountRange.error && <p id={expenseRangeId + '-error'} role="alert" className="text-red-700">
+                    {amountRange.error.message} A faixa aplicada não mudou.
+                  </p>}
+                  {usesAmountRange && <p role="status">
+                    Faixa aplicada: {minimumCents === null ? 'até ' + formatExpenseAmount(maximumCents!)
+                      : maximumCents === null ? 'a partir de ' + formatExpenseAmount(minimumCents)
+                      : formatExpenseAmount(minimumCents) + ' a ' + formatExpenseAmount(maximumCents)}.
+                  </p>}
+                </form>
                 <p id="expense-list-search-help" className="text-xs text-gray-600">
                   Os filtros e a ordem valem só nesta lista. O período selecionado e o CSV não mudam.
                 </p>
