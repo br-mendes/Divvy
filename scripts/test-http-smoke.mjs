@@ -94,6 +94,12 @@ try {
     await response.text();
   }
 
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    const legacyExpenses = await fetch(base + '/api/expenses', { method, redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    assert.equal(legacyExpenses.status, 404, 'Retired legacy expenses must not return a false success');
+    await legacyExpenses.text();
+  }
+
   const oldTestPage = await request('/test-email');
   assert.equal(oldTestPage.status, 404, 'The public email test page was retired');
   await oldTestPage.text();
