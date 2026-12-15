@@ -16,6 +16,14 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Revisão de períodos, comprovantes e perfil
+
+O PR #147 foi publicado nos dois domínios com as três migrações aplicadas
+e os métodos do perfil e comprovantes ativados. A branch temporária foi
+removida. O [lote seguinte](revisao-periodos-comprovantes-perfil.md)
+melhora a conferência de períodos, a consulta de comprovantes e o formulário de
+métodos de pagamento, sem mudar o banco nem permissões.
+
 ## 15/12/2026 — Fluxos financeiros e controles internos
 
 O PR #146 foi publicado nos dois domínios. Seu sucessor prepara

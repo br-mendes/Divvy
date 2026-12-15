@@ -1,4 +1,31 @@
-export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null; legacy?: true };
+export type ExpenseAttachmentRow = { id: string; label: string; sizebytes: number | null; legacy?: true; kind?: AttachmentKind; createdAt?: string };
+
+export type AttachmentKind = 'pdf' | 'image' | 'other';
+const imageTypes = new Set(['image/jpeg','image/png','image/webp','image/gif','image/avif']);
+const dateDisplay = new Intl.DateTimeFormat('pt-BR', {dateStyle:'short',timeStyle:'short',timeZone:'America/Sao_Paulo'});
+
+function attachmentKind(value: unknown): AttachmentKind | undefined {
+  if (typeof value !== 'string' || !value.trim()) return undefined;
+  const mime=value.trim().toLowerCase();
+  return mime==='application/pdf'?'pdf':imageTypes.has(mime)?'image':'other';
+}
+
+export function attachmentDate(value: unknown) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:[zZ]|[+-]\d{2}(?::?\d{2})?)?$/.test(value)) return null;
+  const iso=value.replace(' ','T').replace(/([+-]\d{2})$/, '$1:00');
+  if (!/Z$|[+-]\d{2}:?\d{2}$/i.test(iso)) return null;
+  const sourceDay=new Date(iso.slice(0,10)+'T00:00:00Z');
+  if (!Number.isFinite(sourceDay.valueOf()) || sourceDay.toISOString().slice(0,10)!==iso.slice(0,10)) return null;
+  const time=Date.parse(iso);
+  return Number.isFinite(time)?dateDisplay.format(time):null;
+}
+
+const searchable=(s:string)=>s.normalize('NFD').replace(/\p{M}/gu,'').toLocaleLowerCase('pt-BR');
+export function filterAttachments(rows: ExpenseAttachmentRow[], query: string, type: 'all' | AttachmentKind) {
+  const terms=searchable(query).trim().split(/\s+/).filter(Boolean);
+  return rows.filter(row=>(type==='all'||type===(row.kind??'other'))
+    && terms.every(term=>searchable(row.label).includes(term)));
+}
 
 export function expenseAttachmentRows(items: unknown, groupId: string, expenseId: string): ExpenseAttachmentRow[] | null {
   if (!Array.isArray(items)) return null;
@@ -12,9 +39,13 @@ export function expenseAttachmentRows(items: unknown, groupId: string, expenseId
     if ((!legacy && row.bucket !== 'expense-attachments') ||
         !row.path.startsWith(legacy ? 'divvy/' + prefix : prefix)) return null;
     ids.add(row.id);
+    const kind=attachmentKind(row.mimetype);
+    const createdAt=attachmentDate(row.createdat);
     rows.push({
       id: row.id,
       ...(legacy ? { legacy: true as const } : {}),
+      ...(kind ? {kind} : {}),
+      ...(createdAt ? {createdAt} : {}),
       label: typeof row.filename === 'string' && row.filename.trim() ? row.filename : 'Comprovante',
       sizebytes: Number.isSafeInteger(row.sizebytes) && row.sizebytes >= 0 ? row.sizebytes : null,
     });
