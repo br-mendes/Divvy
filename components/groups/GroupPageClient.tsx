@@ -27,6 +27,7 @@ import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } f
 import { EXPENSE_CARD_BATCH, expenseCardWindow, expenseLockFilter, expenseMonthlyBreakdown,
   listExpenseLock, lockedExpenseRows, type ExpenseLockFilter } from '@/lib/expenseListInspection';
 import { formatExpenseAmount } from '@/lib/expenseAmountInput';
+import { readGroupPeriodQuery } from '@/lib/groupPeriod';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, expenseCsvPeriodLabel } from '@/lib/expenseCsv';
 import { GroupCsvDownloadError, readGroupCsvDownload } from '@/lib/groupCsvDownload';
@@ -110,11 +111,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const allowNew = Boolean(group && !group.isarchived);
 
   const [expenseSearch, setExpenseSearch] = React.useState({groupId: divvyId, text: ''});
-  const expensesParams = new URLSearchParams();
-  for (const key of ['from', 'to']) {
-    const value = searchParams.get(key);
-    if (value) expensesParams.set(key, value);
-  }
+  const {params:expensesParams,issue:expensesPeriodIssue} = readGroupPeriodQuery(searchParams);
   const categoryScope = divvyId + '|' + expensesParams.toString();
   const [expenseLock, setExpenseLock] = React.useState<{ scope: string; value: ExpenseLockFilter }>({scope: categoryScope, value: 'all'});
   const [expenseWindow, setExpenseWindow] = React.useState({scope: '', limit: EXPENSE_CARD_BATCH});
@@ -124,7 +121,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const [expenseOrder, setExpenseOrder] = React.useState<{groupId: string; value: ExpenseSort}>({groupId: divvyId, value: 'original'});
   const [expenseCategoryFilter, setExpenseCategoryFilter] = React.useState({scope: categoryScope, value: ''});
   const { state: expenseState, reload: reloadExpenses } = useCollectionRead<Expense>(
-    group && tab === 'expenses' ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
+    group && tab === 'expenses' && !expensesPeriodIssue ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
     'expenses',
   );
 
@@ -331,7 +328,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
           <label>Até <input aria-describedby={exportScopeId} type="date" value={exportDates.to}
             onChange={event=>setExportDates({...exportDates,to:event.currentTarget.value})} className="rounded border p-2" /></label>
         </fieldset>}
-        <p id={exportScopeId}>{exportDateError??('CSV: '+expenseCsvPeriodLabel(chosenPeriod)+'.')} O arquivo inclui todas as despesas do intervalo, sem aplicar busca, categoria, pagador ou ordenação da tela.</p>
+        <p id={exportScopeId}>{(exportScope==='screen'?expensesPeriodIssue:null)??exportDateError??('CSV: '+expenseCsvPeriodLabel(chosenPeriod)+'.')} O arquivo inclui todas as despesas do intervalo, sem aplicar busca, categoria, pagador ou ordenação da tela.</p>
         {downloadName&&<details className="text-sm">
           <summary className="cursor-pointer underline">Ver nome do arquivo CSV</summary>
           <p className="break-all">{downloadName}</p>
@@ -384,12 +381,14 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
         <section className="space-y-4 rounded-lg border border-gray-200 bg-white p-6">
           <div className="flex items-center justify-between">
             <h2 className="text-lg font-semibold text-gray-900">Despesas</h2>
-            <button className="border rounded px-3 py-1" onClick={reloadExpenses} type="button" disabled={expenseState.kind === 'loading'}>
+            <button className="border rounded px-3 py-1" onClick={reloadExpenses} type="button" disabled={Boolean(expensesPeriodIssue)||expenseState.kind === 'loading'}>
               Recarregar
             </button>
           </div>
 
-          {expenseState.kind === 'loading' ? (
+          {expensesPeriodIssue ? (
+            <p className="text-sm text-red-700">A lista não foi carregada para não mostrar despesas de outro intervalo. <a className="underline" href="#filtro-periodo">Corrigir o período</a>.</p>
+          ) : expenseState.kind === 'loading' ? (
             <div role="status" className="text-sm text-gray-600">Carregando despesas…</div>
           ) : expenseState.kind !== 'ready' ? (
             <div role="alert">Não foi possível carregar as despesas. Clique em Recarregar.</div>

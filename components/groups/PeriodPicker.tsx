@@ -12,7 +12,7 @@ const presets = [
 ];
 
 export function PeriodPicker() {
-  const { from, to, setPeriod } = useGroupPeriod();
+  const { from, to, issue, setPeriod } = useGroupPeriod();
   const [reset, resetDraft] = useReducer((n: number) => n + 1, 0);
 
   const [today, setToday] = useState<string | null>(null);
@@ -27,12 +27,12 @@ export function PeriodPicker() {
   const indicatorDay = today ? new Date(today + 'T12:00:00Z') : null;
 
   return (
-    <fieldset className="border rounded p-3 space-y-2">
+    <fieldset id="filtro-periodo" className="border rounded p-3 space-y-2">
       <legend className="px-1 font-semibold">Período</legend>
       <div className="flex flex-wrap gap-2">
         {presets.map((p) => {
           const marker = indicatorDay ? p.range(indicatorDay) : null;
-          const pressed = marker ? from === marker.from && to === marker.to : p.label === 'Tudo' && !from && !to;
+          const pressed = !issue && (marker ? from === marker.from && to === marker.to : p.label === 'Tudo' && !from && !to);
           return (
           <button
             key={p.label}
@@ -52,9 +52,10 @@ export function PeriodPicker() {
           );
         })}
       </div>
-      <PeriodFields key={JSON.stringify([from, to, reset])} from={from} to={to} setPeriod={setPeriod} />
+      {issue&&<p role="alert" className="text-sm text-red-700">{issue} Ajuste as datas ou escolha um atalho.</p>}
+      <PeriodFields key={JSON.stringify([from, to, issue, reset])} from={from} to={to} setPeriod={setPeriod} />
       <div role="status" className="text-xs opacity-70">
-        Aplicado: <b>{groupAppliedPeriodLabel(from, to)}</b>. Atalhos pelo horário de Brasília.
+        Aplicado: <b>{issue?'Nenhum período válido':groupAppliedPeriodLabel(from, to)}</b>. Atalhos pelo horário de Brasília.
       </div>
     </fieldset>
   );

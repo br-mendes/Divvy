@@ -5,6 +5,7 @@ import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
 import { countBalanceKinds, searchBalanceParticipants } from '@/lib/balanceParticipantView';
+import { readGroupPeriodQuery } from '@/lib/groupPeriod';
 import { readBalanceListing } from '@/lib/balanceListing';
 import { orderBalanceRows, unfilteredBalanceQuery, type BalanceSort } from '@/lib/balancePanelView';
 import { balanceCalculatedAt, balancePresentation, balanceCurrency, filterBalanceMembers, type BalanceFilter } from '@/lib/balancePresentation';
@@ -18,8 +19,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const [loading, setLoading] = useState(true);
 
   const params = useSearchParams();
-  const from = params.get('from') || '';
-  const to = params.get('to') || '';
+  const {from,to,issue:periodIssue}=readGroupPeriodQuery(params);
   const [error, setError] = useState('');
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
   const [balanceSort, setBalanceSort] = useState<BalanceSort>('original');
@@ -31,14 +31,14 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
     const controller = new AbortController();
     setError('');
     setLoading(true);
-    if (!divvyId) return () => controller.abort();
+    if (!divvyId || periodIssue) return () => controller.abort();
 
     async function load() {
       const q = new URLSearchParams();
       if (from) q.set('from', from);
       if (to) q.set('to', to);
 
-      const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`, { signal:controller.signal });
+      const res = await fetch(`/api/groups/${divvyId}/balances?${q.toString()}`, { cache: 'no-store', signal: controller.signal });
       const payload = await res.json().catch(() => null);
       if (controller.signal.aborted) return;
       setLoadedKey(key);
@@ -61,7 +61,14 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       }
     });
     return () => controller.abort();
-  }, [divvyId, from, to, key, retry]);
+  }, [divvyId, from, to, key, retry, periodIssue]);
+
+  function reloadBalances() {
+    setLoading(true);
+    setRetry(n => n + 1);
+  }
+
+  if (periodIssue) return <p className="text-sm text-red-700">Os saldos não foram carregados. <a className="underline" href="#filtro-periodo">Corrigir o período</a>.</p>;
 
   if (loading || loadedKey !== key) {
     return <div role="status">Carregando saldos…</div>;
@@ -70,7 +77,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   if (error) return <div className="space-y-2">
     <p role="alert">{error}</p>
     <button type="button" className="rounded border border-gray-300 px-3 py-2 text-sm"
-      onClick={() => { setLoading(true); setRetry(n => n + 1); }}>Tentar novamente</button>
+      onClick={reloadBalances}>Tentar novamente</button>
   </div>;
   if (!data) {
     return <div className="text-sm text-gray-500">Carregando...</div>;
@@ -82,6 +89,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const visible = orderBalanceRows(filterBalanceMembers(matchingMembers, balanceFilter), balanceSort);
   const { period, scope } = balancePresentation(from, to, settlement.basis);
   const calculatedAt = balanceCalculatedAt(timestamp);
+  const hasMemberFilters = Boolean(memberQuery.trim()) || balanceFilter !== 'all';
 
   return (
     <div className="space-y-4">
@@ -92,6 +100,16 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
           className="inline-block font-medium text-blue-800 underline">
           Ver saldo geral sem filtro de período
         </Link>}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-3 text-sm">
+        <button type="button" className="rounded border border-gray-300 px-3 py-2 font-medium"
+          onClick={reloadBalances}>Atualizar saldos</button>
+        {settlement.basis === 'confirmed_payments' && (
+          <Link href="?tab=payments" className="font-medium text-blue-800 underline">
+            {settlement.pendingCount ? 'Conferir pagamentos pendentes' : 'Ver pagamentos do grupo'}
+          </Link>
+        )}
       </div>
 
       <SettlementProposal key={key} transfers={settlement.transfers} members={members}
@@ -124,8 +142,9 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
         <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. A busca, o filtro e a ordem não mudam o cálculo nem a sugestão de acerto.</p>
         {!visible.length && <div className="text-sm">
           <p>{matchingMembers.length ? 'Nenhum participante com este tipo de saldo.' : 'Nenhum participante encontrado para esta busca.'}</p>
-          <button type="button" className="underline" onClick={() => { setMemberQuery(''); setBalanceFilter('all'); }}>Mostrar todos os saldos</button>
         </div>}
+        {hasMemberFilters && <button type="button" className="min-h-10 text-sm font-medium text-blue-800 underline"
+          onClick={() => { setMemberQuery(''); setBalanceFilter('all'); }}>Limpar busca e filtro de saldo</button>}
       </div>}
       {members.length === 0 && <p role="status" className="rounded border p-3 text-sm text-gray-700">
         Não há participantes para exibir saldos neste grupo.
