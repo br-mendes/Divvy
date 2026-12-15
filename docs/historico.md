@@ -314,3 +314,16 @@ marcar como enviado, confirmar e rejeitar) e o componente sem importadores
 que ainda referenciava a API. A tabela transactions segue no banco.
 O registro de acertos confirmados e a API separada de pagamentos de grupo
 não mudam. Ver [inventário](inventario-banco-legado.md#tratamento-de-transações-antigas).
+
+## 14/12/2026 — Próxima rodada em três frentes
+
+1. **Transações:** o PR #110 foi publicado nos dois domínios sem alterar o
+   banco; restaram main e integrate/all-prs. A retirada manual de
+   transactions foi preparada em etapa separada. Não executada no live.
+2. **Auditoria:** preservar os registros de métodos de pagamento. Antes de
+   acionar as rotinas antigas, conciliar a tabela que elas usam com a tabela
+   usada pela interface e revisar o acesso. audit_logs continua preservada.
+3. **Main:** a comparação do PR #93 não justifica portar a migração antiga.
+   Registrar como tarefas separadas a revisão das regras de edição/exclusão
+   de categorias e a retirada do endpoint genérico de despesas que não
+   processa gravações. Não mesclar os PRs #55 ou #93 neste lote.

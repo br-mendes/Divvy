@@ -104,3 +104,19 @@ rotas e o componente, mas preserva a tabela: uma retirada futura
 exige nova inspeção e aprovação separada. Um consumidor das rotas
 antigas receberá HTTP 404 e deve usar o fluxo revisado de acertos;
 não há conversão automática de solicitações.
+
+## Próxima retirada: tabela transactions
+
+O [PR #110](https://github.com/br-mendes/Divvy/pull/110) aposentou a API
+antiga; o código ativo não referencia a tabela. No catálogo consultado,
+transactions está vazia e não tem FK de entrada, rotina consumidora,
+trigger próprio ou publicação. Logs REST não mostraram chamadas diretas
+na janela consultada, sem garantir ausência de outras integrações.
+
+Após aprovação explícita da revisão e verificação dos domínios, rodar a
+[retirada manual](../supabase/maintenance/retire-legacy-transactions.sql).
+A checagem usa bloqueio de curta duração, recusa dados ou divergências
+e não usa CASCADE. A [reversão](../supabase/maintenance/restore-legacy-transactions.sql)
+recria somente a estrutura vazia com as três FKs, cinco índices, grants,
+RLS e duas políticas originais. Sem mudança no histórico de acertos
+divvy_settlement_payments, nas regras atuais de recorrência ou em despesas.
