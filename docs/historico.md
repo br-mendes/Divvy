@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #132](https://github.com/br-mendes/Divvy/pull/132) foi publicado após aprovação de Bruno, no commit [c36688b](https://github.com/br-mendes/Divvy/commit/c36688baf2d2cbba344d0181e0b01770efe0c2c3), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #134](https://github.com/br-mendes/Divvy/pull/134) foi publicado após aprovação de Bruno, no commit [3d1a2a7](https://github.com/br-mendes/Divvy/commit/3d1a2a787da48af6fd3fb018bf2d7e826c1c3f81), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -15,6 +15,12 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 | GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 15/12/2026 — Filtros, convite e tela de nova senha
+
+O PR #134 foi verificado nos dois domínios e sua branch temporária foi removida.
+A [rodada seguinte](rodada-filtros-convite-nova-senha.md) prepara cinco melhorias,
+sem alteração no banco, permissões, serviços de e-mail ou custos.
 
 ## 15/12/2026 — Painel, consulta e participantes
 

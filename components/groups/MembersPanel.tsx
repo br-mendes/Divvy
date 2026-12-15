@@ -13,13 +13,23 @@ type Member = {
   joinedat: string | null;
 };
 
+const memberRoles = {
+  owner: 'Responsável',
+  admin: 'Administrador',
+  member: 'Membro',
+  unknown: 'Não informada',
+} as const;
+
+type MemberRole = keyof typeof memberRoles;
+type RoleFilter = 'all' | MemberRole;
+
+function memberRoleKey(role: string): MemberRole {
+  const normalized = role?.trim().toLowerCase();
+  return normalized === 'owner' || normalized === 'admin' || normalized === 'member' ? normalized : 'unknown';
+}
+
 function memberRoleLabel(role: string) {
-  switch (role?.trim().toLowerCase()) {
-    case 'owner': return 'Responsável';
-    case 'admin': return 'Administrador';
-    case 'member': return 'Membro';
-    default: return 'Não informada';
-  }
+  return memberRoles[memberRoleKey(role)];
 }
 
 function normalizeMemberSearch(value: string) {
@@ -31,13 +41,18 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
 
   const searchId = useId();
   const [search, setSearch] = useState({ divvyId, value: '' });
+  const [roleSelection, setRoleSelection] = useState<{ divvyId: string; value: RoleFilter }>({ divvyId, value: 'all' });
+  const roleFilter = roleSelection.divvyId === divvyId ? roleSelection.value : 'all';
   const query = search.divvyId === divvyId ? search.value : '';
   const terms = normalizeMemberSearch(query).split(/\s+/).filter(Boolean);
   const members = state.kind === 'ready' ? state.rows : [];
-  const visibleMembers = terms.length ? members.filter((member) => {
+  const roleCounts: Record<MemberRole, number> = { owner: 0, admin: 0, member: 0, unknown: 0 };
+  const matching = members.filter((member) => {
     const searchText = normalizeMemberSearch([member.email, memberRoleLabel(member.role), member.role].join(' '));
     return terms.every((term) => searchText.includes(term));
-  }) : members;
+  });
+  for (const member of matching) roleCounts[memberRoleKey(member.role)] += 1;
+  const visibleMembers = roleFilter === 'all' ? matching : matching.filter((member) => memberRoleKey(member.role) === roleFilter);
 
   const gate = useRef(createMutationGate());
   const [removing, setRemoving] = useState<string | null>(null);
@@ -108,10 +123,24 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
                 />
                 {query && <button type="button" className="rounded border px-3 py-1" onClick={() => setSearch({ divvyId, value: '' })}>Limpar busca</button>}
               </div>
+              <div>
+                <label className="block text-sm font-medium" htmlFor={`${searchId}-role`}>Filtrar por função</label>
+                <select
+                  id={`${searchId}-role`}
+                  value={roleFilter}
+                  onChange={(event) => setRoleSelection({ divvyId, value: event.target.value as RoleFilter })}
+                  className="w-full rounded border bg-transparent px-3 py-1 sm:w-auto"
+                >
+                  <option value="all">Todas as funções ({matching.length})</option>
+                  {(Object.keys(memberRoles) as MemberRole[]).map((role) => (
+                    <option key={role} value={role}>{memberRoles[role]} ({roleCounts[role]})</option>
+                  ))}
+                </select>
+              </div>
             </div>
           )}
           <p id={`${searchId}-count`} role="status" className="text-sm opacity-70">
-            {terms.length
+            {terms.length || roleFilter !== 'all'
               ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
               : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
           </p>
@@ -133,7 +162,7 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
           ))}
           {members.length === 0
             ? <p className="opacity-70">Nenhum membro no grupo.</p>
-            : visibleMembers.length === 0 && <p className="opacity-70">Nenhum membro corresponde à busca.</p>}
+            : visibleMembers.length === 0 && <p className="opacity-70">Nenhum membro corresponde aos filtros.</p>}
         </div>
       )}
     </div>
