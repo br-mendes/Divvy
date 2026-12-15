@@ -10,7 +10,7 @@ import { settlementDecisionMatches, settlementDecisionTime, type SettlementDecis
 import { pendingPaymentMessage, sameReportForReview } from '@/lib/settlementPaymentPresentation';
 import { searchSettlementPage } from '@/lib/settlementPageSearch';
 import { settlementMoney } from '@/lib/settlement';
-import { filterSettlementDirection, settlementDirections, visibleSettlementMoney, visibleSettlementTotals, type SettlementDirection } from '@/lib/settlementVisibleHistory';
+import { filterSettlementDirection, orderSettlementPage, settlementDirections, settlementPageOrders, visibleSettlementMoney, visibleSettlementTotals, type SettlementDirection, type SettlementPageOrder } from '@/lib/settlementVisibleHistory';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
 import { readSettlementListing, type SettlementState as State } from '@/lib/settlementListing';
@@ -40,6 +40,9 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const [loading,setLoading]=useState(true);
   const [historySearch,setHistorySearch]=useState('');
   const [direction,setDirection]=useState<SettlementDirection>('all');
+  const [pageOrder,setPageOrder]=useState<SettlementPageOrder>('original');
+  const historyInput=useRef<HTMLInputElement>(null);
+  const historyOrderId=useId();
   const historyDirectionId=useId();
   const historySearchId=useId();
   const historySearchHint=useId();
@@ -83,7 +86,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
   const pageRecords=data?.records??[];
-  const visibleRecords=searchSettlementPage(data?filterSettlementDirection(pageRecords,data.currentUser,direction).filter(record=>historyPaymentInRange(record.paid_on,paidFrom,paidTo)):[],historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
+  const matchingRecords=searchSettlementPage(data?filterSettlementDirection(pageRecords,data.currentUser,direction).filter(record=>historyPaymentInRange(record.paid_on,paidFrom,paidTo)):[],historySearch,row=>[name(row.from_user_id),name(row.to_user_id),row.paid_on,dateLabel(row.paid_on),statusLabel[row.status]].join(' '));
+  const visibleRecords=orderSettlementPage(matchingRecords,pageOrder);
   const visibleTotals=visibleSettlementTotals(visibleRecords);
   const hasPageFilters=direction!=='all'||Boolean(historySearch.trim())||Boolean(paidFrom||paidTo);
 
@@ -154,6 +158,11 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     setDirection('all');
     setPaidFrom('');
     setPaidTo('');
+  }
+
+  function resetHistoryFilters() {
+    clearPageFilters();
+    historyInput.current?.focus();
   }
 
   function leaveDecision() {
@@ -327,9 +336,14 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       </form>
     )}
     {reportReview&&showForm&&!archived&&(
-      <section aria-labelledby={reportReviewTitle} aria-busy={busy} className="space-y-3 rounded-lg border border-gray-200 p-4">
+      <section aria-labelledby={reportReviewTitle} aria-busy={busy} className="space-y-3 rounded-lg border border-gray-200 p-4"
+        onKeyDown={event=>{if(event.key==='Escape'&&!busy&&!locked.current){event.preventDefault();editReport();}}}>
         <h3 id={reportReviewTitle} ref={reportReviewHeading} tabIndex={-1} className="font-semibold">Revise o pagamento antes de informar</h3>
-        <p className="break-words text-sm">{settlementMoney(reportReview.amountCents)} para {name(reportReview.recipient)} · {dateLabel(reportReview.paidOn)}</p>
+        <dl className="grid gap-1 break-words text-sm">
+          <div><dt className="inline font-medium">Quem pagou: </dt><dd className="inline">Você</dd></div>
+          <div><dt className="inline font-medium">Recebedor informado: </dt><dd className="inline">{name(reportReview.recipient)}</dd></div>
+          <div><dt className="inline font-medium">Valor e data: </dt><dd className="inline">{settlementMoney(reportReview.amountCents)} · {dateLabel(reportReview.paidOn)}</dd></div>
+        </dl>
         <p className="text-sm text-gray-700">Nenhum dinheiro será enviado. O saldo só muda quando essa pessoa confirmar que recebeu esse valor.</p>
         <div className="flex flex-wrap gap-2">
           <button type="button" className={button} disabled={writingBlocked} onClick={()=>void report()}>{busy?'Registrando acerto…':'Informar este pagamento'}</button>
@@ -363,32 +377,39 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     <div className="max-w-md space-y-1">
       <label htmlFor={historySearchId} className="block text-sm font-medium">Buscar nesta página</label>
       <div className="flex flex-wrap items-center gap-2">
-        <input id={historySearchId} className={field+' min-w-0 flex-1'} type="search"
+        <input id={historySearchId} ref={historyInput} disabled={busy} className={field+' min-w-0 flex-1'} type="search"
           aria-describedby={historySearchHint} value={historySearch}
           onChange={event=>{setReview(null);setHistorySearch(event.currentTarget.value);}} />
-        {historySearch && <button type="button" className={button} onClick={()=>{setReview(null);setHistorySearch('');}}>Limpar busca</button>}
+        {historySearch && <button type="button" className={button} disabled={busy} onClick={()=>{setReview(null);setHistorySearch('');historyInput.current?.focus();}}>Limpar busca</button>}
       </div>
-      <p id={historySearchHint} className="text-sm text-gray-600">Busca e participação filtram só os acertos carregados nesta página. “Mostrar no histórico” filtra o histórico inteiro.</p>
+      <p id={historySearchHint} className="text-sm text-gray-600">Busca, participação e datas filtram só os acertos carregados nesta página. “Mostrar no histórico” filtra o histórico inteiro.</p>
     </div>
       <div className="flex flex-wrap gap-2">
         <label className="text-sm">Pago a partir de
-          <input className={field} type="date" value={paidFrom} aria-invalid={historyDatesIssue}
+          <input className={field} type="date" disabled={busy} value={paidFrom} aria-invalid={historyDatesIssue}
             onChange={event=>{setReview(null);setPaidFrom(event.currentTarget.value);}} />
         </label>
         <label className="text-sm">Pago até
-          <input className={field} type="date" value={paidTo} aria-invalid={historyDatesIssue}
+          <input className={field} type="date" disabled={busy} value={paidTo} aria-invalid={historyDatesIssue}
             onChange={event=>{setReview(null);setPaidTo(event.currentTarget.value);}} />
         </label>
       </div>
       {historyDatesIssue&&<p role="alert" className="text-sm">A data inicial do filtro não pode ser posterior à data final.</p>}
-      {hasPageFilters && <button type="button" className={button} disabled={busy} onClick={clearPageFilters}>Limpar filtros desta página</button>}
+      {hasPageFilters && <button type="button" className={button} disabled={busy} onClick={resetHistoryFilters}>Limpar filtros desta página</button>}
+      <div>
+        <label htmlFor={historyOrderId} className="block text-sm font-medium">Ordenar acertos desta página</label>
+        <select id={historyOrderId} value={pageOrder} disabled={busy} className={field+' max-w-xs'}
+          onChange={event=>{setReview(null);setPageOrder(event.currentTarget.value as SettlementPageOrder);}}>
+          {Object.entries(settlementPageOrders).map(([key,label])=><option key={key} value={key}>{label}</option>)}
+        </select>
+      </div>
     </fieldset>
     {loading&&<p role="status">Carregando acertos…</p>}
     {staleRead&&<p role="status" className="text-sm text-amber-800">Mostrando a última leitura desta página, só para consulta. Os acertos podem ter mudado.</p>}
     <p role="status" className="text-sm text-gray-700">
       {!loading&&!historyError&&!historyDatesIssue&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
         : hasPageFilters ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
-          : 'Nenhum acerto corresponde aos filtros nesta página.') : '')}
+          : 'Nenhum acerto corresponde aos filtros nesta página.') : pageRecords.length+' acertos nesta página.')}
     </p>
     {!loading&&!historyError&&data&&visibleRecords.length>0&&<div aria-label="Valores dos acertos exibidos" className="rounded-lg border border-gray-200 p-3 text-sm">
       <p className="font-semibold">Valores dos acertos exibidos</p>
@@ -402,15 +423,21 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       const registeredTime = 'created_at' in record ? settlementDecisionTime(record.created_at) : null;
       const decisionTime = record.status !== 'pending' && 'decided_at' in record ? settlementDecisionTime(record.decided_at) : null;
       return <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
-        <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
-        <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
+        <h3 className="break-words font-semibold">Acerto de {settlementMoney(record.amount_cents)} · {statusLabel[record.status]}</h3>
+        <dl className="grid gap-1 break-words text-sm">
+          <div><dt className="inline font-medium">{record.status==='confirmed'?'Quem pagou: ':'Pagador informado: '}</dt><dd className="inline">{name(record.from_user_id)}</dd></div>
+          <div><dt className="inline font-medium">{record.status==='confirmed'?'Quem recebeu: ':'Recebedor informado: '}</dt><dd className="inline">{name(record.to_user_id)}</dd></div>
+          <div><dt className="inline font-medium">Data informada do pagamento: </dt><dd className="inline"><time dateTime={record.paid_on}>{dateLabel(record.paid_on)}</time></dd></div>
+        </dl>
         {registeredTime&&<p className="text-sm text-gray-700">Informado no Divvy em <time dateTime={registeredTime.raw}>{registeredTime.label}</time> (Brasília)</p>}
         {decisionTime&&<p className="text-sm text-gray-700">Decisão registrada em <time dateTime={decisionTime.raw}>{decisionTime.label}</time> (Brasília)</p>}
         {record.status==='pending'&&<p className="break-words text-sm text-gray-700">{pendingPaymentMessage(record.from_user_id,record.to_user_id,data.currentUser,name(record.to_user_id))}</p>}
         {!archived&&!staleRead&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
           review?.record.id===record.id ? !changedDecision && (
-            <div role="group" aria-labelledby={decisionReviewTitle} className="space-y-2">
-              <h4 id={decisionReviewTitle} ref={decisionReviewHeading} tabIndex={-1} className="break-words text-sm font-semibold">Revisar acerto de {settlementMoney(record.amount_cents)}: {name(record.from_user_id)} → {name(record.to_user_id)}</h4>
+            <div role="group" aria-labelledby={decisionReviewTitle} className="space-y-2"
+              onKeyDown={event=>{if(event.key==='Escape'&&!busy&&!locked.current){event.preventDefault();leaveDecision();}}}>
+              <h4 id={decisionReviewTitle} ref={decisionReviewHeading} tabIndex={-1} className="break-words text-sm font-semibold">Revisar acerto de {settlementMoney(record.amount_cents)}: de {name(record.from_user_id)} para {name(record.to_user_id)}</h4>
+              <p className="text-sm">Data informada do pagamento: <time dateTime={record.paid_on}>{dateLabel(record.paid_on)}</time>.</p>
               <p className="text-sm">{review.status==='confirmed'?'Somente o valor deste pagamento será considerado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={button} disabled={writingBlocked} onClick={()=>void decision(record.id,review.status)}>
@@ -430,6 +457,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         )}
       </article>;
     })}
+    <p className="text-sm text-gray-600">A ordenação acima atua só na página exibida. Avance para carregar outros registros.</p>
     <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
       {pages.length>1&&<button type="button" className={button} disabled={busy||loading}
         onClick={()=>{setLoading(true);setReview(null);setPages([null]);}}>Voltar à primeira página</button>}
@@ -437,7 +465,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         onClick={()=>{setLoading(true);setReview(null);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
       <span className="text-sm" aria-live="polite" aria-atomic="true">Página {pages.length}</span>
       <button type="button" className={button} disabled={loading||busy||!!historyError||!data?.nextCursor}
-        onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setReview(null);setPages(p=>[...p,cursor]);}}}>Mais antigos</button>
+        onClick={()=>{if(data?.nextCursor){const cursor=data.nextCursor;setLoading(true);setReview(null);setPages(p=>[...p,cursor]);}}}>Próxima página</button>
     </nav>
   </section>;
 }

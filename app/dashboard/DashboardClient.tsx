@@ -5,52 +5,95 @@ import Link from 'next/link';
 import Button from '@/components/common/Button';
 import { GroupObligationsSummary } from '@/components/groups/GroupObligationsSummary';
 
-import { filterGroupStatus, searchGroups } from '@/lib/groupSearch';
+import { filterGroupStatus, type GroupStatus } from '@/lib/groupSearch';
 import { sortActiveDashboardGroups, type DashboardSortOrder } from '@/lib/dashboardActiveSort';
 import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
-import { dashboardTypeOptions,filterDashboardType,dashboardGroupPath,DASHBOARD_GROUP_LIMIT } from '@/lib/dashboardBrowsing';
+import { dashboardTypeOptions,dashboardVisibleGroups,dashboardGroupPath,DASHBOARD_GROUP_LIMIT } from '@/lib/dashboardBrowsing';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
 export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [activeOrder, setActiveOrder] = React.useState<DashboardSortOrder>('newest');
+  const [statusFilter, setStatusFilter] = React.useState<GroupStatus>('all');
   const [query, setQuery] = React.useState('');
   const [typeFilter,setTypeFilter]=React.useState('');
   const [activeLimit,setActiveLimit]=React.useState(DASHBOARD_GROUP_LIMIT);
   const [archivedLimit,setArchivedLimit]=React.useState(DASHBOARD_GROUP_LIMIT);
+  const titleHeading = React.useRef<HTMLHeadingElement>(null);
+  const [focusAfterReload, setFocusAfterReload] = React.useState(false);
+  const searchInput = React.useRef<HTMLInputElement>(null);
+  const request = React.useRef<AbortController | null>(null);
+  const [focusActive, setFocusActive] = React.useState(false);
   const activeHeading=React.useRef<HTMLHeadingElement>(null);
   const archivedHeading=React.useRef<HTMLDivElement>(null);
   function resetLimits(){setActiveLimit(DASHBOARD_GROUP_LIMIT);setArchivedLimit(DASHBOARD_GROUP_LIMIT);}
   const orderId = React.useId();
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
 
-  async function load() {
+  const load = React.useCallback(async () => {
+    request.current?.abort();
+    const controller = new AbortController();
+    request.current = controller;
     setLoading(true);
     setError(null);
 
     try {
-      const res = await fetch('/api/groups', { cache: 'no-store' });
+      const res = await fetch('/api/groups', { cache: 'no-store', signal: controller.signal });
       const result = await readDashboardGroups(res);
+      if (controller.signal.aborted) return;
       if (result.kind === 'success') setGroups(result.groups);
       else setError(result.kind);
     } catch {
-      setError('unavailable');
+      if (!controller.signal.aborted) setError('unavailable');
     } finally {
-      setLoading(false);
+      if (!controller.signal.aborted) setLoading(false);
     }
-  }
+  }, []);
 
   React.useEffect(() => {
-    load();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, []);
+    void load();
+    return () => request.current?.abort();
+  }, [load]);
+
+  React.useEffect(() => {
+    if (!focusActive) return;
+    activeHeading.current?.focus();
+    setFocusActive(false);
+  }, [focusActive]);
+
+  React.useEffect(() => {
+    if (loading || !focusAfterReload) return;
+    titleHeading.current?.focus();
+    setFocusAfterReload(false);
+  }, [loading, focusAfterReload]);
+
+  function refreshGroups() {
+    setFocusAfterReload(true);
+    void load();
+  }
+
+  function showActiveGroups() {
+    setQuery('');
+    setTypeFilter('');
+    setStatusFilter('active');
+    resetLimits();
+    setFocusActive(true);
+  }
+
+  function clearFilters() {
+    setQuery('');
+    setTypeFilter('');
+    setStatusFilter('all');
+    resetLimits();
+    searchInput.current?.focus();
+  }
 
   const searching = Boolean(query.trim());
   const kinds=dashboardTypeOptions(groups);
   const selectedType=kinds.some(option=>option.value===typeFilter)?typeFilter:'';
-  const filtering=searching||!!selectedType;
-  const visible = filterDashboardType(searchGroups(groups, query),selectedType);
+  const filtering=searching||!!selectedType||statusFilter!=='all';
+  const visible = dashboardVisibleGroups(groups,query,selectedType,statusFilter);
   const active = sortActiveDashboardGroups(filterGroupStatus(visible, 'active'), activeOrder);
   const archived = filterGroupStatus(visible, 'archived');
   const cards = (rows: DashboardGroup[]) => rows.map(group => {
@@ -70,7 +113,7 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
     <main className="mx-auto max-w-4xl p-6 space-y-6">
       <div className="flex flex-col gap-4 sm:flex-row sm:items-start sm:justify-between">
         <div>
-          <h1 className="text-2xl font-bold">Meus grupos</h1>
+          <h1 ref={titleHeading} tabIndex={-1} className="text-2xl font-bold">Meus grupos</h1>
           <p className="text-sm text-gray-600">Crie um grupo ou entre em um existente para começar.</p>
         </div>
         <div className="flex flex-wrap gap-2">
@@ -102,13 +145,14 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
                 Entrar novamente
               </Link>
             ) : (
-              <Button variant="outline" onClick={load}>Tentar novamente</Button>
+              <Button variant="outline" onClick={refreshGroups}>Tentar novamente</Button>
             )}
           </div>
         </div>
       ) : null}
 
-      {!loading && !error && monthly && <GroupObligationsSummary groups={filterGroupStatus(groups,'active')} onReload={()=>void load()} loginRedirect="/dashboard" />}
+      {!loading && !error && monthly && <GroupObligationsSummary groups={filterGroupStatus(groups,'active')} onReload={refreshGroups}
+        loginRedirect="/dashboard" onShowActive={groups.length ? showActiveGroups : undefined} />}
       {!loading && !error ? (
         <div className="grid gap-3">
           {groups.length === 0 ? (
@@ -119,11 +163,23 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
             <>
               <div className="flex flex-wrap items-end gap-2">
                 <label className="min-w-0 flex-1 text-sm font-medium">Buscar no painel
-                  <input className="mt-1 block w-full rounded-md border px-3 py-2" type="search"
+                  <input ref={searchInput} className="mt-1 block w-full rounded-md border px-3 py-2" type="search"
                     placeholder="Nome ou descrição" value={query} onChange={event=>{setQuery(event.currentTarget.value);resetLimits();}} />
                 </label>
                 {searching && <button type="button" className="rounded-md border px-3 py-2 text-sm"
-                  onClick={()=>{setQuery('');resetLimits();}}>Limpar busca</button>}
+                  onClick={()=>{setQuery('');resetLimits();searchInput.current?.focus();}}>Limpar busca</button>}
+                <label className="text-sm font-medium">Situação
+                  <select className="mt-1 block w-full rounded-md border px-3 py-2" value={statusFilter}
+                    onChange={event=>{
+                      const status = event.currentTarget.value;
+                      setStatusFilter(status === 'active' || status === 'archived' ? status : 'all');
+                      resetLimits();
+                    }}>
+                    <option value="all">Todos os grupos</option>
+                    <option value="active">Ativos</option>
+                    <option value="archived">Arquivados</option>
+                  </select>
+                </label>
                 {kinds.length>1&&<label className="text-sm font-medium">Tipo de grupo
                   <select className="mt-1 block w-full rounded-md border px-3 py-2" value={selectedType}
                     onChange={event=>{setTypeFilter(event.currentTarget.value);resetLimits();}}>
@@ -131,11 +187,19 @@ export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
                     {kinds.map(option=><option key={option.value} value={option.value}>{option.label}</option>)}
                   </select>
                 </label>}
-                {selectedType&&<button type="button" className="rounded-md border px-3 py-2 text-sm"
-                  onClick={()=>{setTypeFilter('');setQuery('');resetLimits();}}>Limpar filtros</button>}
+                {filtering && <button type="button" className="rounded-md border px-3 py-2 text-sm"
+                  onClick={clearFilters}>Limpar filtros do painel</button>}
+                <button type="button" className="rounded-md border px-3 py-2 text-sm" onClick={refreshGroups}>
+                  Atualizar lista de grupos
+                </button>
               </div>
-              {filtering && visible.length === 0 && <p role="status" className="text-sm text-gray-600">Nenhum grupo corresponde aos filtros do painel.</p>}
-              {(!filtering || active.length > 0) && <section aria-label="Grupos ativos" className="grid gap-3">
+              {filtering && <p role="status" className="text-sm text-gray-600">
+                {visible.length > 0
+                  ? `${visible.length} de ${groups.length} grupos correspondem aos filtros da lista.`
+                  : 'Nenhum grupo corresponde aos filtros do painel.'}
+                {monthly && ' Os totais dos cartões incluem todos os grupos ativos.'}
+              </p>}
+              {(statusFilter==='active' || !filtering || active.length > 0) && <section aria-label="Grupos ativos" className="grid gap-3">
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <h2 ref={activeHeading} tabIndex={-1} className="font-semibold">Grupos ativos ({active.length})</h2>
                   {active.length > 1 && (

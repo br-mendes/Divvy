@@ -81,7 +81,11 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
       <div>
         <label htmlFor={monthId} className="block text-sm font-medium">Mês da previsão</label>
         <select id={monthId} className="mt-1 w-full max-w-xs rounded border bg-white p-2 text-sm" value={selectedMonth}
-          onChange={event=>setMonthFilter(event.currentTarget.value)}>
+          onChange={event=>{
+            const month=event.currentTarget.value;
+            setMonthFilter(month);
+            if (month) setOpenMonths(previous=>setRecurrenceMonthsOpen(previous,[month],true));
+          }}>
           <option value="">Todos os meses com previsão</option>
           {knownMonths.map(month=><option key={month} value={month}>{dashboardMonthLabel(month)}</option>)}
         </select>

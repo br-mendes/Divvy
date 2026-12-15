@@ -1,3 +1,4 @@
+import { filterGroupStatus, searchGroups, type GroupStatus } from './groupSearch';
 import { dashboardGroupTypeLabel } from './dashboardGroupPresentation';
 
 type TypedGroup = {type?:string|null};
@@ -20,4 +21,10 @@ export function filterDashboardType<T extends TypedGroup>(rows:T[],filter:string
 
 export function dashboardGroupPath(id:string,tab?:'expenses'|'balances') {
   return '/groups/'+encodeURIComponent(id)+(tab?'?tab='+tab:'');
+}
+
+export function dashboardVisibleGroups<T extends TypedGroup & {name:string;description?:string|null;isarchived?:boolean|null}>(
+  rows:T[], query:string, type:string, status:GroupStatus
+) {
+  return filterGroupStatus(filterDashboardType(searchGroups(rows,query),type),status);
 }
