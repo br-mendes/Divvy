@@ -18,6 +18,29 @@ export function filterSettlementDirection<T extends Row>(records:readonly T[], c
   });
 }
 
+export const settlementPageOrders = {
+  original: 'Ordem dos registros',
+  paid_recent: 'Pagamento mais recente',
+  paid_oldest: 'Pagamento mais antigo',
+  highest: 'Maior valor primeiro',
+  lowest: 'Menor valor primeiro',
+} as const;
+export type SettlementPageOrder = keyof typeof settlementPageOrders;
+
+export function orderSettlementPage<T extends { paid_on:string; amount_cents:number }>(
+  records:readonly T[], order:SettlementPageOrder,
+) {
+  if (order === 'original') return [...records];
+  return [...records].sort((a,b) => {
+    if (order === 'paid_oldest' || order === 'paid_recent') {
+      const date = a.paid_on.localeCompare(b.paid_on);
+      return order === 'paid_oldest' ? date : -date;
+    }
+    const amount = a.amount_cents === b.amount_cents ? 0 : a.amount_cents < b.amount_cents ? -1 : 1;
+    return order === 'lowest' ? amount : -amount;
+  });
+}
+
 export function visibleSettlementTotals(records:readonly Row[]) {
   const totals = { confirmed:0n, pending:0n };
   for (const row of records) {

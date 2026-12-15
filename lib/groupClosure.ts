@@ -31,6 +31,10 @@ export function archiveFailure(code?:string) {
   return {status:503,message:'Não foi possível concluir o grupo. Atualize os dados antes de tentar novamente.'};
 }
 
+export function groupClosureReadFailure(status:number):'session'|'forbidden'|'error' {
+  return status===401?'session':status===403?'forbidden':'error';
+}
+
 export function groupClosureDetails(input:unknown,groupId:string) {
   const listing=readBalanceListing(input,groupId);
   if (!listing||listing.members.length===0||listing.settlement.basis!=='confirmed_payments') return null;
@@ -41,7 +45,8 @@ export function groupClosureDetails(input:unknown,groupId:string) {
   }));
   if (balances.some(({cents},index)=>!Number.isSafeInteger(cents)
     || Math.abs(balances[index].cents/100-listing.members[index].net_balance)>0.0000001)) return null;
-  const outstanding=balances.filter(member=>member.cents!==0);
+  const outstanding=balances.filter(member=>member.cents!==0)
+    .sort((a,b)=>Math.abs(b.cents)-Math.abs(a.cents));
   const openCount=outstanding.length;
   const pendingCount=listing.settlement.pendingCount;
   return {outstanding,openCount,pendingCount,ready:openCount===0&&pendingCount===0};

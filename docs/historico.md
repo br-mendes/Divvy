@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Painel, acertos e conclusão de grupos: 15 ajustes
+
+O PR #158 foi publicado nos dois domínios e a branch temporária foi
+removida. A [rodada seguinte](painel-acertos-conclusao.md) facilita achar
+grupos ativos, consultar quem deve confirmar cada pagamento e revisar os
+impedimentos antes de concluir um grupo. Nenhuma alteração no banco.
+
 ## 15/12/2026 — Despesas, recorrências e períodos: 15 ajustes
 
 O PR #157 foi publicado nos dois domínios e a branch temporária foi
