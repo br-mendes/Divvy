@@ -2,7 +2,7 @@ import { registerHooks } from 'node:module';
 import { fileURLToPath } from 'node:url';
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { expenseCsvHeader, expenseCsvLine, exportPeriod } from '../lib/expenseCsv.ts';
+import { expenseCsvFilename, expenseCsvHeader, expenseCsvLine, exportPeriod } from '../lib/expenseCsv.ts';
 
 const hooks = registerHooks({
   resolve(specifier, ctx, next) {
@@ -111,4 +111,19 @@ test('rota não retorna arquivo parcial nem mistura período inválido',async()=
   stub();
   assert.equal((await request('?from=2026-02-30')).status,400);
   assert.equal((await request('','invalid')).status,400);
+});
+
+test('arquivo CSV identifica o período sem mudar o nome de uma exportação sem filtro', async () => {
+  const name = 'divvy-despesas-' + group;
+  assert.equal(expenseCsvFilename(group.toUpperCase(), {from:null,to:null}), name+'.csv');
+  assert.equal(expenseCsvFilename(group, {from:'2026-01-01',to:null}), name+'-2026-01-01_a_fim.csv');
+  assert.equal(expenseCsvFilename(group, {from:null,to:'2026-02-01'}), name+'-inicio_a_2026-02-01.csv');
+  stub({rows:[row]});
+  const from = await request('?from=2026-12-14&to=2026-12-15');
+  const to = await request('?from=2026-12-13&to=2026-12-15');
+  assert.equal(from.headers.get('content-disposition'), 'attachment; filename="'+name+'-2026-12-14_a_2026-12-15.csv"');
+  assert.equal(to.headers.get('content-disposition'), 'attachment; filename="'+name+'-2026-12-13_a_2026-12-15.csv"');
+  const bad = await request('?to=2026-02-30');
+  assert.equal(bad.status,400);
+  assert.equal(bad.headers.get('content-disposition'),null);
 });

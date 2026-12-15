@@ -1,4 +1,4 @@
-import { expenseCsvHeader, expenseCsvLine, exportPeriod } from '@/lib/expenseCsv';
+import { expenseCsvFilename, expenseCsvHeader, expenseCsvLine, exportPeriod } from '@/lib/expenseCsv';
 import { uuid } from '@/lib/recurrence';
 import { expenseClient } from '@/lib/supabase/server';
 
@@ -66,7 +66,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ divvyId:
     headers: {
       ...noStore,
       'Content-Type': 'text/csv; charset=utf-8',
-      'Content-Disposition': `attachment; filename="divvy-despesas-${divvyId.toLowerCase()}.csv"`,
+      'Content-Disposition': `attachment; filename="${expenseCsvFilename(divvyId,period)}"`,
     },
   });
 }

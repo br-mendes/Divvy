@@ -16,6 +16,7 @@ import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
 import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
+import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
 import { createMutationGate } from '@/lib/mutationGate';
 import { Modal } from '@/components/ui/Modal';
 
@@ -99,7 +100,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a');
       link.href = url;
-      link.download = `divvy-despesas-${divvyId}.csv`;
+      link.download = expenseCsvFilename(divvyId, exportPeriod(exportParams) ?? {from:null,to:null});
       document.body.appendChild(link);
       link.click();
       link.remove();
