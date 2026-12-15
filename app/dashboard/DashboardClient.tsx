@@ -3,13 +3,14 @@
 import * as React from 'react';
 import Link from 'next/link';
 import Button from '@/components/common/Button';
+import { GroupObligationsSummary } from '@/components/groups/GroupObligationsSummary';
 
 import { filterGroupStatus, searchGroups } from '@/lib/groupSearch';
 import { sortActiveDashboardGroups, type DashboardSortOrder } from '@/lib/dashboardActiveSort';
 import { dashboardGroupTypeLabel } from '@/lib/dashboardGroupPresentation';
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
-export default function DashboardClient() {
+export default function DashboardClient({monthly=false}:{monthly?:boolean}) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [activeOrder, setActiveOrder] = React.useState<DashboardSortOrder>('newest');
@@ -93,6 +94,7 @@ export default function DashboardClient() {
         </div>
       ) : null}
 
+      {!loading && !error && monthly && <GroupObligationsSummary groups={filterGroupStatus(groups,'active')} onReload={()=>void load()} loginRedirect="/dashboard" />}
       {!loading && !error ? (
         <div className="grid gap-3">
           {groups.length === 0 ? (

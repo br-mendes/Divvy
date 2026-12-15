@@ -1,6 +1,7 @@
 'use client';
 
 import Link from 'next/link';
+import { GroupObligationsSummary } from './GroupObligationsSummary';
 import * as React from 'react';
 
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
@@ -8,7 +9,7 @@ import { groupCardDate, groupCardMemberLabel } from '@/lib/groupCardPresentation
 import { paginateGroups } from '@/lib/groupPagination';
 import { filterGroupStatus, searchGroups, type GroupStatus } from '@/lib/groupSearch';
 
-export default function GroupsListClient() {
+export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
@@ -66,17 +67,23 @@ export default function GroupsListClient() {
     );
   }
 
+  const summary=monthly?<GroupObligationsSummary groups={filterGroupStatus(groups,'active')} loginRedirect="/groups"
+    onReload={()=>{setError(null);retry();}} />:null;
   if (groups.length === 0) {
     return (
-      <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-700">
+      <div className="space-y-4">
+        {summary}
+        <div className="rounded-lg border border-gray-200 bg-white p-6 text-gray-700">
         <div className="font-semibold">Nenhum grupo encontrado.</div>
         <p className="mt-1 text-sm text-gray-600">Você ainda não participa de nenhum grupo.</p>
+        </div>
       </div>
     );
   }
 
   return (
     <div className="space-y-4">
+      {summary}
       <div className="grid max-w-2xl gap-3 sm:grid-cols-[2fr_1fr]">
       <label className="block text-sm font-medium">
         Buscar grupos

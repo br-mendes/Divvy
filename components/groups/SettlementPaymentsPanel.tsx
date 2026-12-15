@@ -135,7 +135,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   return <section className="space-y-4 text-gray-900" aria-labelledby="settlement-payments-title">
     <div>
       <h2 id="settlement-payments-title" className="text-lg font-semibold">Acertos do grupo</h2>
-      <p className="text-sm text-gray-700">Registre um pagamento que já fez fora do Divvy. Só quem recebeu pode confirmar; nenhuma transferência é enviada pelo aplicativo.</p>
+      <p className="text-sm text-gray-700">Enquanto o grupo estiver aberto, registre pagamentos totais ou parciais feitos fora do Divvy. Só quem recebeu pode confirmar; nenhuma transferência é enviada pelo aplicativo.</p>
     </div>
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
@@ -150,7 +150,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     {!!data&&showForm&&!archived&&(
       <form onSubmit={report} aria-busy={busy} className="rounded-lg border border-gray-200 p-4">
         <fieldset disabled={writingBlocked} className="grid gap-3 sm:grid-cols-2">
-          <legend className="font-semibold">Pagamento já feito</legend>
+          <legend className="font-semibold">Pagamento total ou parcial já feito</legend>
+          <p className="text-sm text-gray-700 sm:col-span-2">Em um pagamento parcial, informe apenas o valor desta parcela. Registre as próximas parcelas separadamente, depois de pagá-las. O saldo geral é ajustado pelo valor confirmado, não pelo valor total da dívida.</p>
           <label className="sm:col-span-2">Quem recebeu
             <select name="recipient" className={field} required value={recipients.some(member=>member.userid===recipient)?recipient:''} onChange={event=>setRecipient(event.currentTarget.value)}>
               <option value="" disabled>Selecione um integrante</option>
@@ -161,8 +162,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
             <input className={field} name="amount" inputMode="decimal" placeholder="Ex.: 1.234,56" value={amount}
               onChange={event=>setAmount(event.target.value)} aria-describedby={amountHint} aria-invalid={Boolean(amount.trim() && !cents)} required />
             <span id={amountHint} className="text-sm text-gray-600">
-              {cents ? 'Valor: '+settlementMoney(cents) : amount.trim()
-                ? 'Use um valor positivo em reais, com até duas casas decimais.' : '150 significa R$ 150,00.'}
+              {cents ? 'Valor a registrar neste pagamento: '+settlementMoney(cents) : amount.trim()
+                ? 'Use um valor positivo em reais, com até duas casas decimais.' : 'Exemplo: se você devia R$ 100,00 e pagou R$ 40,00, informe 40,00.'}
             </span>
           </label>
           <label>Data do pagamento<input className={field} type="date" name="paidOn" value={paidOn??data.today} onChange={event=>setPaidOn(event.currentTarget.value)} max={data.today} min="2000-01-01" required /></label>
@@ -202,7 +203,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         {!archived&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
           review?.id===record.id ? (
             <div className="space-y-2">
-              <p className="text-sm">{review.status==='confirmed'?'O recebimento será registrado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
+              <p className="text-sm">{review.status==='confirmed'?'Somente o valor deste pagamento será considerado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
               <div className="flex flex-wrap gap-2">
                 <button type="button" className={button} disabled={writingBlocked} onClick={()=>decision(record.id,review.status)}>
                   {review.status==='confirmed'?'Confirmar recebimento agora':review.status==='rejected'?'Confirmar recusa':'Confirmar cancelamento'}

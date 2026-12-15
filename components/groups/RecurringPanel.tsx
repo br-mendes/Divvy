@@ -21,8 +21,8 @@ const views: Record<RecurringView,string> = {
 const field = 'w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-900';
 const button = 'rounded border border-gray-300 px-3 py-2 text-sm disabled:opacity-50';
 
-export function RecurringPanel({ divvyId, members, archived }: {
-  divvyId: string; members: Member[]; archived: boolean;
+export function RecurringPanel({ divvyId, members, archived, eligible: groupEligible = true }: {
+  divvyId: string; members: Member[]; archived: boolean; eligible?: boolean;
 }) {
   const endpoint = '/api/groups/' + divvyId + '/expenses/recurring';
   const [schedules, setSchedules] = useState<ListedSchedule[] | null>(null);
@@ -84,7 +84,7 @@ export function RecurringPanel({ divvyId, members, archived }: {
   }, [endpoint, refresh]);
 
   async function act(method: 'POST' | 'PATCH', payload: Record<string, unknown>, expected: RecurringAction, success: string) {
-    if (writingBlocked) return false;
+    if (writingBlocked || (!groupEligible && (method==='POST' || payload.active===true))) return false;
     const finish = mutation.current.begin();
     if (!finish) return false;
     setBusy(true);
@@ -152,7 +152,8 @@ export function RecurringPanel({ divvyId, members, archived }: {
       {loadError && <p role="alert" className="text-sm text-red-700">{loadError} {archived ? 'Atualize a lista para tentar novamente.' : 'Atualize a lista para voltar a editar.'}</p>}
       {loadError && <button type="button" className={button} disabled={busy || loading} onClick={reload}>Atualizar lista</button>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
-      {today && !archived && (
+      {!groupEligible && !archived && <p className="text-sm">Somente grupos fixos ou residenciais permitem criar, reativar e lançar recorrências. Regras antigas continuam disponíveis para consulta ou pausa.</p>}
+      {today && groupEligible && !archived && (
         <form onSubmit={create} className="rounded-lg border border-gray-200 p-4">
           <fieldset disabled={writingBlocked} className="space-y-3">
             <legend className="font-semibold">Nova recorrência</legend>
@@ -242,13 +243,13 @@ export function RecurringPanel({ divvyId, members, archived }: {
           <p className="text-sm">Próximo vencimento: {display(s.next_on)} · {!s.active ? 'Pausada' : s.next_on <= today ? 'Pronta para lançar' : 'Ativa, vencimento futuro'}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
           <div className="flex flex-wrap gap-2">
-            {s.active && <button type="button" className={button} disabled={writingBlocked || !today || s.next_on > today}
+            {s.active && <button type="button" className={button} disabled={writingBlocked || !groupEligible || !today || s.next_on > today}
               onClick={() => {
                 if (!window.confirm(`Lançar o vencimento de ${display(s.next_on)} para “${s.description}”?`)) return;
                 void act('POST', { action: 'generate', id: s.id, due: s.next_on },
                   { type: 'generate', group: divvyId, due: s.next_on }, 'Despesa do vencimento lançada.');
               }}>Lançar vencimento</button>}
-            <button type="button" className={button} disabled={writingBlocked}
+            <button type="button" className={button} disabled={writingBlocked || (!groupEligible && !s.active)}
               onClick={() => void act('PATCH', { id: s.id, active: !s.active }, { type: 'toggle', id: s.id, active: !s.active },
                 s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
           </div>

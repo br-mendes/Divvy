@@ -15,10 +15,12 @@ set role authenticated;
 do $$
 declare
   g uuid:='00000000-0000-0000-0000-000000000010';
+  other_group uuid:='00000000-0000-0000-0000-000000000020';
   a text:='00000000-0000-0000-0000-000000000001';
   b text:='00000000-0000-0000-0000-000000000002';
   c text:='00000000-0000-0000-0000-000000000003';
   token uuid;
+  other_token uuid;
   old_token uuid;
 begin
   perform set_config('test.uid',a,true);
@@ -28,6 +30,7 @@ begin
   token:=divvy_invite(g,'Test2@example.invalid');
   if token=old_token then raise exception 'Link was not rotated'; end if;
   perform set_config('test.uid',c,true);
+  other_token:=divvy_invite(other_group,'test2@example.invalid');
   if divvy_invite_name(token) is not null then raise exception 'Unexpected preview'; end if;
   begin
     perform divvy_redeem(token);
@@ -41,7 +44,14 @@ begin
   exception when insufficient_privilege then null; end;
   if divvy_invite_name(token) is distinct from 'Example' then raise exception 'Missing preview'; end if;
   if divvy_redeem(token)<>g then raise exception 'Redemption failed'; end if;
-  if (select count(*) from divvy_members)<>2 then raise exception 'Incorrect roster'; end if;
+  if (select count(*) from divvy_members where divvy_id=g)<>2 or
+    exists(select from divvy_members where divvy_id=other_group) or
+    not divvy_in_group(g) or divvy_in_group(other_group) then raise exception 'Incorrect group scope'; end if;
+  if divvy_invite_name(other_token) is distinct from 'Example' then raise exception 'Independent invite was consumed'; end if;
+  perform set_config('test.uid',c,true);
+  if (select count(*) from divvy_members where divvy_id=other_group)<>1 or
+    exists(select from divvy_members where divvy_id=g) then raise exception 'Incorrect independent roster'; end if;
+  perform set_config('test.uid',b,true);
   if divvy_invite_name(token) is not null then raise exception 'Unexpected preview'; end if;
   begin
     perform divvy_redeem(token);
@@ -58,9 +68,26 @@ begin
   perform set_config('test.uid',a,true);
   token:=divvy_invite(g,'test2@example.invalid');
   perform set_config('test.uid',b,true);
-  perform divvy_redeem(token);
+  if divvy_redeem(token) is distinct from g then raise exception 'Reissued invitation used wrong group'; end if;
+  perform set_config('test.accepted_invite',token::text,false);
+  perform set_config('test.independent_invite',other_token::text,false);
 end $$;
 reset role;
+
+-- Read write-side state only as the fixture administrator, never as the app role.
+do $$
+begin
+ if not exists(select from divvyinvites i where i.id=current_setting('test.accepted_invite')::uuid
+     and i.divvyid='00000000-0000-0000-0000-000000000010' and i.status='accepted'
+     and i.acceptedby='00000000-0000-0000-0000-000000000002' and i.acceptedat is not null) then
+   raise exception 'Accepted status not persisted';
+ end if;
+ if not exists(select from divvyinvites i where i.id=current_setting('test.independent_invite')::uuid
+     and i.divvyid='00000000-0000-0000-0000-000000000020' and i.status='pending'
+     and i.acceptedby is null and i.acceptedat is null) then
+   raise exception 'Independent invitation state changed';
+ end if;
+end $$;
 
 -- Both expiry and confirmed email are required, including for preview.
 set role authenticated;

@@ -57,12 +57,16 @@ export async function POST(req: Request) {
   }
 
   const body = await req.json().catch(() => ({} as any));
+  const recurringRules = process.env.DIVVY_RECURRING_RULES_ENABLED === '1';
+  if (recurringRules && body?.is_fixed !== undefined && typeof body.is_fixed !== 'boolean') {
+    return NextResponse.json({ ok: false, code: 'VALIDATION', message: 'Informe se o grupo é fixo.' }, { status: 400 });
+  }
   const name = String(body?.name ?? body?.title ?? 'Novo grupo').trim() || 'Novo grupo';
   const type = String(body?.type ?? body?.kind ?? 'trip').trim() || 'trip';
 
   const { data: divvy, error: divvyError } = await sb
     .from('divvies')
-    .insert({ name, type, creatorid: user.id, description: typeof body?.description === 'string' ? body.description.trim() : null })
+    .insert({ name, type, creatorid: user.id, description: typeof body?.description === 'string' ? body.description.trim() : null, ...(recurringRules && body?.is_fixed !== undefined ? { is_fixed: body.is_fixed } : {}) })
     .select('id,name,type,creatorid,createdat,isarchived,endedat,description')
     .maybeSingle();
 
