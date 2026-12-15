@@ -1,39 +1,10 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import InviteModal from '@/components/invite/InviteModal';
 
-type GroupResponse = {
-  group?: { name?: string | null };
-};
-
-export function InvitesPanel({ divvyId }: { divvyId: string }) {
+export function InvitesPanel({ divvyId, groupName }: { divvyId: string; groupName: string }) {
   const [isOpen, setIsOpen] = useState(false);
-  const [groupName, setGroupName] = useState('grupo');
-
-  useEffect(() => {
-    let isMounted = true;
-
-    async function load() {
-      try {
-        const res = await fetch(`/api/groups/${divvyId}`);
-        const data: GroupResponse = await res.json();
-        if (isMounted && res.ok) {
-          setGroupName(data.group?.name ?? 'grupo');
-        }
-      } catch (error) {
-        if (isMounted) {
-          setGroupName('grupo');
-        }
-      }
-    }
-
-    load();
-
-    return () => {
-      isMounted = false;
-    };
-  }, [divvyId]);
 
   return (
     <div className="border rounded p-4 space-y-3">
@@ -45,7 +16,7 @@ export function InvitesPanel({ divvyId }: { divvyId: string }) {
       </div>
 
       <p className="text-sm opacity-70">
-        Envie convites para novos membros participarem deste grupo.
+        Crie um link de convite para compartilhar com um novo membro.
       </p>
 
       <InviteModal divvyId={divvyId} divvyName={groupName} isOpen={isOpen} onClose={() => setIsOpen(false)} />

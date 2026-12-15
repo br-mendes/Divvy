@@ -1,6 +1,6 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCollectionRead } from './useCollectionRead';
 import { useSearchParams } from 'next/navigation';
 
 type Period = {
@@ -14,20 +14,9 @@ type Period = {
 
 export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const searchParams = useSearchParams();
-  const [periods, setPeriods] = useState<Period[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  async function load() {
-    setLoading(true);
-    const res = await fetch(`/api/groups/${divvyId}/periods`);
-    const data = await res.json();
-    if (res.ok) setPeriods(data.periods ?? []);
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    load();
-  }, [divvyId]);
+  const { state, reload } = useCollectionRead<Period>(
+    `/api/groups/${divvyId}/periods`, 'periods', 'No periods table found.',
+  );
 
   async function closeCurrentRange() {
     const from = searchParams.get('from') || '';
@@ -51,7 +40,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
     if (!res.ok) return alert(data.error ?? 'Erro ao fechar período');
 
     alert('Período fechado com sucesso.');
-    await load();
+    reload();
   }
 
   async function reopen(periodId: string) {
@@ -64,7 +53,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
     const data = await res.json();
     if (!res.ok) return alert(data.error ?? 'Erro ao reabrir');
 
-    await load();
+    reload();
   }
 
   return (
@@ -74,7 +63,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         <p className="text-sm opacity-70">
           Use o seletor de período no topo (De/Até). Depois clique em “Fechar período”.
         </p>
-        <button className="border rounded px-4 py-2" onClick={closeCurrentRange}>
+        <button className="border rounded px-4 py-2" type="button" onClick={closeCurrentRange} disabled={state.kind !== 'ready'}>
           Fechar período atual
         </button>
       </div>
@@ -82,18 +71,22 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
       <div className="border rounded p-4 space-y-3">
         <div className="flex items-center justify-between">
           <div className="font-semibold">Histórico de períodos</div>
-          <button className="border rounded px-3 py-1" onClick={load}>
+          <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading'}>
             Recarregar
           </button>
         </div>
 
-        {loading ? (
-          <div>Carregando...</div>
-        ) : periods.length === 0 ? (
+        {state.kind === 'loading' ? (
+          <div role="status">Carregando períodos…</div>
+        ) : state.kind === 'error' ? (
+          <div role="alert">Não foi possível carregar os períodos. Clique em Recarregar.</div>
+        ) : state.kind === 'unavailable' ? (
+          <div role="status">O histórico de períodos não está disponível neste ambiente.</div>
+        ) : state.rows.length === 0 ? (
           <div className="opacity-70">Nenhum período fechado ainda.</div>
         ) : (
           <div className="space-y-2">
-            {periods.map((p) => (
+            {state.rows.map((p) => (
               <div
                 key={p.id}
                 className="border rounded p-3 flex items-center justify-between gap-3"
@@ -103,7 +96,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                     {p.period_from} → {p.period_to}
                   </div>
                   <div className="text-xs opacity-70">
-                    status: <b>{p.status}</b>
+                    Status: <b>{p.status === 'closed' ? 'Fechado' : 'Aberto'}</b>
                   </div>
                 </div>
 
