@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
 import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, type SettlementReport } from '@/lib/settlementReport';
+import { settlementDecisionMatches, settlementDecisionTime, type SettlementDecisionReview } from '@/lib/settlementDecisionDetails';
 import { pendingPaymentMessage, sameReportForReview } from '@/lib/settlementPaymentPresentation';
 import { searchSettlementPage } from '@/lib/settlementPageSearch';
 import { settlementMoney } from '@/lib/settlement';
@@ -45,7 +46,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const [recipient,setRecipient]=useState('');
   const [paidOn,setPaidOn]=useState<string|null>(null);
   const [reportReview,setReportReview]=useState<SettlementReport|null>(null);
-  const [review,setReview]=useState<{id:string;status:DecisionStatus}|null>(null);
+  const [review,setReview]=useState<SettlementDecisionReview|null>(null);
   const reportFormId=useId();
   const historyViewId=useId();
   const reportReviewTitle=useId();
@@ -91,9 +92,22 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   useEffect(()=>{if(reportReview)reportReviewHeading.current?.focus();},[reportReview]);
   useEffect(()=>{if(review&&!loading&&!historyError&&!busy)decisionReviewHeading.current?.focus();},[review,loading,historyError,busy]);
 
-  function startDecision(id:string,status:DecisionStatus) {
-    reviewTrigger.current={id,status};
-    setReview({id,status});
+  function startDecision(record: NonNullable<typeof data>['records'][number],status:DecisionStatus) {
+    reviewTrigger.current={id:record.id,status};
+    setError('');
+    setReview({record:{...record},status});
+  }
+
+  function awaitingMe() {
+    setReview(null);
+    setHistorySearch('');
+    setDirection('all');
+    if (view !== 'awaiting_me' || pages.length > 1) {
+      setLoading(true);
+      setHistoryError('');
+      setView('awaiting_me');
+      setPages([null]);
+    }
   }
 
   function leaveDecision() {
@@ -193,13 +207,20 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   }
 
   async function decision(id:string,status:DecisionStatus){
-    if(locked.current||writingBlocked) return;
+    if(locked.current||writingBlocked||!review) return;
+    if(!settlementDecisionMatches(review,pageRecords.find(record=>record.id===id))) {
+      leaveDecision();
+      setError('O acerto mudou no histórico. Revise os dados atualizados antes de decidir.');
+      return;
+    }
     if(await act('PATCH',{id,status},'Acerto '+(status==='confirmed'?'confirmado. Pode ser consultado no saldo geral.':status==='rejected'?'recusado.':'cancelado.'),{id,status})){
       setReview(null);
       sectionTitle.current?.focus();
     }
   }
 
+  const changedDecision = !!review && !loading && !historyError
+    && !settlementDecisionMatches(review,pageRecords.find(record=>record.id===review.record.id));
   return <section className="space-y-4 text-gray-900" aria-labelledby="settlement-payments-title">
     <div>
       <h2 ref={sectionTitle} tabIndex={-1} id="settlement-payments-title" className="text-lg font-semibold">Acertos do grupo</h2>
@@ -208,6 +229,10 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
     {notice&&<p role="status" className="text-sm text-green-700">{notice}</p>}
+    {changedDecision&&<div className="space-y-2 rounded border border-amber-400 p-3">
+      <p role="alert" className="text-sm">O acerto mudou ou saiu desta página. Encerre esta revisão e confira o histórico atualizado.</p>
+      <button type="button" className={button} onClick={leaveDecision}>Encerrar revisão desatualizada</button>
+    </div>}
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
     {!!data&&!archived&&recipients.length>0&&(
       <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || (writingBlocked && !showForm)}
@@ -259,6 +284,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
       </select>
       </div>
+      <button type="button" className={button} disabled={busy||loading||(!hasPageFilters&&view==='awaiting_me'&&pages.length===1)}
+        onClick={awaitingMe}>Ver o que aguarda minha confirmação</button>
       <button type="button" className={button} disabled={busy||loading}
         onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>{historyError?'Tentar carregar novamente':'Atualizar página do histórico'}</button>
     </div>
@@ -293,13 +320,15 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       </dl>
       <p className="mt-1 text-gray-600">Soma apenas desta página com os filtros atuais. Não é o saldo do grupo; recusados e cancelados não entram na soma.</p>
     </div>}
-    {!loading&&!historyError&&data&&visibleRecords.map(record=>(
-      <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
+    {!loading&&!historyError&&data&&visibleRecords.map(record=>{
+      const decisionTime = record.status !== 'pending' && 'decided_at' in record ? settlementDecisionTime(record.decided_at) : null;
+      return <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
+        {decisionTime&&<p className="text-sm text-gray-700">Decisão registrada em <time dateTime={decisionTime.raw}>{decisionTime.label}</time> (Brasília)</p>}
         {record.status==='pending'&&<p className="break-words text-sm text-gray-700">{pendingPaymentMessage(record.from_user_id,record.to_user_id,data.currentUser,name(record.to_user_id))}</p>}
         {!archived&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
-          review?.id===record.id ? (
+          review?.record.id===record.id ? !changedDecision && (
             <div role="group" aria-labelledby={decisionReviewTitle} className="space-y-2">
               <h4 id={decisionReviewTitle} ref={decisionReviewHeading} tabIndex={-1} className="break-words text-sm font-semibold">Revisar acerto de {settlementMoney(record.amount_cents)}: {name(record.from_user_id)} → {name(record.to_user_id)}</h4>
               <p className="text-sm">{review.status==='confirmed'?'Somente o valor deste pagamento será considerado no saldo geral.':review.status==='rejected'?'O acerto será recusado sem confirmar o recebimento.':'O registro do acerto será cancelado no histórico.'}</p>
@@ -312,15 +341,15 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
             </div>
           ) : record.to_user_id===data.currentUser ? (
             <div className="flex flex-wrap gap-2">
-              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'confirmed')} onClick={()=>startDecision(record.id,'confirmed')}>Confirmar recebimento</button>
-              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'rejected')} onClick={()=>startDecision(record.id,'rejected')}>Recusar</button>
+              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'confirmed')} onClick={()=>startDecision(record,'confirmed')}>Confirmar recebimento</button>
+              <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'rejected')} onClick={()=>startDecision(record,'rejected')}>Recusar</button>
             </div>
           ) : (
-            <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'withdrawn')} onClick={()=>startDecision(record.id,'withdrawn')}>Cancelar registro</button>
+            <button type="button" className={button} disabled={writingBlocked} ref={decisionButton(record.id,'withdrawn')} onClick={()=>startDecision(record,'withdrawn')}>Cancelar registro</button>
           )
         )}
-      </article>
-    ))}
+      </article>;
+    })}
     <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
       <button type="button" className={button} disabled={loading||busy||pages.length===1}
         onClick={()=>{setLoading(true);setReview(null);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
