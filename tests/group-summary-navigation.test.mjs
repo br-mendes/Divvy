@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { coversAllActiveGroups, dashboardMonthLabel, formatDebtCents, readMonthlyObligations } from '../lib/dashboardMonthlyObligations.ts';
 import { filterGroupStatus, searchGroups } from '../lib/groupSearch.ts';
 import { paginateGroups } from '../lib/groupPagination.ts';
+import { presentObligationsRows } from '../lib/obligationsSummaryView.ts';
 
 const h = (type, props) => ({ type, props });
 const noEffect = () => {};
@@ -39,8 +40,9 @@ function nodes(tree, predicate) {
 function renderSummary(state, overrides = {}) {
   const updates = [];
   const { GroupObligationsSummary } = loadComponent('GroupObligationsSummary', {
-    react: { useEffect: noEffect, useState: () => [state, next => updates.push(next)], useReducer: () => [0, () => updates.push('retry')] },
+    react: { useEffect: noEffect, useState: initial => [typeof initial === 'boolean' ? initial : state, next => updates.push(next)], useReducer: () => [0, () => updates.push('retry')] },
     '@/lib/dashboardMonthlyObligations': { coversAllActiveGroups, dashboardMonthLabel, formatDebtCents, readMonthlyObligations },
+    '@/lib/obligationsSummaryView': { presentObligationsRows },
   });
   const tree = GroupObligationsSummary({
     groups: [active], loginRedirect: '/groups', onReload: () => updates.push('reload'), ...overrides,

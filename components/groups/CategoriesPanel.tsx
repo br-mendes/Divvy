@@ -6,6 +6,7 @@ import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
 import { categoryArchiveDestination, categoryDeletionUnconfirmed, categoryDisplayRows, categoryPanelView, type CategoryDisplayOrder, type CategoryVisibility } from '@/lib/categoryPanelView';
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
+import { categoryMoveOptions } from '@/lib/categoryInteractionView';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
 import { categoryPresetColors, categoryRevealFilters, createdCategoryId, hiddenCategoryResults } from '@/lib/categoryDailyUse';
@@ -19,6 +20,19 @@ function CategoryColorPresets({ label, value, onChange, disabled }: { label: str
         <span aria-hidden className="h-4 w-4 rounded-full border border-black/25" style={{ backgroundColor: hex }} />
       </button>)}
   </div>;
+}
+
+function CategoryDraftPreview({ name, color }: { name: string; color: string | null }) {
+  return (
+    <p className="flex min-w-0 items-center gap-2 text-xs text-gray-600">
+      <span>Prévia:</span>
+      <span className="inline-flex min-w-0 items-center gap-2 rounded border px-2 py-1">
+        {color !== null && <span aria-hidden className="h-3 w-3 shrink-0 rounded-full border border-black/25" style={{ backgroundColor: color }} />}
+        <span className="break-all">{name.trim() || 'Nome da categoria'}</span>
+        {color === null && <span className="shrink-0">· Sem cor</span>}
+      </span>
+    </p>
+  );
 }
 
 type Category = {
@@ -79,6 +93,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
   // inline edit
   const editOriginal = useRef<Category | null>(null);
+  const [returnToEdit, setReturnToEdit] = useState<string | null>(null);
+  const editAction = useRef<HTMLButtonElement | null>(null);
+  const searchRef = useRef<HTMLInputElement | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState<string | null>(null);
@@ -118,6 +135,13 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (createdRow.current) createdRow.current.focus();
     setRevealCreated(null);
   }, [locked, revealCreated]);
+
+  useEffect(() => {
+    if (requestPending || editingId || !returnToEdit) return;
+    if (!locked && editAction.current) editAction.current.focus();
+    else searchRef.current?.focus();
+    setReturnToEdit(null);
+  }, [requestPending, locked, editingId, returnToEdit]);
 
   async function load() {
     currentLoad.current?.abort();
@@ -199,6 +223,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }
 
   function cancelEdit() {
+    if (editOriginal.current) setReturnToEdit(editOriginal.current.id);
     editOriginal.current = null;
     setEditingId(null);
     setEditName('');
@@ -221,6 +246,11 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (!Object.keys(patch).length) { cancelEdit(); return; }
     await mutate(categoryId,async()=>{
       await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',patch);
+      if (patch.name) {
+        const next = categoryRevealFilters(patch.name, query, visibility);
+        setQuery(next.query);
+        setVisibility(next.visibility);
+      }
       cancelEdit();
       setNotice({type:'success',message:'Categoria atualizada.'});
     });
@@ -311,6 +341,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             <CategoryColorPresets label="Sugestões de cor para a nova categoria" value={newColor ?? ''} onChange={setNewColor} disabled={locked} />
             <button className="mt-2 rounded border px-3 py-1 text-sm aria-pressed:bg-gray-100" type="button"
               aria-pressed={newColor === null} onClick={() => setNewColor(null)} disabled={locked}>Sem cor</button>
+            <div className="mt-2"><CategoryDraftPreview name={newName} color={newColor} /></div>
           </div>
 
           <button
@@ -352,7 +383,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
       <div className="space-y-2">
         <label className="block max-w-md text-sm font-medium">Buscar categorias
-          <input className="mt-1 block w-full rounded border px-3 py-2" type="search" value={query}
+          <input ref={searchRef} className="mt-1 block w-full rounded border px-3 py-2" type="search" value={query}
             placeholder="Nome da categoria" disabled={!!editingId} onChange={event => setQuery(event.target.value)} />
         </label>
         {hasQuery && <button className="rounded border px-3 py-1" type="button" disabled={!!editingId}
@@ -381,6 +412,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             {activeDisplayRows.map((c) => {
               const position = activePosition.get(c.id);
               const index = (position ?? 0) - 1;
+              const movement = categoryMoveOptions(active, index);
+              const movementHint = manualOrder && !hasQuery ? movement.hint : null;
+              const rowHelpId = panelId + '-movement-' + c.id;
+              const movementHelp = movementHint ? orderingHelpId + ' ' + rowHelpId : orderingHelpId;
               const isEditing = editingId === c.id;
               const rowBusy = busyId === c.id;
 
@@ -399,6 +434,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           className="border rounded px-3 py-2"
                           aria-label="Nome da categoria em edição"
                           value={editName}
+                          disabled={rowBusy}
                           onChange={(e) => setEditName(e.target.value)}
                           onKeyDown={(e) => {
                             if (e.nativeEvent.isComposing) return;
@@ -421,12 +457,14 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         <CategoryColorPresets label="Sugestões de cor para a categoria em edição" value={editColor ?? ''}
                           onChange={(color) => { setEditColor(color); setEditColorChanged(true); }} disabled={locked} />
                         <button className="rounded border px-3 py-1 text-sm aria-pressed:bg-gray-100" type="button"
-                          aria-pressed={editColor === null} onClick={() => setEditColor(null)} disabled={locked}>Sem cor</button>
+                          aria-pressed={editColor === null} onClick={() => { setEditColor(null); setEditColorChanged(true); }} disabled={locked}>Sem cor</button>
+                        <div className="w-full"><CategoryDraftPreview name={editName} color={editColor} /></div>
                       </div>
                     ) : (
                       <div className="min-w-0">
                         <div className="break-words font-medium">{c.name}</div>
                         <div className="text-xs opacity-70">Posição na lista ativa: {position} de {active.length}{c.sortorder == null ? ' · sem número de ordem' : ''}</div>
+                        {movementHint && <p id={rowHelpId} className="mt-1 text-xs text-gray-600">{movementHint}</p>}
                       </div>
                     )}
                   </div>
@@ -437,9 +475,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'up')}
                       title="Subir"
                       aria-label={`Subir ${c.name}`}
-                      aria-describedby={orderingHelpId}
+                      aria-describedby={isEditing ? orderingHelpId : movementHelp}
                       type="button"
-                      disabled={!manualOrder || hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'up')}
+                      disabled={!manualOrder || hasQuery || locked || !!editingId || !movement.up}
                     >
                       ↑
                     </button>
@@ -448,9 +486,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       onClick={() => move(c.id, 'down')}
                       title="Descer"
                       aria-label={`Descer ${c.name}`}
-                      aria-describedby={orderingHelpId}
+                      aria-describedby={isEditing ? orderingHelpId : movementHelp}
                       type="button"
-                      disabled={!manualOrder || hasQuery || locked || !!editingId || !categorySwapAt(active, index, 'down')}
+                      disabled={!manualOrder || hasQuery || locked || !!editingId || !movement.down}
                     >
                       ↓
                     </button>
@@ -473,6 +511,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       <>
                         <button
                           className="border rounded px-3 py-1"
+                          ref={returnToEdit === c.id ? editAction : undefined}
                           onClick={() => startEdit(c)}
                           type="button"
                           disabled={locked || !!editingId}
