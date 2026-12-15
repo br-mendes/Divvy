@@ -40,3 +40,7 @@ bash tests/db/restrict-legacy-payment-functions.sh
 psql -X -v ON_ERROR_STOP=1 -f tests/db/audit-account-removal.sql
 
 psql -X -v ON_ERROR_STOP=1 -f tests/db/audit-owner-scope.sql
+
+psql -X -v ON_ERROR_STOP=1 -f tests/db/category-reorder-fixture.sql -f supabase/maintenance/enable-category-reorder.sql -f tests/db/category-reorder.sql
+
+bash tests/db/audit-account-race.sh
