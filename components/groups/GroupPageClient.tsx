@@ -22,6 +22,8 @@ import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { displayedExpenseAmount, displayedExpenseCategory, displayedExpenseDate } from '@/lib/expenseDisplay';
 import { filterListedExpenses, listedExpenseCategoryOptions } from '@/lib/expenseListSearch';
+import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
+import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, expenseCsvPeriodLabel, exportPeriod } from '@/lib/expenseCsv';
 import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
@@ -99,6 +101,8 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     if (value) expensesParams.set(key, value);
   }
   const categoryScope = divvyId + '|' + expensesParams.toString();
+  const [expensePayerFilter, setExpensePayerFilter] = React.useState({scope: categoryScope, value: ''});
+  const [expenseOrder, setExpenseOrder] = React.useState<{groupId: string; value: ExpenseSort}>({groupId: divvyId, value: 'original'});
   const [expenseCategoryFilter, setExpenseCategoryFilter] = React.useState({scope: categoryScope, value: ''});
   const { state: expenseState, reload: reloadExpenses } = useCollectionRead<Expense>(
     group && tab === 'expenses' ? `/api/groups/${divvyId}/expenses?${expensesParams}` : null,
@@ -211,9 +215,16 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
     ? listedExpenseCategoryOptions(expenseState.rows) : [], [expenseState]);
   const expenseCategory = expenseCategoryFilter.scope === categoryScope
     && categoryOptions.some(option => option.value === expenseCategoryFilter.value) ? expenseCategoryFilter.value : '';
-  const matchingExpenses = React.useMemo(() => expenseState.kind === 'ready'
-    ? filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory)
-    : [], [expenseState, expenseQuery, emailByUserId, expenseCategory]);
+  const payerOptions = React.useMemo(() => expenseState.kind === 'ready'
+    ? listedExpensePayers(expenseState.rows, emailByUserId) : [], [expenseState, emailByUserId]);
+  const expensePayer = expensePayerFilter.scope === categoryScope
+    && payerOptions.some(option => option.value === expensePayerFilter.value) ? expensePayerFilter.value : '';
+  const expenseOrdering = expenseOrder.groupId === divvyId ? expenseOrder.value : 'original';
+  const hasExpenseFilters = Boolean(expenseQuery.trim() || expenseCategory || expensePayer);
+  const { rows: matchingExpenses, subtotal: expenseSubtotal } = React.useMemo(() => expenseListView(
+    expenseState.kind === 'ready' ? filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId, expenseCategory) : [],
+    expensePayer, expenseOrdering,
+  ), [expenseState, expenseQuery, emailByUserId, expenseCategory, expensePayer, expenseOrdering]);
 
 
   return (
@@ -345,14 +356,46 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                     <option key={option.value} value={option.value}>{option.label} ({option.count})</option>
                   ))}
                 </select>
+                <div className="flex flex-wrap items-end gap-2">
+                  <label className="block min-w-0 max-w-full text-sm font-medium">
+                    Quem pagou
+                    <select className="mt-1 block max-w-full rounded border border-gray-300 bg-white px-3 py-2 text-sm"
+                      value={expensePayer} aria-describedby="expense-list-search-help"
+                      onChange={event => setExpensePayerFilter({scope: categoryScope, value: event.currentTarget.value})}>
+                      <option value="">Todos os pagadores</option>
+                      {payerOptions.map(option => (
+                        <option key={option.value} value={option.value}>{option.label} ({option.count})</option>
+                      ))}
+                    </select>
+                  </label>
+                  <label className="block text-sm font-medium">
+                    Ordenar despesas
+                    <select className="mt-1 block rounded border border-gray-300 bg-white px-3 py-2 text-sm"
+                      value={expenseOrdering} aria-describedby="expense-list-search-help"
+                      onChange={event => setExpenseOrder({groupId: divvyId, value: expenseSort(event.currentTarget.value)})}>
+                      <option value="original">Ordem original</option>
+                      <option value="oldest">Mais antigas primeiro</option>
+                      <option value="highest">Maior valor primeiro</option>
+                      <option value="lowest">Menor valor primeiro</option>
+                    </select>
+                  </label>
+                  {hasExpenseFilters && <button type="button" className="rounded border px-3 py-2 text-sm"
+                    onClick={() => {
+                      setExpenseSearch({groupId: divvyId, text: ''});
+                      setExpenseCategoryFilter({scope: categoryScope, value: ''});
+                      setExpensePayerFilter({scope: categoryScope, value: ''});
+                    }}>Limpar filtros da lista</button>}
+                </div>
                 <p id="expense-list-search-help" className="text-xs text-gray-600">
-                  Busca e categoria filtram só as despesas exibidas. O período selecionado e o CSV não mudam.
+                  Os filtros e a ordem valem só nesta lista. O período selecionado e o CSV não mudam.
                 </p>
-                <p role="status" className="text-sm text-gray-600">
-                  {(expenseQuery.trim() || expenseCategory) && (matchingExpenses.length === 0
-                    ? 'Nenhuma das despesas exibidas corresponde aos filtros.'
-                    : `${matchingExpenses.length} de ${expenseState.rows.length} despesas exibidas correspondem aos filtros.`)}
-                </p>
+                <div role="status" className="rounded border border-gray-200 bg-gray-50 p-2 text-sm text-gray-700">
+                  {matchingExpenses.length === 0 ? 'Nenhuma das despesas exibidas corresponde aos filtros.' : <>
+                    <p>{matchingExpenses.length} de {expenseState.rows.length} despesas carregadas na lista.</p>
+                    <p><strong>Total das despesas exibidas:</strong> {expenseSubtotal === null
+                      ? 'Indisponível para esta lista.' : formatExpenseAmount(expenseSubtotal)}</p>
+                  </>}
+                </div>
               </div>
               {matchingExpenses.map((e) => {
                 const amount = displayedExpenseAmount(e.amount);

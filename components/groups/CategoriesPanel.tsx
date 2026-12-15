@@ -8,6 +8,18 @@ import { categoryDeletionUnconfirmed, categoryPanelView, type CategoryVisibility
 import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
+import { categoryPresetColors, categoryRevealFilters, createdCategoryId, hiddenCategoryResults } from '@/lib/categoryDailyUse';
+
+function CategoryColorPresets({ label, value, onChange, disabled }: { label: string; value: string; onChange: (value: string) => void; disabled: boolean }) {
+  return <div role="group" aria-label={label} className="flex flex-wrap gap-1">
+    {categoryPresetColors.map(({ label, hex }) =>
+      <button key={hex} type="button" title={label} aria-label={label} disabled={disabled}
+        aria-pressed={value.toLowerCase() === hex} onClick={() => onChange(hex)}
+        className="inline-flex h-9 w-9 items-center justify-center rounded border bg-white aria-pressed:border-black aria-pressed:ring-2 aria-pressed:ring-gray-400">
+        <span aria-hidden className="h-4 w-4 rounded-full border border-black/25" style={{ backgroundColor: hex }} />
+      </button>)}
+  </div>;
+}
 
 type Category = {
   id: string;
@@ -55,6 +67,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
   const [visibility, setVisibility] = useState<CategoryVisibility>('active');
   const [query, setQuery] = useState('');
+  const [revealCreated, setRevealCreated] = useState<string | null>(null);
+  const createdRow = useRef<HTMLDivElement | null>(null);
 
   // create
   const [newName, setNewName] = useState('');
@@ -86,10 +100,17 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     archivedMatches: visibleArchived, activePosition, shownCount } =
     useMemo(() => categoryPanelView(sorted, query, visibility), [sorted, query, visibility]);
   const hasQuery = query.trim() !== '';
+  const hidden = hiddenCategoryResults(visibility, visibleActive.length, visibleArchived.length);
 
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
   const requestPending = loading || creating || busyId !== null;
   const locked = requestPending || loadError !== null;
+
+  useEffect(() => {
+    if (locked || !revealCreated) return;
+    if (createdRow.current) createdRow.current.focus();
+    setRevealCreated(null);
+  }, [locked, revealCreated]);
 
   async function load() {
     currentLoad.current?.abort();
@@ -143,14 +164,20 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       return;
     }
     await mutate(null, async()=>{
-      await jsonRequest(endpoint, 'POST', {
+      const result = await jsonRequest(endpoint, 'POST', {
         name, color: newColor || null,
         sortorder: Math.min(2147483647, (sorted[sorted.length - 1]?.sortorder ?? 0) + 10),
       });
+      const created = createdCategoryId(result, divvyId, name);
+      if (!created) throw new Error('A criação não pôde ser confirmada. Confira a lista atualizada antes de reenviar.');
+      const next = categoryRevealFilters(name, query, visibility);
+      setQuery(next.query);
+      setVisibility(next.visibility);
+      setRevealCreated(created);
       setNewName('');
       setNewColor('#64748B');
       setNotice({type:'success',message:'Categoria criada.'});
-    });
+    }, true);
   }
 
   function startEdit(c: Category) {
@@ -254,7 +281,11 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
               value={newColor}
               onChange={(e) => setNewColor(e.target.value)}
               aria-label="Cor da categoria"
+              disabled={locked}
             />
+          </div>
+          <div className="md:col-span-3">
+            <CategoryColorPresets label="Sugestões de cor para a nova categoria" value={newColor} onChange={setNewColor} disabled={locked} />
           </div>
 
           <button
@@ -293,9 +324,14 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
           onClick={() => setQuery('')}>Limpar busca</button>}
         {hasQuery && !loading && !loadError && <p role="status" className="text-sm text-gray-600">
           {shownCount} {shownCount === 1 ? 'categoria exibida' : 'categorias exibidas'}.
-          {!showArchived && visibleArchived.length > 0 ? ' Há resultados arquivados. Selecione Arquivadas ou Todas para vê-los.' : ''}
-          {!showActive && visibleActive.length > 0 ? ' Há resultados ativos. Selecione Ativas ou Todas para vê-los.' : ''}
         </p>}
+        {hasQuery && !loading && !loadError && hidden && <button type="button"
+          className="rounded border px-3 py-1 text-sm underline" disabled={!!editingId}
+          onClick={() => setVisibility('all')}>
+          {hidden.count} {hidden.visibility === 'archived'
+            ? (hidden.count === 1 ? 'resultado arquivado' : 'resultados arquivados')
+            : (hidden.count === 1 ? 'resultado ativo' : 'resultados ativos')}: mostrar na busca
+        </button>}
       </div>
 
       {/* Active */}
@@ -314,7 +350,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
               const rowBusy = busyId === c.id;
 
               return (
-                <div key={c.id} className="flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between">
+                <div key={c.id} ref={revealCreated === c.id ? createdRow : undefined} tabIndex={-1}
+                  className="flex flex-col gap-3 rounded border p-3 focus-visible:ring-2 focus-visible:ring-gray-600 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 flex items-center gap-3">
                     <div
                       className="w-3 h-3 rounded"
@@ -344,7 +381,9 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                           value={editColor}
                           onChange={(e) => setEditColor(e.target.value)}
                           aria-label="Cor da categoria em edição"
+                          disabled={locked}
                         />
+                        <CategoryColorPresets label="Sugestões de cor para a categoria em edição" value={editColor} onChange={setEditColor} disabled={locked} />
                       </div>
                     ) : (
                       <div className="min-w-0">

@@ -12,7 +12,7 @@ import { Modal } from '../ui/Modal';
 import SuccessCheck from '../ui/SuccessCheck';
 import toast from 'react-hot-toast';
 import { Copy, Share2 } from 'lucide-react';
-import QRCode from 'qrcode';
+import { normalizeInviteRecipient } from '@/lib/invitePresentation';
 
 interface InviteModalProps {
   divvyId: string;
@@ -31,29 +31,53 @@ export default function InviteModal({
   const gate = useRef(createMutationGate());
   const emailId = useId();
   const inviteInput = useRef<HTMLInputElement>(null);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [copyHint, setCopyHint] = useState('');
   const [failure, setFailure] = useState('');
   const [uncertain, setUncertain] = useState(false);
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
+  const [reviewEmail, setReviewEmail] = useState('');
+  const [showQR, setShowQR] = useState(false);
+  const [qrError, setQRError] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copiedToClipboard, setCopiedToClipboard] = useState(false);
 
   useEffect(() => {
-    if (!inviteLink) return;
+    if (!inviteLink || !showQR || qrCodeUrl || qrError) return;
     let active = true;
-    QRCode.toDataURL(inviteLink).then(url => {
+    void import('qrcode').then(qr => qr.default.toDataURL(inviteLink)).then(url => {
       if (active) setQrCodeUrl(url);
-    }).catch(() => { /* The link is still usable. */ });
+    }).catch(() => { if (active) setQRError(true); });
     return () => { active = false; };
-  }, [inviteLink]);
+  }, [inviteLink, showQR, qrCodeUrl, qrError]);
+
+  useEffect(() => {
+    if (inviteLink) inviteInput.current?.focus();
+    else if (reviewEmail) reviewHeading.current?.focus();
+  }, [inviteLink, reviewEmail]);
+
+  function prepareInvite(e: React.FormEvent) {
+    e.preventDefault();
+    if (loading || uncertain) return;
+    const recipient = normalizeInviteRecipient(email);
+    if (!recipient) { setFailure('Confira o e-mail do convidado.'); return; }
+    setFailure('');
+    setReviewEmail(recipient);
+  }
+
+  function editEmail() {
+    setReviewEmail('');
+    setFailure('');
+    requestAnimationFrame(() => document.getElementById(emailId)?.focus());
+  }
 
   async function handleSendInvite(e: React.FormEvent) {
     e.preventDefault();
     if (uncertain) return;
     setFailure('');
-    const recipient = email.trim().toLowerCase();
+    const recipient = reviewEmail;
     if (!user || !recipient) {
       setFailure(!user ? 'Sua sessão expirou. Entre novamente.' : 'Informe o e-mail do convidado.');
       return;
@@ -63,6 +87,7 @@ export default function InviteModal({
     setLoading(true);
     const unconfirmed = () => {
       setUncertain(true);
+      setReviewEmail('');
       setFailure('O Divvy não confirmou a criação do link. Ao gerar novamente para esse e-mail, um link anterior será substituído.');
     };
     try {
@@ -120,8 +145,13 @@ export default function InviteModal({
       title={inviteLink ? 'Link do convite' : `Convidar membro para ${divvyName}`}
     >
       {!inviteLink ? (
-        <form onSubmit={handleSendInvite} className="space-y-4" aria-busy={loading}>
-          <Input
+        <form onSubmit={reviewEmail ? handleSendInvite : prepareInvite} className="space-y-4" aria-busy={loading}>
+          {reviewEmail ? <div className="space-y-2 rounded border p-3">
+            <h4 ref={reviewHeading} tabIndex={-1} className="font-semibold">Confira o convite</h4>
+            <p className="break-words text-sm">Grupo: <strong>{divvyName}</strong></p>
+            <p className="break-words text-sm">E-mail: <strong>{reviewEmail}</strong></p>
+            <p className="text-sm">O Divvy não envia o e-mail. Compartilhe o link depois de gerá-lo. Se já existir um link deste grupo para este e-mail, ele será substituído.</p>
+          </div> : <Input
             id={emailId}
             label="E-mail do convidado"
             disabled={loading || uncertain}
@@ -130,7 +160,7 @@ export default function InviteModal({
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
             placeholder="usuario@email.com"
             required
-          />
+          />}
           {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
           {uncertain && <button type="button" className="text-sm underline" onClick={() => {
             setUncertain(false);
@@ -141,9 +171,9 @@ export default function InviteModal({
               type="button"
               variant="outline"
               disabled={loading}
-              onClick={handleClose}
+              onClick={reviewEmail ? editEmail : handleClose}
             >
-              Cancelar
+              {reviewEmail ? 'Alterar e-mail' : 'Cancelar'}
             </Button>
             <Button
               type="submit"
@@ -152,7 +182,7 @@ export default function InviteModal({
               isLoading={loading}
               disabled={!email.trim() || loading || uncertain}
             >
-              Gerar link
+              {reviewEmail ? 'Gerar link' : 'Revisar convite'}
             </Button>
           </div>
         </form>
@@ -163,12 +193,15 @@ export default function InviteModal({
             <p className="text-lg font-bold text-gray-900 dark:text-white mt-2">Convite Gerado!</p>
             <p className="text-sm text-gray-500 text-center mb-4">Compartilhe o link com {email}. Ele vale por sete dias e exige a conta convidada.</p>
             
-            {qrCodeUrl && (
-                <div className="p-3 bg-white rounded-xl border border-gray-200 shadow-sm mb-4">
-                    <img src={qrCodeUrl} alt="QR Code do Convite" className="w-40 h-40" />
-                </div>
-            )}
-            {qrCodeUrl && <p className="text-xs text-gray-600">Escaneie para abrir o convite.</p>}
+            <button type="button" className="text-sm underline" aria-expanded={showQR}
+              onClick={() => { setShowQR(current => !current); setQRError(false); }}>
+              {showQR ? 'Ocultar QR Code' : 'Exibir QR Code'}
+            </button>
+            {showQR && (qrCodeUrl ? <div className="mt-2 rounded border bg-white p-3">
+              <img src={qrCodeUrl} alt="QR Code do convite" className="h-40 w-40" />
+              <p className="text-xs text-gray-600">Escaneie para abrir o convite.</p>
+            </div> : qrError ? <p role="status" className="text-sm">Não foi possível gerar o QR Code. Você ainda pode copiar o link.</p>
+              : <p role="status" className="text-sm">Preparando o QR Code…</p>)}
           </div>
 
           <div className="bg-gray-50 dark:bg-dark-900 p-4 rounded-xl border border-gray-100 dark:border-dark-700">

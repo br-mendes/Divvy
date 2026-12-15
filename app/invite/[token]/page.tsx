@@ -20,6 +20,10 @@ function InviteLanding({ token }: { token: string }) {
   const [state, setState] = useState<State>({kind:'loading'});
   const [attempt, setAttempt] = useState(0);
   const [busy, setBusy] = useState(false);
+  const [review, setReview] = useState(false);
+  const reviewHeading = useRef<HTMLHeadingElement>(null);
+  const openReview = useRef<HTMLButtonElement>(null);
+  const restoreReviewFocus = useRef(false);
   const accepting = useRef<AbortController | null>(null);
   const login = '/auth/login?redirect=' + encodeURIComponent('/invite/' + token);
   useEffect(() => {
@@ -44,8 +48,16 @@ function InviteLanding({ token }: { token: string }) {
 
   useEffect(() => () => { accepting.current?.abort(); }, []);
 
+  useEffect(() => {
+    if (review) reviewHeading.current?.focus();
+    else if (restoreReviewFocus.current) {
+      restoreReviewFocus.current = false;
+      openReview.current?.focus();
+    }
+  }, [review]);
+
   async function accept() {
-    if (state.kind !== 'ready' || accepting.current) return;
+    if (!review || state.kind !== 'ready' || accepting.current) return;
     const controller = new AbortController();
     accepting.current = controller;
     setBusy(true);
@@ -77,13 +89,23 @@ function InviteLanding({ token }: { token: string }) {
       }}>Tentar novamente</button>}
     </>}
     {state.kind === 'ready' && <>
-      <p>{state.name}</p>
-      <button type="button" className="rounded-lg bg-teal-700 px-4 py-2 text-white disabled:opacity-60" disabled={busy} onClick={accept}>
-        {busy ? 'Confirmando…' : 'Aceitar convite'}
-      </button>
+      <p className="break-words"><strong>{state.name}</strong></p>
+      {review ? <section className="space-y-3 rounded border p-4">
+        <h2 ref={reviewHeading} tabIndex={-1} className="font-semibold">Confirme o grupo antes de entrar</h2>
+        <p className="break-words">Ao confirmar, sua conta entrará em <strong>{state.name}</strong>.</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="rounded border px-4 py-2" disabled={busy}
+            onClick={() => { restoreReviewFocus.current = true; setReview(false); }}>Voltar</button>
+          <button type="button" className="rounded-lg bg-teal-700 px-4 py-2 text-white disabled:opacity-60" disabled={busy} onClick={accept}>
+            {busy ? 'Confirmando…' : 'Confirmar entrada'}
+          </button>
+        </div>
+      </section> : <button ref={openReview} type="button" className="rounded-lg bg-teal-700 px-4 py-2 text-white" onClick={() => setReview(true)}>
+        Revisar antes de aceitar
+      </button>}
     </>}
     {state.kind === 'loading' && <p role="status">Consultando convite…</p>}
     {state.kind === 'redirecting' && <p role="status">Redirecionando…</p>}
-    <Link className="block underline" href="/dashboard">Meus grupos</Link>
+    <Link className="block underline" href="/groups">Meus grupos</Link>
   </main>;
 }
