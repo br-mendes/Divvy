@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {registerHooks} from 'node:module';
 const hook=registerHooks({resolve(s,c,n){return s.startsWith('./')&&!s.endsWith('.ts')?n(s+'.ts',c):n(s,c);}});
-const {settlementClosurePreview,archiveFailure}=await import('../lib/groupClosure.ts');
+const {settlementClosurePreview,archiveFailure,groupClosureDetails}=await import('../lib/groupClosure.ts');
 hook.deregister();
 
 const make=(balances,pendingCount=0,basis='confirmed_payments')=>({
@@ -20,4 +20,13 @@ test('pending payments prevent closing even after zero; absent and unrelated dat
   assert.equal(settlementClosurePreview(make([0,0],0,'expenses_only'),'g'),null);
   assert.equal(settlementClosurePreview(make([0,0]),'other'),null);
   for(const reason of ['PDS01','PDS02','PDS03'])assert.equal(archiveFailure(reason).status,409);
+});
+
+test('closure details show only outstanding people, preserving direction and exact cents',()=>{
+  const result=groupClosureDetails(make([-37.29,0,37.29],1),'g');
+  assert.deepEqual(result.outstanding.map(({id,cents})=>({id,cents})),[
+    {id:'1',cents:-3729},{id:'3',cents:3729},
+  ]);
+  assert.equal(result.ready,false);
+  assert.equal(groupClosureDetails(make([-0.004,0.004]),'g'),null);
 });

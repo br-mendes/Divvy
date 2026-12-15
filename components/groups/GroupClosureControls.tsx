@@ -2,9 +2,10 @@
 
 import Link from 'next/link';
 import { useEffect,useId,useRef,useState } from 'react';
-import { confirmedGroupClosure,settlementClosurePreview } from '@/lib/groupClosure';
+import { confirmedGroupClosure,groupClosureDetails } from '@/lib/groupClosure';
+import { settlementMoney } from '@/lib/settlement';
 
-type Check={kind:'loading'|'error'}|{kind:'ready';preview:NonNullable<ReturnType<typeof settlementClosurePreview>>};
+type Check={kind:'loading'|'error'}|{kind:'ready';preview:NonNullable<ReturnType<typeof groupClosureDetails>>};
 
 export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed:()=>void}) {
   const [review,setReview]=useState(false);
@@ -14,6 +15,15 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
   const [check,setCheck]=useState<Check>({kind:'loading'});
   const gate=useRef(false);
   const help=useId();
+  const title=useId();
+  const heading=useRef<HTMLHeadingElement>(null);
+  const opener=useRef<HTMLButtonElement>(null);
+  const restoreFocus=useRef(false);
+  const groupUrl='/groups/'+encodeURIComponent(divvyId);
+  useEffect(()=>{
+    if (review) heading.current?.focus();
+    else if (restoreFocus.current) { opener.current?.focus(); restoreFocus.current=false; }
+  },[review]);
   const refresh=()=>{setCheck({kind:'loading'});setAttempt(n=>n+1);};
 
   useEffect(()=>{
@@ -21,7 +31,7 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
     const ctl=new AbortController();
     void fetch('/api/groups/'+encodeURIComponent(divvyId)+'/balances',{cache:'no-store',signal:ctl.signal})
       .then(async response=>{
-        const preview=response.ok?settlementClosurePreview(await response.json().catch(()=>null),divvyId):null;
+        const preview=response.ok?groupClosureDetails(await response.json().catch(()=>null),divvyId):null;
         if (!ctl.signal.aborted) setCheck(preview?{kind:'ready',preview}:{kind:'error'});
       }).catch(()=>{if (!ctl.signal.aborted) setCheck({kind:'error'});});
     return ()=>ctl.abort();
@@ -44,8 +54,9 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
     } finally { gate.current=false;setBusy(false); }
   }
   return <section className="mt-3 space-y-2" aria-busy={busy}>
-    {!review ? <button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>{setCheck({kind:'loading'});setReview(true);}}>Concluir grupo</button>
-      : <div className="space-y-2 rounded border p-3">
+    {!review ? <button ref={opener} type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>{setCheck({kind:'loading'});setReview(true);}}>Concluir grupo</button>
+      : <div role="region" aria-labelledby={title} className="space-y-2 rounded border p-3">
+        <h2 id={title} ref={heading} tabIndex={-1} className="font-semibold">Revisar conclusão do grupo</h2>
         <p id={help} className="text-sm">Cada recebedor deve confirmar seu pagamento. O grupo só pode ser concluído sem confirmações pendentes e quando todos os saldos estiverem zerados.</p>
         {check.kind==='loading'&&<p role="status" className="text-sm">Consultando pagamentos e saldos…</p>}
         {check.kind==='error'&&<p role="alert" className="text-sm text-red-700">Não foi possível conferir pagamentos e saldos. O grupo continua aberto.</p>}
@@ -53,10 +64,22 @@ export function GroupClosureControls({divvyId,onClosed}:{divvyId:string;onClosed
           {check.preview.ready?'Todos os saldos zerados. Nenhum pagamento aguarda confirmação.'
             : 'Pagamentos aguardando confirmação: '+check.preview.pendingCount+' · Participantes com saldo em aberto: '+check.preview.openCount+'.'}
         </p>}
+        {check.kind==='ready'&&check.preview.outstanding.length>0&&
+          <details className="rounded border p-2 text-sm">
+            <summary className="cursor-pointer">Ver valores em aberto por participante</summary>
+            <ul className="mt-1 space-y-1">
+              {check.preview.outstanding.map(row=><li key={row.id} className="break-words">
+                {row.name}: {row.cents<0?'deve':'tem a receber'} {settlementMoney(Math.abs(row.cents))}
+              </li>)}
+            </ul>
+          </details>}
         <div className="flex flex-wrap items-center gap-2">
-          <Link className="rounded border px-3 py-2 text-sm" href={'/groups/'+encodeURIComponent(divvyId)+'?tab=payments'}>Ver pagamentos</Link>
+          <Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=payments'}>Ver pagamentos</Link>
+          {check.kind==='ready'&&check.preview.openCount>0&&
+            <Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=balances'}>Revisar saldos</Link>}
+          {error&&<Link className="rounded border px-3 py-2 text-sm" href={groupUrl+'?tab=expenses'}>Revisar despesas e rateios</Link>}
           <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-60" disabled={busy||check.kind==='loading'} onClick={()=>{setError('');refresh();}}>Atualizar conferência</button>
-          <button type="button" disabled={busy} className="rounded border px-3 py-2 text-sm" onClick={()=>{setReview(false);setError('');}}>Voltar sem concluir</button>
+          <button type="button" disabled={busy} className="rounded border px-3 py-2 text-sm" onClick={()=>{restoreFocus.current=true;setReview(false);setError('');}}>Voltar sem concluir</button>
           <button type="button" disabled={busy||check.kind!=='ready'||!check.preview.ready} aria-describedby={help}
             className="rounded border px-3 py-2 text-sm disabled:opacity-60" onClick={()=>void close()}>{busy?'Conferindo valores…':'Conferir e concluir'}</button>
         </div>

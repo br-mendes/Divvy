@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Mega bloco da jornada de grupos e acertos
+
+O PR #139 foi publicado nos dois domínios com a migração de confirmação
+por recebedor. A branch integrada foi removida. O [novo mega bloco](mega-bloco-15-grupos-pagamentos-fechamento.md)
+melhora a revisão e a recuperação em grupos, pagamentos, saldos,
+recorrências e fechamento, sem mudança no banco.
+
 ## 15/12/2026 — Confirmação por recebedor no fechamento total
 
 O PR #138 foi verificado nos dois domínios. A próxima [regra de fechamento total](fechamento-total-confirmacoes.md)

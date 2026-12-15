@@ -1,9 +1,11 @@
 'use client';
 
+import Link from 'next/link';
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
 import { readBalanceListing } from '@/lib/balanceListing';
+import { orderBalanceRows, unfilteredBalanceQuery, type BalanceSort } from '@/lib/balancePanelView';
 import { balanceCalculatedAt, balancePresentation, balanceCurrency, filterBalanceMembers, type BalanceFilter } from '@/lib/balancePresentation';
 
 type BalancesPanelProps = {
@@ -19,6 +21,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   const to = params.get('to') || '';
   const [error, setError] = useState('');
   const [balanceFilter, setBalanceFilter] = useState<BalanceFilter>('all');
+  const [balanceSort, setBalanceSort] = useState<BalanceSort>('original');
   const [retry, setRetry] = useState(0);
   const [loadedKey, setLoadedKey] = useState('');
   const key = [divvyId,from,to].join('|');
@@ -72,7 +75,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
   }
 
   const { members, totalExpenses, calculatedAt: timestamp, settlement } = data;
-  const visible = filterBalanceMembers(members, balanceFilter);
+  const visible = orderBalanceRows(filterBalanceMembers(members, balanceFilter), balanceSort);
   const { period, scope } = balancePresentation(from, to, settlement.basis);
   const calculatedAt = balanceCalculatedAt(timestamp);
 
@@ -81,27 +84,41 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       <div className="space-y-1 text-sm text-gray-700 mb-4">
         <p>{members.length} {members.length === 1 ? 'participante' : 'participantes'} · Período: {period}</p>
         <p>{scope} {totalExpenses} {totalExpenses === 1 ? 'despesa considerada' : 'despesas consideradas'}.</p>
+        {(from || to) && <Link href={unfilteredBalanceQuery(params.toString())} scroll={false}
+          className="inline-block font-medium text-blue-800 underline">
+          Ver saldo geral sem filtro de período
+        </Link>}
       </div>
 
       <SettlementProposal key={key} transfers={settlement.transfers} members={members}
         from={from} to={to} calculatedAt={timestamp} basis={settlement.basis} pendingCount={settlement.pendingCount} />
 
       {members.length > 0 && <div className="space-y-1">
-        <label className="block max-w-xs text-sm font-medium">Filtrar participantes por saldo
-          <select className="mt-1 block w-full rounded border px-3 py-2" value={balanceFilter}
-            onChange={event => setBalanceFilter(event.currentTarget.value as BalanceFilter)}>
-            <option value="all">Todos</option><option value="credit">Créditos</option><option value="debit">Débitos</option><option value="zero">Saldo zero</option>
-          </select>
-        </label>
-        <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. O cálculo e a sugestão de acerto não mudam.</p>
+        <div className="flex flex-wrap gap-4">
+          <label className="block text-sm font-medium">Filtrar participantes por saldo
+            <select className="mt-1 block w-full rounded border px-3 py-2" value={balanceFilter}
+              onChange={event => setBalanceFilter(event.currentTarget.value as BalanceFilter)}>
+              <option value="all">Todos</option><option value="credit">Créditos</option><option value="debit">Débitos</option><option value="zero">Saldo zero</option>
+            </select>
+          </label>
+          <label className="block text-sm font-medium">Ordenar participantes
+            <select className="mt-1 block w-full rounded border px-3 py-2" value={balanceSort}
+              onChange={event => setBalanceSort(event.currentTarget.value as BalanceSort)}>
+              <option value="original">Ordem do grupo</option>
+              <option value="amount">Maior valor de saldo</option>
+              <option value="name">Nome (A–Z)</option>
+            </select>
+          </label>
+        </div>
+        <p role="status" className="text-sm text-gray-600">{visible.length} de {members.length} participantes exibidos. O filtro e a ordem não mudam o cálculo nem a sugestão de acerto.</p>
         {!visible.length && <div className="text-sm">
           <p>Nenhum participante com este tipo de saldo.</p>
           <button type="button" className="underline" onClick={()=>setBalanceFilter('all')}>Mostrar todos os saldos</button>
         </div>}
       </div>}
-      <div className="space-y-2">
+      <ul aria-label="Saldos por participante" className="space-y-2">
         {visible.map((member) => (
-          <div
+          <li
             key={member.user_id}
             className={`p-4 rounded-lg border ${
               member.net_balance > 0
@@ -113,7 +130,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
           >
             <div className="flex flex-wrap justify-between items-center gap-3">
               <div>
-                <div className="font-medium text-gray-900">{member.full_name}</div>
+                <h3 className="font-medium text-gray-900">{member.full_name}</h3>
                 {member.email ? <div className="break-all text-sm text-gray-500">{member.email}</div> : null}
                 {member.role && <div className="text-xs text-gray-500">Função: {member.role}</div>}
               </div>
@@ -126,18 +143,31 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
                       : 'text-gray-600'
                 }`}
               >
-                <div>
-                  {member.net_balance > 0 ? 'Crédito' : member.net_balance < 0 ? 'Débito' : 'Saldo zero'}
-                </div>
-                <div className="text-lg">{balanceCurrency(Math.abs(member.net_balance))}</div>
-                <div className="text-sm">Pagou: {balanceCurrency(member.total_paid)}</div>
-                <div className="text-sm">Parcela: {balanceCurrency(member.total_owes)}</div>
-                {!!member.confirmed_adjustment&&<div className="text-sm">Acertos no saldo: {member.confirmed_adjustment>0?'+':'−'}{balanceCurrency(Math.abs(member.confirmed_adjustment))}</div>}
+                <dl>
+                  <div>
+                    <dt>{member.net_balance > 0 ? 'Crédito' : member.net_balance < 0 ? 'Débito' : 'Saldo zero'}</dt>
+                    <dd className="text-lg">{balanceCurrency(Math.abs(member.net_balance))}</dd>
+                  </div>
+                  <div className="text-sm">
+                    <dt className="inline">Pagou em despesas: </dt>
+                    <dd className="inline">{balanceCurrency(member.total_paid)}</dd>
+                  </div>
+                  <div className="text-sm">
+                    <dt className="inline">Parte no rateio: </dt>
+                    <dd className="inline">{balanceCurrency(member.total_owes)}</dd>
+                  </div>
+                  {settlement.basis === 'confirmed_payments' && !!member.confirmed_adjustment && (
+                    <div className="text-sm">
+                      <dt className="inline">Ajuste por acertos confirmados: </dt>
+                      <dd className="inline">{member.confirmed_adjustment > 0 ? '+' : '−'}{balanceCurrency(Math.abs(member.confirmed_adjustment))}</dd>
+                    </div>
+                  )}
+                </dl>
               </div>
             </div>
-          </div>
+          </li>
         ))}
-      </div>
+      </ul>
 
       {calculatedAt ? (
         <div className="text-xs text-gray-400 mt-4">

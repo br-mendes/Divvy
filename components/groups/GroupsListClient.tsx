@@ -16,6 +16,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   const [requestedPage, setPage] = React.useState(1);
   const [query, setQuery] = React.useState('');
   const [status, setStatus] = React.useState<GroupStatus>('all');
+  const filtersHeading = React.useRef<HTMLHeadingElement>(null);
   const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
 
   React.useEffect(() => {
@@ -67,8 +68,18 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
     );
   }
 
-  const summary=monthly?<GroupObligationsSummary groups={filterGroupStatus(groups,'active')} loginRedirect="/groups"
-    onReload={()=>{setError(null);retry();}} />:null;
+  const activeGroups = filterGroupStatus(groups, 'active');
+  const summary = monthly ? <GroupObligationsSummary
+    groups={activeGroups}
+    loginRedirect="/groups"
+    onReload={() => { setLoading(true); setError(null); retry(); }}
+    onShowActive={activeGroups.length ? () => {
+      setPage(1);
+      setQuery('');
+      setStatus('active');
+      filtersHeading.current?.focus();
+    } : undefined}
+  /> : null;
   if (groups.length === 0) {
     return (
       <div className="space-y-4">
@@ -84,6 +95,7 @@ export default function GroupsListClient({monthly=false}:{monthly?:boolean}) {
   return (
     <div className="space-y-4">
       {summary}
+      <h2 ref={filtersHeading} tabIndex={-1} className="text-lg font-semibold text-gray-900">Lista de grupos</h2>
       <div className="grid max-w-2xl gap-3 sm:grid-cols-[2fr_1fr]">
       <label className="block text-sm font-medium">
         Buscar grupos
