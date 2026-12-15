@@ -1,6 +1,8 @@
 'use client';
 
 import Link from 'next/link';
+import PublicHelpNav from '@/components/common/PublicHelpNav';
+import { matchingFaqs } from '@/lib/faqSearch';
 import { useState } from 'react';
 import { motion } from 'framer-motion';
 
@@ -33,15 +35,15 @@ const categories = [
       },
       {
         q: 'O Divvy é seguro?',
-        a: 'Sim! Usamos criptografia HTTPS, hashing de senhas com bcrypt, 2FA opcional e Row Level Security no banco de dados. Seus dados financeiros são protegidos.',
+        a: 'O Divvy exige uma sessão para acessar grupos e aplica permissões no servidor. Nunca compartilhe senha ou código de acesso.',
       },
       {
         q: 'Como habilitar 2FA?',
-        a: 'Vá para Configurações > Segurança > Ativar 2FA. Escaneie o código QR com seu autenticador (Google Authenticator, Authy, etc.) e confirme o código.',
+        a: 'Se você acessa com Google, pode configurar a verificação em duas etapas na sua Conta Google. Não compartilhe códigos com o suporte.',
       },
       {
         q: 'Posso deletar minha conta?',
-        a: 'Sim. Vá para Configurações > Danger Zone > Deletar Conta. Seus dados serão apagados permanentemente após 30 dias (período de retenção).',
+        a: 'Consulte a Política de Privacidade ou a página de Suporte para saber como solicitar a exclusão dos seus dados.',
       },
     ],
   },
@@ -55,7 +57,7 @@ const categories = [
       },
       {
         q: 'Quantas pessoas podem estar em um grupo?',
-        a: 'Não há limite! Você pode ter 2 pessoas (casal) ou 100+ pessoas. O cálculo de saldos é automático.',
+        a: 'O número de participantes pode variar por grupo. O formulário de recorrência aceita até 100 participantes por regra.',
       },
       {
         q: 'Como adicionar uma despesa?',
@@ -95,11 +97,11 @@ const categories = [
     faqs: [
       {
         q: 'Como marcar um pagamento?',
-        a: 'Na seção Saldos, clique em uma dívida. Escolha "Marcar como Enviado" quando você fizer a transferência. O credor pode confirmar após receber o dinheiro.',
+        a: 'Na aba Pagamentos do grupo, use "Informar pagamento" depois de transferir por fora do Divvy, quando o recurso estiver disponível.',
       },
       {
         q: 'Qual o fluxo de um pagamento?',
-        a: 'Pendente → Enviado (devedor clica) → Confirmado ou Rejeitado (credor clica). Se confirmado e grupo está arquivado, as despesas são bloqueadas.',
+        a: 'O registro começa aguardando confirmação. Só quem recebeu pode confirmar ou recusar. Apenas acertos confirmados entram no saldo geral.',
       },
       {
         q: 'Posso rejeitar um pagamento?',
@@ -117,7 +119,7 @@ const categories = [
     faqs: [
       {
         q: 'Como convidar membros para um grupo?',
-        a: 'Nos detalhes do grupo, clique em "Convidar Membros". Você pode enviar email direto, copiar link de convite ou gerar QR code.',
+        a: 'Nos detalhes do grupo, clique em "Convidar Membros". Gere um link e compartilhe com a pessoa convidada. O Divvy não envia convite por e-mail nesse fluxo.',
       },
       {
         q: 'Por quanto tempo o convite é válido?',
@@ -154,6 +156,9 @@ const categories = [
 ];
 
 export default function FAQPage() {
+  const [query, setQuery] = useState('');
+  const visible = matchingFaqs(categories, query);
+  const count = visible.reduce((sum, category)=>sum+category.faqs.length,0);
   const [expandedIdxs, setExpandedIdxs] = useState<Set<string>>(new Set());
 
   const toggleExpanded = (id: string) => {
@@ -195,16 +200,25 @@ export default function FAQPage() {
           </p>
         </motion.div>
 
+        <div className="mx-auto mb-8 max-w-lg space-y-2">
+          <label htmlFor="faq-search" className="block font-medium">Buscar nas perguntas frequentes</label>
+          <div className="flex flex-wrap gap-2">
+            <input id="faq-search" className="min-w-0 flex-1 rounded border px-3 py-2 text-gray-900" type="search"
+              value={query} onChange={event=>setQuery(event.currentTarget.value)} placeholder="Ex.: convites ou despesas" />
+            {query && <button type="button" className="rounded border px-3 py-2 text-sm" onClick={()=>setQuery('')}>Limpar busca</button>}
+          </div>
+          <p role="status" className="text-sm">{query.trim() && (count===0?'Nenhuma pergunta encontrada.':count===1?'1 pergunta encontrada.':count+' perguntas encontradas.')}</p>
+        </div>
         <div className="space-y-12">
-          {categories.map((category, catIdx) => (
+          {visible.map(category => (
             <motion.div
-              key={catIdx}
+              key={category.index}
               initial={{ opacity: 0 }}
               animate={{ opacity: 1 }}
-              transition={{ delay: catIdx * 0.1 }}
+              transition={{ delay: category.index * 0.07 }}
             >
               <div className="flex items-center gap-3 mb-6">
-                <span className="text-3xl">{category.icon}</span>
+
                 <h2 className="text-2xl font-bold text-gray-900 dark:text-white">
                   {category.name}
                 </h2>
@@ -212,25 +226,25 @@ export default function FAQPage() {
 
               <div className="space-y-3">
                 {category.faqs.map((faq, idx) => {
-                  const id = `${catIdx}-${idx}`;
+                  const id = faq.id;
                   const isExpanded = expandedIdxs.has(id);
 
                   return (
                     <motion.div
-                      key={idx}
+                      key={id}
                       initial={{ opacity: 0 }}
                       animate={{ opacity: 1 }}
                       transition={{ delay: idx * 0.05 }}
                       className="bg-white dark:bg-slate-800 rounded-lg border border-gray-200 dark:border-slate-700 overflow-hidden"
                     >
                       <button
-                        onClick={() => toggleExpanded(id)}
+                        type="button" aria-expanded={isExpanded} onClick={() => toggleExpanded(id)}
                         className="w-full px-6 py-4 text-left flex justify-between items-center hover:bg-gray-50 dark:hover:bg-slate-700 transition-colors"
                       >
                         <h3 className="font-semibold text-gray-900 dark:text-white">
                           {faq.q}
                         </h3>
-                        <span className="text-blue-600 font-bold">
+                        <span className="text-blue-600 font-bold" aria-hidden="true">
                           {isExpanded ? '−' : '+'}
                         </span>
                       </button>
@@ -276,17 +290,7 @@ export default function FAQPage() {
       {/* Footer */}
       <footer className="border-t border-gray-200 dark:border-slate-700 bg-gray-50 dark:bg-slate-900 py-8 mt-16">
         <div className="max-w-4xl mx-auto px-4 text-center text-sm text-gray-600 dark:text-gray-400">
-          <div className="flex justify-center gap-6 mb-4 text-sm">
-            <Link href="/terms" className="hover:text-blue-600">
-              Termos
-            </Link>
-            <Link href="/privacy" className="hover:text-blue-600">
-              Privacidade
-            </Link>
-            <Link href="/about" className="hover:text-blue-600">
-              Sobre
-            </Link>
-          </div>
+          <PublicHelpNav active="/faq" />
           <p>&copy; 2026 Divvy. Todos os direitos reservados.</p>
         </div>
       </footer>

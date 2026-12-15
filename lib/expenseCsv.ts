@@ -45,3 +45,10 @@ export function expenseCsvFilename(group: string, period: NonNullable<ReturnType
   const limit = period.from || period.to ? `-${period.from ?? 'inicio'}_a_${period.to ?? 'fim'}` : '';
   return `divvy-despesas-${group.toLowerCase()}${limit}.csv`;
 }
+
+export function expenseCsvPeriodLabel(period: ReturnType<typeof exportPeriod>) {
+  if (!period) return 'Período inválido';
+  const day = (value: string) => value.split('-').reverse().join('/');
+  return period.from && period.to ? day(period.from) + ' a ' + day(period.to)
+    : period.from ? 'Desde ' + day(period.from) : period.to ? 'Até ' + day(period.to) : 'Todas as datas';
+}

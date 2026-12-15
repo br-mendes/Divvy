@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #135](https://github.com/br-mendes/Divvy/pull/135) foi publicado após aprovação de Bruno, no commit [2a0b935](https://github.com/br-mendes/Divvy/commit/2a0b9350f3486e84da20ebf42435efecd5e9def4), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #136](https://github.com/br-mendes/Divvy/pull/136) foi publicado após aprovação de Bruno, no commit [4f0b471](https://github.com/br-mendes/Divvy/commit/4f0b47198d2b093c1604917c67d3780f30e9bbe8), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -15,6 +15,12 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 | GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 15/12/2026 — Mega bloco de categorias, CSV e atendimento
+
+O PR #136 foi confirmado nos dois domínios e sua branch foi removida.
+A [rodada seguinte](mega-bloco-15-categorias-exportacao-ajuda.md) traz quinze
+mudanças de produto sem migrations, serviços pagos ou alterações de permissões.
 
 ## 15/12/2026 — Mega bloco com quinze melhorias
 
