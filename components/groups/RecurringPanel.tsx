@@ -3,6 +3,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { formatDebtCents } from '@/lib/dashboardMonthlyObligations';
 import { nextRecurrenceLabel, recurringListingPresentation } from '@/lib/recurrencePresentation';
+import { recurringParticipantDetails } from '@/lib/recurrenceDetailView';
 import { financialActionsBlocked } from '@/lib/financialPanelState';
 import { createMutationGate } from '@/lib/mutationGate';
 import { frequencies, recurringCategories, parseSchedule } from '@/lib/recurrence';
@@ -158,7 +159,9 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
       {loading && <p role="status">Carregando recorrências…</p>}
       {loadError && <p role="alert" className="text-sm text-red-700">{loadError} {archived ? 'Atualize a lista para tentar novamente.' : 'Atualize a lista para voltar a editar.'}</p>}
       {listingPresentation.stale && <p role="status" className="text-sm text-gray-600">Exibindo a última lista conferida. Os dados podem estar desatualizados e nenhuma alteração será permitida até atualizar.</p>}
-      {loadError && <button type="button" className={button} disabled={busy || loading} onClick={reload}>Atualizar lista</button>}
+      {(schedules !== null || loadError) && <button type="button" className={button} disabled={busy || loading} onClick={reload}>
+        {loadError ? 'Tentar carregar recorrências novamente' : 'Atualizar lista de recorrências'}
+      </button>}
       {archived && <p className="text-sm">Grupo arquivado. Não é possível criar ou lançar recorrências.</p>}
       {!groupEligible && !archived && <p className="text-sm">Somente grupos fixos ou residenciais permitem criar, reativar e lançar recorrências. Regras antigas continuam disponíveis para consulta ou pausa.</p>}
       {today && groupEligible && !archived && (
@@ -255,12 +258,19 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
           : 'Nenhuma das recorrências carregadas corresponde à busca e aos filtros.'}</p>
       </div>}
       {listingPresentation.rows && truncated && <p className="text-sm">O filtro considera apenas as primeiras 100 recorrências carregadas.</p>}
-      {visible.map(s => (
-        <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
+      {visible.map(s => {
+        const details = recurringParticipantDetails(s.participant_ids, participantLabels);
+        return <article className="space-y-2 rounded-lg border border-gray-200 p-4" key={s.id}>
           <h3 className="font-semibold break-words">{s.description}</h3>
           <p className="text-sm">Valor por vencimento: <strong>{formatDebtCents(s.amount_cents)}</strong>. O valor só entra no saldo após o lançamento.</p>
           <p className="text-sm">Data de referência: <time dateTime={s.next_on}>{display(s.next_on)}</time> · {nextRecurrenceLabel(s, today, { archived, groupEligible })}</p>
           <p className="text-sm">A cada {s.every} {frequencies[s.frequency]?.toLowerCase()} · {s.participant_ids.length} no rateio</p>
+          <details className="rounded border p-2 text-sm">
+            <summary className="cursor-pointer">Ver participantes do rateio</summary>
+            {details.known.length>0 && <ul className="mt-2 space-y-1">{details.known.map(person=><li key={person.id} className="break-words">{person.label}</li>)}</ul>}
+            {details.unavailable>0 && <p className="mt-2 text-gray-600">{details.unavailable === 1 ? '1 participante não consta na lista atual de integrantes.'
+              : details.unavailable+' participantes não constam na lista atual de integrantes.'}</p>}
+          </details>
           <div className="flex flex-wrap gap-2">
             {s.active && <button type="button" className={button} disabled={writingBlocked || !groupEligible || !today || s.next_on > today}
               onClick={() => {
@@ -272,8 +282,8 @@ export function RecurringPanel({ divvyId, members, archived, eligible: groupElig
               onClick={() => void act('PATCH', { id: s.id, active: !s.active }, { type: 'toggle', id: s.id, active: !s.active },
                 s.active ? 'Recorrência pausada.' : 'Recorrência reativada.')}>{s.active ? 'Pausar' : 'Reativar'}</button>
           </div>
-        </article>
-      ))}
+        </article>;
+      })}
     </section>
   );
 }

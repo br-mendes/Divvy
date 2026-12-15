@@ -3,6 +3,7 @@
 import { useEffect,useId,useState } from 'react';
 import { dashboardMonthLabel,formatDebtCents } from '@/lib/dashboardMonthlyObligations';
 import { recurrenceProjection } from '@/lib/recurrenceProjection';
+import { recurrenceMonthView } from '@/lib/recurrenceDetailView';
 import { monthlyRecurrenceBreakdown } from '@/lib/recurrencePresentation';
 
 type Rows=NonNullable<ReturnType<typeof recurrenceProjection>>;
@@ -14,6 +15,8 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
   const [retry,setRetry]=useState(0);
   const [memberFilter,setMemberFilter]=useState('');
   const filterId=useId();
+  const monthId=useId();
+  const [monthFilter,setMonthFilter]=useState('');
   const [openMonths,setOpenMonths]=useState<ReadonlySet<string>>(()=>new Set());
   useEffect(()=>{
     const controller=new AbortController();
@@ -31,6 +34,9 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
   const selectedMember=names.has(memberFilter)?memberFilter:'';
   const verified=state.kind==='ready'&&state.rows.every(row=>names.has(row.memberId));
   const breakdown=monthlyRecurrenceBreakdown(verified?state.rows:[],selectedMember);
+  const knownMonths=verified ? [...new Set(state.rows.map(row=>row.month))] : [];
+  const selectedMonth = knownMonths.includes(monthFilter) ? monthFilter : '';
+  const displayedMonths = recurrenceMonthView(breakdown.months, selectedMonth);
   return <section className="my-4 space-y-3 rounded border p-4" aria-label="Previsão de recorrências após encerramento">
     <h2 className="font-semibold">Previsão das próximas recorrências</h2>
     <p className="text-sm text-gray-600">Estimativa por membro, do mês de referência do fechamento aos 11 meses seguintes. Não cria despesas nem altera saldos.</p>
@@ -52,18 +58,28 @@ export function ClosedRecurrenceProjection({divvyId,members}:Props) {
           {[...names].map(([id,name])=><option key={id} value={id}>{name}</option>)}
         </select>
       </div>
+      <div>
+        <label htmlFor={monthId} className="block text-sm font-medium">Mês da previsão</label>
+        <select id={monthId} className="mt-1 w-full max-w-xs rounded border bg-white p-2 text-sm" value={selectedMonth}
+          onChange={event=>setMonthFilter(event.currentTarget.value)}>
+          <option value="">Todos os meses com previsão</option>
+          {knownMonths.map(month=><option key={month} value={month}>{dashboardMonthLabel(month)}</option>)}
+        </select>
+      </div>
       <p role="status" className="text-sm text-gray-600">{breakdown.months.length
-        ? (selectedMember?'Total previsto para este integrante: ':'Total previsto no grupo: ')+formatDebtCents(breakdown.visibleTotal)
+        ? (selectedMember?'Total previsto para este integrante no intervalo completo: ':'Total previsto no grupo no intervalo completo: ')+formatDebtCents(breakdown.visibleTotal)
         : 'Nenhuma recorrência prevista para este integrante neste intervalo.'}</p>
-      {breakdown.months.length>1&&<div className="flex flex-wrap gap-2">
+      {selectedMonth && displayedMonths.length===0 && breakdown.months.length>0
+        && <p role="status" className="text-sm text-gray-600">Nenhuma recorrência prevista para este integrante no mês escolhido.</p>}
+      {displayedMonths.length>1&&<div className="flex flex-wrap gap-2">
         <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
-          disabled={breakdown.months.every(({month})=>openMonths.has(month))}
-          onClick={()=>setOpenMonths(new Set(breakdown.months.map(({month})=>month)))}>Expandir meses</button>
+          disabled={displayedMonths.every(({month})=>openMonths.has(month))}
+          onClick={()=>setOpenMonths(new Set(displayedMonths.map(({month})=>month)))}>Expandir meses</button>
         <button type="button" className="rounded border px-3 py-2 text-sm disabled:opacity-50"
-          disabled={!breakdown.months.some(({month})=>openMonths.has(month))}
+          disabled={!displayedMonths.some(({month})=>openMonths.has(month))}
           onClick={()=>setOpenMonths(new Set())}>Recolher meses</button>
       </div>}
-      {breakdown.months.map(({month,rows,cents})=><details key={month} open={openMonths.has(month)}
+      {displayedMonths.map(({month,rows,cents})=><details key={month} open={openMonths.has(month)}
         onToggle={event=>{
           const open=event.currentTarget.open;
           setOpenMonths(previous=>{
