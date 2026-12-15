@@ -1,27 +1,10 @@
 import { NextResponse } from 'next/server';
 
 import { requireUser } from '@/app/api/_utils/supabase';
-import { requireMemberOrCreator, slugify, tryQuery } from '@/app/api/_utils/divvy';
+import { requireMemberOrCreator, slugify } from '@/app/api/_utils/divvy';
+import { pickCategoriesSchema } from '@/app/api/_utils/categories-schema';
 
 export const dynamic = 'force-dynamic';
-
-const CANDIDATES = [
-  { table: 'expense_categories', divvyCol: 'divvy_id', idCol: 'id' },
-  { table: 'expense_categories', divvyCol: 'divvyid', idCol: 'id' },
-  { table: 'categories', divvyCol: 'divvy_id', idCol: 'id' },
-  { table: 'categories', divvyCol: 'divvyid', idCol: 'id' },
-] as const;
-
-async function pickTable(supabase: any) {
-  for (const c of CANDIDATES) {
-    const r = await tryQuery(() => {
-      const query = supabase.from(c.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-    if (r.ok) return c;
-  }
-  return null;
-}
 
 export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string; categoryId: string }> }) {
   const auth = await requireUser();
@@ -33,7 +16,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
-  const picked = await pickTable(supabase);
+  const picked = await pickCategoriesSchema(supabase);
   if (!picked) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
 
   const { data, error } = await supabase
@@ -58,8 +41,8 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ divvyId: stri
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
-  const picked = await pickTable(supabase);
-  if (!picked) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
+  const picked = await pickCategoriesSchema(supabase, 'update');
+  if (!picked?.timeColumn) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
 
   let body: any = {};
   try {
@@ -84,8 +67,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ divvyId: stri
     return NextResponse.json({ ok: false, error: 'No fields to update' }, { status: 400 });
   }
 
-  patch.updatedat = new Date().toISOString();
-  patch.updated_at = patch.updatedat;
+  patch[picked.timeColumn] = new Date().toISOString();
 
   const { data, error } = await supabase
     .from(picked.table)
@@ -96,6 +78,7 @@ export async function PATCH(req: Request, ctx: { params: Promise<{ divvyId: stri
     .maybeSingle();
 
   if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
+  if (!data) return NextResponse.json({ ok: false, error: 'Categoria não encontrada ou edição não permitida.' }, { status: 404 });
   return NextResponse.json({ ok: true, category: data, source: picked });
 }
 
@@ -109,7 +92,7 @@ export async function DELETE(_req: Request, ctx: { params: Promise<{ divvyId: st
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
-  const picked = await pickTable(supabase);
+  const picked = await pickCategoriesSchema(supabase);
   if (!picked) return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
 
   const { data, error } = await supabase

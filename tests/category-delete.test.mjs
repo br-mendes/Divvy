@@ -10,43 +10,100 @@ const hooks = registerHooks({
       return next(moduleUrl('export const requireUser = async () => ({supabase: globalThis.categoryFixture, user: {id: "synthetic"}})'), context);
     }
     if (specifier === '@/app/api/_utils/divvy') {
-      return next(moduleUrl('export const requireMemberOrCreator = async () => ({ok:true}); export const tryQuery = async query => ({ok: !(await query()).error}); export const slugify = x => x'), context);
+      return next(moduleUrl('export const requireMemberOrCreator = async () => ({ok:true}); export const slugify = x => x'), context);
+    }
+    if (specifier === '@/app/api/_utils/categories-schema') {
+      return next(new URL('../app/api/_utils/categories-schema.ts', import.meta.url).href, context);
     }
     return next(specifier, context);
   },
 });
-const { DELETE } = await import('../app/api/groups/[divvyId]/categories/[categoryId]/route.ts');
+const { DELETE, PATCH } = await import('../app/api/groups/[divvyId]/categories/[categoryId]/route.ts');
+const { GET, POST } = await import('../app/api/groups/[divvyId]/categories/route.ts');
 hooks.deregister();
 
-for (const [name, result, status] of [
-  ['confirmada', {data:{id:'category'},error:null}, 200],
-  ['inexistente ou não excluída pelo banco', {data:null,error:null}, 404],
-  ['erro do banco', {data:null,error:{message:'erro simulado'}}, 500],
+function fixture({groupColumn='divvyid', updated='updatedat', created='createdat', result={data:{id:'category'},error:null}}={}) {
+  const queries = [];
+  const columns = new Set(['id',groupColumn,updated,created,'sortorder']);
+  globalThis.categoryFixture = {
+    from(table) {
+      const calls = [];
+      queries.push({table,calls});
+      const q = {};
+      for (const m of ['select','limit','delete','eq','update','order','insert']) {
+        q[m]=(...args)=>{calls.push([m,...args]);return q;};
+      }
+      q.maybeSingle=async()=>result;
+      q.single=async()=>result;
+      q.then=(resolve)=>{
+        const select=calls.find(x=>x[0]==='select')?.[1];
+        const bad=calls.some(x=>x[0]==='limit') && (!select.split(',').every(x=>columns.has(x)));
+        return resolve(bad?{error:{code:'42703'}}:{data:[],error:null});
+      };
+      return q;
+    },
+  };
+  return queries;
+}
+
+const ctx = {params:Promise.resolve({divvyId:'group',categoryId:'category'})};
+const request = (method, data) => new Request('https://example.test', {method, body:data?JSON.stringify(data):undefined});
+
+for (const [result, status] of [
+  [{data:{id:'category'},error:null},200],
+  [{data:null,error:null},404],
+  [{data:null,error:{message:'erro simulado'}},500],
 ]) {
-  test('exclusão de categoria: ' + name, async () => {
-    const calls = [];
-    globalThis.categoryFixture = {
-      from(table) {
-        const query = {};
-        for (const method of ['select', 'limit', 'delete', 'eq']) {
-          query[method] = (...args) => { calls.push([method,...args]); return query; };
-        }
-        assert.equal(table,'expense_categories');
-        query.then = resolve => resolve({data:[], error:null});
-        query.maybeSingle = async () => result;
-        return query;
-      },
-    };
+  test('exclusão de categoria: HTTP ' + status, async()=>{
+    const queries=fixture({result});
     try {
-      const response = await DELETE(new Request('https://example.test', {method:'DELETE'}),
-        {params:Promise.resolve({divvyId:'group',categoryId:'category'})});
+      const response=await DELETE(request('DELETE'),ctx);
       assert.equal(response.status,status);
-      assert.equal((await response.json()).ok, status === 200);
-      assert.deepEqual(calls.slice(2), [
-        ['delete'], ['eq','divvy_id','group'], ['eq','id','category'], ['select','id'],
+      assert.equal((await response.json()).ok,status===200);
+      assert.deepEqual(queries.at(-1).calls,[
+        ['delete'],['eq','divvyid','group'],['eq','id','category'],['select','id'],
       ]);
-    } finally {
-      delete globalThis.categoryFixture;
-    }
+    } finally { delete globalThis.categoryFixture; }
   });
 }
+
+for (const [groupColumn, updated, status, result] of [
+  ['divvyid','updatedat',200,undefined],
+  ['divvy_id','updated_at',200,undefined],
+  ['divvyid','updatedat',404,{data:null,error:null}],
+]) {
+  test('edição de categoria: '+groupColumn+'/'+updated+' HTTP '+status,async()=>{
+    const queries=fixture({groupColumn,updated,result});
+    try {
+      const response=await PATCH(request('PATCH',{color:'#112233'}),ctx);
+      assert.equal(response.status,status);
+      assert.equal((await response.json()).ok,status===200);
+      const [[op,payload],...tail]=queries.at(-1).calls;
+      assert.equal(op,'update');
+      assert.deepEqual(Object.keys(payload).sort(), ['color',updated].sort());
+      assert(!Number.isNaN(Date.parse(payload[updated])));
+      assert.deepEqual(tail,[['eq',groupColumn,'group'],['eq','id','category'],['select','*']]);
+    } finally { delete globalThis.categoryFixture; }
+  });
+}
+
+test('lista categorias usando a coluna real de grupo e data',async()=>{
+  const queries=fixture();
+  try {
+    assert.equal((await GET(request('GET'),ctx)).status,200);
+    assert.deepEqual(queries.at(-1).calls,[
+      ['select','*'],['eq','divvyid','group'],['order','sortorder',{ascending:true}],['order','createdat',{ascending:true}],
+    ]);
+  } finally { delete globalThis.categoryFixture; }
+});
+
+test('cria categoria sem sobrescrever ordenação padrão ou enviar colunas inexistentes',async()=>{
+  const queries=fixture();
+  try {
+    assert.equal((await POST(request('POST',{name:'Nova categoria'}),ctx)).status,200);
+    assert.deepEqual(queries.at(-1).calls,[
+      ['insert',{divvyid:'group',name:'Nova categoria',slug:'Nova categoria',icon:null,color:null,isarchived:false}],['select','*'],
+    ]);
+    assert.equal(queries.flatMap(x=>x.calls).filter(x=>x[0]==='insert').length,1);
+  } finally { delete globalThis.categoryFixture; }
+});

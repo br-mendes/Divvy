@@ -1,27 +1,10 @@
 import { NextResponse } from 'next/server';
 
 import { requireUser } from '@/app/api/_utils/supabase';
-import { requireMemberOrCreator, slugify, tryQuery } from '@/app/api/_utils/divvy';
+import { requireMemberOrCreator, slugify } from '@/app/api/_utils/divvy';
+import { pickCategoriesSchema } from '@/app/api/_utils/categories-schema';
 
 export const dynamic = 'force-dynamic';
-
-const CANDIDATES = [
-  { table: 'expense_categories', divvyCol: 'divvy_id' },
-  { table: 'expense_categories', divvyCol: 'divvyid' },
-  { table: 'categories', divvyCol: 'divvy_id' },
-  { table: 'categories', divvyCol: 'divvyid' },
-] as const;
-
-async function pickCategoriesTable(supabase: any) {
-  for (const c of CANDIDATES) {
-    const r = await tryQuery(() => {
-      const query = supabase.from(c.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-    if (r.ok) return c;
-  }
-  return null;
-}
 
 export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
   const auth = await requireUser();
@@ -33,9 +16,9 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
-  const picked = await pickCategoriesTable(supabase);
-  if (!picked) {
-    return NextResponse.json({ ok: true, divvyId, categories: [], note: 'No categories table found.' });
+  const picked = await pickCategoriesSchema(supabase, 'list');
+  if (!picked?.timeColumn) {
+    return NextResponse.json({ ok: false, error: 'Não foi possível encontrar a tabela de categorias.' }, { status: 500 });
   }
 
   const { data, error } = await supabase
@@ -43,7 +26,7 @@ export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: strin
     .select('*')
     .eq(picked.divvyCol, divvyId)
     .order('sortorder', { ascending: true })
-    .order('createdat', { ascending: true });
+    .order(picked.timeColumn, { ascending: true });
 
   if (error) {
     return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
@@ -62,7 +45,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
   if (!perm.ok) return perm.error;
 
-  const picked = await pickCategoriesTable(supabase);
+  const picked = await pickCategoriesSchema(supabase);
   if (!picked) {
     return NextResponse.json({ ok: false, error: 'No categories table found.' }, { status: 500 });
   }
@@ -81,40 +64,18 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
 
   const color = body?.color ?? null;
   const icon = body?.icon ?? null;
-  const sortorder = typeof body?.sortorder === 'number' ? body.sortorder : null;
   const slug = slugify(String(body?.slug ?? name));
 
-  const payloads = [
-    {
-      [picked.divvyCol]: divvyId,
-      name,
-      slug,
-      icon,
-      color,
-      sortorder,
-      isarchived: false,
-      createdby: user.id,
-      created_by: user.id,
-    },
-    {
-      [picked.divvyCol]: divvyId,
-      name,
-      slug,
-      icon,
-      color,
-      sortorder,
-      isarchived: false,
-    },
-  ];
-
-  let lastErr: any = null;
-  for (const p of payloads) {
-    const { data, error } = await supabase.from(picked.table).insert(p as any).select('*').single();
-    if (!error) {
-      return NextResponse.json({ ok: true, category: data, source: picked });
-    }
-    lastErr = error;
-  }
-
-  return NextResponse.json({ ok: false, error: lastErr?.message ?? 'Failed to create category' }, { status: 500 });
+  const payload = {
+    [picked.divvyCol]: divvyId,
+    name,
+    slug,
+    icon,
+    color,
+    isarchived: false,
+    ...(Number.isSafeInteger(body?.sortorder) ? { sortorder: body.sortorder } : {}),
+  };
+  const { data, error } = await supabase.from(picked.table).insert(payload).select('*').single();
+  if (error || !data) return NextResponse.json({ ok: false, error: error?.message ?? 'Não foi possível criar a categoria.' }, { status: 500 });
+  return NextResponse.json({ ok: true, category: data, source: picked });
 }

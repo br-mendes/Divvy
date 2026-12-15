@@ -345,3 +345,21 @@ retirada sem alterar acertos, despesas, recorrências ou auditoria.
   live exige aprovação do escopo; não é migration automática. Em caso de
   incompatibilidade, investigar o consumidor e restaurar apenas o acesso
   estritamente necessário; não reabrir o acesso anônimo automaticamente.
+
+## 14/12/2026 — Edição de categorias e métodos de pagamento
+
+O PR #112 foi publicado e a restrição anônima foi confirmada. A branch
+temporária foi descartada depois de checar integração e dependências.
+
+A próxima rodada ajusta o CRUD de categorias às colunas detectadas,
+preserva o valor padrão de ordenação na criação e exige que a edição
+confirme a linha alterada. A edição de métodos de pagamento deixa de
+enviar um timestamp inexistente e mantém a consulta limitada ao dono
+e ao método. Sem alteração no banco ou nas políticas de acesso.
+
+A auditoria dos métodos fica separada. O registro antigo e a tabela
+canônica vinculam o dono por caminhos distintos, incluindo exclusão
+em cascata. Um gatilho novo não pode impedir a exclusão de contas,
+reintroduzir identificadores desnecessários ou registrar chaves Pix,
+documentos ou dados bancários. É preciso definir retenção e testar a
+exclusão de conta antes de ativá-lo.
