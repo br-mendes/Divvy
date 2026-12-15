@@ -74,6 +74,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const createNameId = panelId + '-new-name';
   const orderingHelpId = panelId + '-ordering-help';
   const [items, setItems] = useState<Category[]>([]);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const write = useRef(createMutationGate());
@@ -86,8 +87,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [displayOrder, setDisplayOrder] = useState<CategoryDisplayOrder>('manual');
   const [archiveReceipt, setArchiveReceipt] = useState<{ id: string; archived: boolean } | null>(null);
   const [query, setQuery] = useState('');
-  const [revealCreated, setRevealCreated] = useState<string | null>(null);
-  const createdRow = useRef<HTMLDivElement | null>(null);
+  const [revealRow, setRevealRow] = useState<string | null>(null);
+  const archiveLink = useRef<HTMLButtonElement | null>(null);
+  const [archiveFocus, setArchiveFocus] = useState(false);
+  const focusedRow = useRef<HTMLDivElement | null>(null);
 
   // create
   const [newName, setNewName] = useState('');
@@ -108,8 +111,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   // row busy (prevenir spam de clique)
   const [busyId, setBusyId] = useState<string | null>(null);
 
-  // confirm delete
-  const [confirm, setConfirm] = useState<{ open: boolean; cat?: Category }>({ open: false });
+  const [confirm, setConfirm] = useState<{ action: 'archive' | 'delete'; cat: Category } | null>(null);
 
   const sorted = useMemo(() => {
     return items.slice().sort((a, b) => {
@@ -124,6 +126,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     archivedMatches: visibleArchived, activePosition, shownCount } =
     useMemo(() => categoryPanelView(sorted, query, visibility), [sorted, query, visibility]);
   const hasQuery = query.trim() !== '';
+  const sectionCount = (matches: number, total: number) => hasLoaded ? ` (${hasQuery ? `${matches} de ${total}` : total})` : '';
   const archiveDestination = categoryArchiveDestination(items, archiveReceipt, visibility);
   const manualOrder = displayOrder === 'manual';
   const activeDisplayRows = useMemo(() => categoryDisplayRows(visibleActive, displayOrder), [visibleActive, displayOrder]);
@@ -135,10 +138,19 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const locked = requestPending || loadError !== null;
 
   useEffect(() => {
-    if (locked || !revealCreated) return;
-    if (createdRow.current) createdRow.current.focus();
-    setRevealCreated(null);
-  }, [locked, revealCreated]);
+    if (requestPending || !revealRow) return;
+    if (!locked && focusedRow.current) focusedRow.current.focus();
+    else searchRef.current?.focus();
+    setRevealRow(null);
+  }, [locked, requestPending, revealRow]);
+
+  useEffect(() => {
+    if (requestPending || !archiveFocus) return;
+    if (!locked && archiveLink.current) archiveLink.current.focus();
+    else if (!locked && archiveReceipt) setRevealRow(archiveReceipt.id);
+    else searchRef.current?.focus();
+    setArchiveFocus(false);
+  }, [requestPending, locked, archiveFocus, archiveReceipt]);
 
   useEffect(() => {
     if (requestPending || editingId || !returnToEdit) return;
@@ -164,6 +176,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       if (controller.signal.aborted) return;
       const refreshed = rows as Category[];
       setItems(refreshed);
+      setHasLoaded(true);
       if (editOriginal.current) {
         const draft = currentCategoryDraft(editOriginal.current, refreshed);
         if (draft.kind === 'unavailable') {
@@ -203,6 +216,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       await load();
     } catch (error) {
       setNotice({type:'error', message:friendlyError(error)});
+      if (id && !editingId) setRevealRow(id);
       if (refreshOnError) await load();
     } finally {
       finish();
@@ -231,7 +245,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       const next = categoryRevealFilters(name, query, visibility);
       setQuery(next.query);
       setVisibility(next.visibility);
-      setRevealCreated(created);
+      setRevealRow(created);
       setNewName('');
       setNewColor('#64748b');
       setNotice({type:'success',message:'Categoria criada.'});
@@ -296,6 +310,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
         throw new Error('A alteração de situação não foi confirmada. Confira a lista atualizada antes de tentar novamente.');
       }
       setArchiveReceipt({ id: c.id, archived: !c.isarchived });
+      setArchiveFocus(true);
       setNotice({type:'success',message:c.isarchived?'Categoria desarquivada.':'Categoria arquivada.'});
     },true);
   }
@@ -307,6 +322,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       } catch {
         throw new Error(categoryDeletionUnconfirmed(c.name));
       }
+      setRevealRow(c.id);
       setNotice({type:'success',message:'Categoria excluída.'});
     },true);
   }
@@ -317,6 +333,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
     if (!swap) return;
     await mutate(categoryId,async()=>{
       await jsonRequest(endpoint+'/reorder','POST',swap);
+      setRevealRow(categoryId);
       setNotice({type:'success',message:`“${active.find(row => row.id === categoryId)?.name ?? 'Categoria'}” movida ${dir === 'up' ? 'para cima' : 'para baixo'}.`});
     },true);
   }
@@ -328,9 +345,12 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       )}
 
       {!locked && !editingId && archiveDestination && (
-        <button className="rounded border px-3 py-1 text-sm" type="button" onClick={() => {
+        <button ref={archiveLink} className="rounded border px-3 py-1 text-sm" type="button" onClick={() => {
           const category = items.find(row => row.id === archiveReceipt?.id);
-          if (category) setQuery(categoryRevealFilters(category.name, query, 'all').query);
+          if (category) {
+            setQuery(categoryRevealFilters(category.name, query, 'all').query);
+            setRevealRow(category.id);
+          }
           setVisibility(archiveDestination);
           setArchiveReceipt(null);
         }}>
@@ -343,7 +363,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
       {/* Create */}
       <div className="border rounded p-4 space-y-2">
-        <div className="font-semibold">Criar categoria</div>
+        <h3 className="font-semibold">Criar categoria</h3>
 
         <div className="grid gap-2 md:grid-cols-3 items-end">
           <div className="md:col-span-2">
@@ -423,7 +443,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             placeholder="Nome da categoria" disabled={!!editingId} onChange={event => setQuery(event.target.value)} />
         </label>
         {hasQuery && <button className="rounded border px-3 py-1" type="button" disabled={!!editingId}
-          onClick={() => setQuery('')}>Limpar busca</button>}
+          onClick={() => { setQuery(''); searchRef.current?.focus(); }}>Limpar busca</button>}
         {hasQuery && !loading && !loadError && <p role="status" className="text-sm text-gray-600">
           {shownCount} {shownCount === 1 ? 'categoria exibida' : 'categorias exibidas'}.
         </p>}
@@ -438,7 +458,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
 
       {/* Active */}
       {showActive && <div className="border rounded p-4 space-y-3">
-        <div className="font-semibold">Categorias ativas</div>
+        <h3 className="font-semibold">Categorias ativas{sectionCount(visibleActive.length, active.length)}</h3>
         <p id={orderingHelpId} className="text-xs opacity-70">{!manualOrder ? 'A ordem por nome só muda a exibição. Selecione Ordem do grupo para mover categorias.' : hasQuery ? 'Limpe a busca para reordenar as categorias.' : 'As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.'}</p>
 
         {visibleActive.length === 0 ? (
@@ -456,7 +476,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
               const rowBusy = busyId === c.id;
 
               return (
-                <div key={c.id} ref={revealCreated === c.id ? createdRow : undefined} tabIndex={-1}
+                <div key={c.id} ref={revealRow === c.id ? focusedRow : undefined} tabIndex={-1}
                   className="flex flex-col gap-3 rounded border p-3 focus-visible:ring-2 focus-visible:ring-gray-600 sm:flex-row sm:items-center sm:justify-between">
                   <div className="min-w-0 flex items-center gap-3">
                     <div
@@ -562,7 +582,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         </button>
                         <button
                           className="border rounded px-3 py-1"
-                          onClick={() => toggleArchive(c)}
+                          onClick={() => setConfirm({ action: 'archive', cat: c })}
                           type="button"
                           disabled={locked || !!editingId}
                         >
@@ -570,7 +590,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                         </button>
                         <button
                           className="border rounded px-3 py-1"
-                          onClick={() => setConfirm({ open: true, cat: c })}
+                          onClick={() => setConfirm({ action: 'delete', cat: c })}
                           type="button"
                           disabled={locked || !!editingId}
                         >
@@ -589,7 +609,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       {/* Archived */}
       {showArchived && (
         <div className="border rounded p-4 space-y-3">
-          <div className="font-semibold">Arquivadas</div>
+          <h3 className="font-semibold">Categorias arquivadas{sectionCount(visibleArchived.length, archived.length)}</h3>
+          <p className="text-xs text-gray-600">Não aparecem na lista de categorias ativas. Desarquive uma categoria para voltar a usá-la.</p>
 
           {visibleArchived.length === 0 ? (
             !loading && !loadError && <div className="opacity-70">{hasQuery ? 'Nenhuma categoria arquivada corresponde à busca.' : 'Nenhuma categoria arquivada.'}</div>
@@ -599,7 +620,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                 const rowBusy = busyId === c.id;
 
                 return (
-                  <div key={c.id} className="flex flex-col gap-3 rounded border p-3 sm:flex-row sm:items-center sm:justify-between">
+                  <div key={c.id} ref={revealRow === c.id ? focusedRow : undefined} tabIndex={-1}
+                    className="flex flex-col gap-3 rounded border bg-gray-50 p-3 focus-visible:ring-2 focus-visible:ring-gray-600 sm:flex-row sm:items-center sm:justify-between">
                     <div className="min-w-0 flex items-center gap-3">
                       <div
                         className="w-3 h-3 rounded"
@@ -623,7 +645,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       </button>
                       <button
                         className="border rounded px-3 py-1"
-                        onClick={() => setConfirm({ open: true, cat: c })}
+                        onClick={() => setConfirm({ action: 'delete', cat: c })}
                         type="button"
                         disabled={locked || !!editingId}
                       >
@@ -639,21 +661,22 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       )}
 
       <ConfirmDialog
-        open={confirm.open}
-        title="Excluir categoria"
-        description={
-          confirm.cat
-            ? `Excluir “${confirm.cat.name}”? Se a intenção é só ocultá-la da lista ativa, escolha Arquivar em vez de excluir.`
-            : undefined
-        }
-        confirmText="Excluir"
+        open={confirm !== null}
+        title={confirm?.action === 'archive' ? 'Arquivar categoria' : 'Excluir categoria'}
+        description={confirm?.action === 'archive'
+          ? `Arquivar “${confirm.cat.name}”? Ela sai da lista ativa, mas pode ser desarquivada depois.`
+          : confirm
+            ? `Excluir “${confirm.cat.name}”? ${confirm.cat.isarchived ? 'Se você só quer mantê-la fora da lista ativa, deixe-a arquivada.' : 'Se a intenção é só ocultá-la da lista ativa, escolha Arquivar em vez de excluir.'}`
+            : undefined}
+        confirmText={confirm?.action === 'archive' ? 'Arquivar' : 'Excluir'}
         cancelText="Cancelar"
-        danger
-        onCancel={() => setConfirm({ open: false })}
+        danger={confirm?.action === 'delete'}
+        onCancel={() => setConfirm(null)}
         onConfirm={() => {
-          const c = confirm.cat;
-          setConfirm({ open: false });
-          if (c) removeCategoryConfirmed(c);
+          const action = confirm;
+          setConfirm(null);
+          if (action?.action === 'archive') void toggleArchive(action.cat);
+          if (action?.action === 'delete') void removeCategoryConfirmed(action.cat);
         }}
       />
 

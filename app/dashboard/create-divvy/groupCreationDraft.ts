@@ -18,3 +18,12 @@ export function groupCreationRejection(status: number, payload: unknown) {
   if (status === 400 && payload && typeof payload === 'object' && 'code' in payload && payload.code === 'VALIDATION') return 'validation';
   return null;
 }
+
+export function groupCreationLocation(search: Record<string, string | string[] | undefined>) {
+  const query = new URLSearchParams();
+  for (const [key, value] of Object.entries(search)) {
+    if (typeof value === 'string') query.append(key, value);
+    else if (value) for (const item of value) query.append(key, item);
+  }
+  return '/dashboard/create-divvy' + (query.size ? '?' + query.toString() : '');
+}
