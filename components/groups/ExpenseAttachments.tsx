@@ -2,7 +2,7 @@
 
 import { useEffect, useId, useRef, useState } from 'react';
 import {
-  attachmentAccess, attachmentSize, expenseAttachmentRows, type ExpenseAttachmentRow,
+  attachmentAccess, attachmentSize, expenseAttachmentRows, filterAttachments, type AttachmentKind, type ExpenseAttachmentRow,
 } from '@/lib/expenseAttachmentView';
 import { supabase } from '@/lib/supabase';
 import { createMutationGate } from '@/lib/mutationGate';
@@ -36,6 +36,9 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy }: 
 
   const gate = useRef(createMutationGate());
   const inputId = useId();
+  const [query,setQuery] = useState('');
+  const [attachmentType,setAttachmentType] = useState<'all' | AttachmentKind>('all');
+  const visible = rows ? filterAttachments(rows,query,attachmentType) : [];
   const [file,setFile] = useState<File|null>(null);
   const [removeId,setRemoveId] = useState('');
   const [feedback,setFeedback] = useState<{error:boolean;message:string}|null>(null);
@@ -111,11 +114,30 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy }: 
       {rows && verifyFirst && <button type="button" className="underline" onClick={()=>{setVerifyFirst(false);setFile(null);setRemoveId('');}}>
         Conferi a lista e quero liberar os controles
       </button>}
+      {rows && rows.length>1 && <div className="flex flex-wrap gap-2">
+        <label className="min-w-0 flex-1">Buscar comprovante
+          <input type="search" value={query} disabled={busy || !!removeId}
+            onChange={event=>setQuery(event.currentTarget.value)} className="block w-full rounded border px-2 py-1" />
+        </label>
+        <label>Tipo de arquivo
+          <select value={attachmentType} disabled={busy || !!removeId}
+            onChange={event=>setAttachmentType(event.currentTarget.value as 'all' | AttachmentKind)}
+            className="block w-full rounded border px-2 py-1">
+            <option value="all">Todos</option><option value="pdf">PDF</option>
+            <option value="image">Imagens</option><option value="other">Outros / não informado</option>
+          </select>
+        </label>
+      </div>}
+      {rows && rows.length>0 && (query || attachmentType!=='all') &&
+        <div className="space-y-1"><p role="status">{visible.length} de {rows.length} comprovantes exibidos.</p>
+          <button type="button" className="underline" disabled={busy || !!removeId}
+            onClick={()=>{setQuery('');setAttachmentType('all');}}>Limpar filtros</button></div>}
       {state.kind === 'loading' ? <p role="status">Carregando comprovantes…</p> :
         !rows ? <p role="alert">Não foi possível consultar os comprovantes desta despesa.</p> :
         rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
+        visible.length === 0 ? <p>Nenhum comprovante corresponde aos filtros.</p> :
         <ul aria-label="Comprovantes desta despesa" className="space-y-2">
-          {rows.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
+          {visible.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
             {canManage && !row.legacy && (removeId===row.id ? <div className="space-x-2">
               <p>Remover {row.label} desta despesa?</p>
               <button type="button" className="underline" disabled={busy} onClick={()=>setRemoveId('')}>Cancelar</button>
@@ -176,7 +198,10 @@ function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: Ex
   return (
     <li className="space-y-1 rounded border p-2">
       <p className="break-words font-medium">{row.label}</p>
-      {size && <p className="text-xs text-gray-600">{size}</p>}
+      <p className="text-xs text-gray-600">
+        {[row.kind==='pdf'?'PDF':row.kind==='image'?'Imagem':'Tipo não detalhado',size,row.createdAt?(row.createdAt+' (Brasília)'):null].filter(Boolean).join(' · ')}
+      </p>
+      {row.legacy && <p className="text-xs text-gray-600">Comprovante legado · somente leitura</p>}
       {status === 'loading' && <p role="status">Preparando link…</p>}
       {status === 'error' && <p role="alert">Não foi possível preparar o comprovante. Tente novamente.</p>}
       {status === 'expired' && <p role="status">O link expirou. Gere um novo para abrir o comprovante.</p>}

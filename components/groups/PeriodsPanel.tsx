@@ -5,6 +5,7 @@ import { useEffect, useId, useRef, useState } from 'react';
 import Link from 'next/link';
 import { periodHistoryView, type PeriodHistoryOrder, type PeriodHistoryStatus } from '@/lib/periodHistory';
 import { periodClosedAtLabel } from '@/lib/periodClosedAt';
+import { overlappingClosedPeriods, periodObservedAfterUncertainWrite } from '@/lib/periodHistoryRecovery';
 import { createMutationGate } from '@/lib/mutationGate';
 import { confirmsPeriodChange, displayPeriodDay, historicalPeriodRange, selectedClosingRange } from '@/lib/periodPanel';
 import { useGroupPeriod } from './useGroupPeriod';
@@ -16,7 +17,8 @@ type Period = {
   period_from: string;
   period_to: string;
   status: 'closed' | 'open';
-  closed_at: string;
+  closed_at: string | null;
+  reopened_at?: string | null;
   snapshot: any;
 };
 
@@ -42,9 +44,17 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const trigger=useRef<HTMLButtonElement|null>(null);
   useEffect(()=>{ if (review) heading.current?.focus(); },[review]);
   const [feedback, setFeedback] = useState<{kind: 'status' | 'alert'; message: string} | null>(null);
-  const actionsBlocked = state.kind !== 'ready' || busy;
+  const [uncertain, setUncertain] = useState<Review|null>(null);
+  const recoveryHeading = useRef<HTMLHeadingElement>(null);
+  const recoveryId = useId();
+  useEffect(() => { if (uncertain) recoveryHeading.current?.focus(); }, [uncertain]);
+  const observed = uncertain && state.kind === 'ready'
+    ? periodObservedAfterUncertainWrite(uncertain, rows, historicalPeriodRange) : null;
+  const actionsBlocked = state.kind !== 'ready' || busy || !!uncertain;
   const canClose=!!selected && periodReviewMatches({action:'close',range:selected},selected,rows);
   const reviewMatches=!!review && periodReviewMatches(review,selected,rows);
+  const overlapCount = review?.action === 'reopen'
+    ? overlappingClosedPeriods(review.range, rows, historicalPeriodRange, review.id).length : 0;
   const endpoint='/api/groups/'+encodeURIComponent(divvyId)+'/periods';
   function beginReview(next:Review, source:HTMLButtonElement) {
     trigger.current=source;
@@ -52,7 +62,13 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
     setReview(next);
   }
 
-  async function changePeriod(path: string, expected: Parameters<typeof confirmsPeriodChange>[1], body?: object) {
+  function requireReadOnlyCheck(attempt: Review) {
+    setReview(null);
+    setUncertain(attempt);
+    setFeedback(null);
+  }
+
+  async function changePeriod(attempt: Review, path: string, expected: Parameters<typeof confirmsPeriodChange>[1], body?: object) {
     if (actionsBlocked) return;
     const finish = write.current.begin();
     if (!finish) return;
@@ -63,10 +79,12 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body),
       } : { method: 'POST' });
       const receipt = await res.json().catch(() => null);
-      if (!res.ok || !confirmsPeriodChange(receipt, expected)) {
+      if (res.status === 401 || res.status === 403) {
+        setReview(null);
         setFeedback({kind: 'alert', message: res.status === 401 ? 'Entre novamente para alterar o período.'
-          : res.status === 403 ? 'Apenas administradores podem alterar o período.'
-          : 'Não foi possível confirmar a alteração. Confira o histórico antes de tentar novamente.'});
+          : 'Apenas administradores podem alterar o período.'});
+      } else if (!res.ok || !confirmsPeriodChange(receipt, expected)) {
+        requireReadOnlyCheck(attempt);
       } else {
         setReview(null);
         setFeedback({kind: 'status', message: expected.status === 'closed'
@@ -74,7 +92,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
           : 'Reabertura registrada. Confira a situação das despesas no intervalo.'});
       }
     } catch {
-      setFeedback({kind: 'alert', message: 'Não foi possível confirmar a alteração. Confira o histórico antes de tentar novamente.'});
+      requireReadOnlyCheck(attempt);
     } finally {
       reload();
       setBusy(false);
@@ -84,8 +102,8 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
 
   function confirmReview() {
     if (!review || !reviewMatches || actionsBlocked || write.current.busy) return;
-    if (review.action==='close') void changePeriod(endpoint+'/close',{status:'closed',range:review.range},review.range);
-    else void changePeriod(endpoint+'/'+encodeURIComponent(review.id)+'/reopen',{status:'open',id:review.id});
+    if (review.action==='close') void changePeriod(review,endpoint+'/close',{status:'closed',range:review.range},review.range);
+    else void changePeriod(review,endpoint+'/'+encodeURIComponent(review.id)+'/reopen',{status:'open',id:review.id});
   }
 
   return (
@@ -107,6 +125,10 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         <h3 id={reviewId} ref={heading} tabIndex={-1} className="font-semibold">{review.action==='close'?'Revisar fechamento do período':'Revisar reabertura do período'}</h3>
         <p className="text-sm">{displayPeriodDay(review.range.from)} a {displayPeriodDay(review.range.to)}.</p>
         <p className="text-sm">Esta ação não conclui o grupo. Depois de confirmar, confira a situação das despesas nesse intervalo.</p>
+        {review.action === 'reopen' && <>
+          {overlapCount > 0 && <p role="status" className="text-sm">Há outro período fechado que cobre parte ou a totalidade destas datas. As despesas que ele cobre continuam bloqueadas.</p>}
+          <p className="text-sm">Bloqueios manuais ou antigos de origem não confirmada também podem permanecer.</p>
+        </>}
         {!reviewMatches && state.kind==='ready' && <p role="alert" className="text-sm">Os dados mudaram. Cancele a revisão e confira o intervalo antes de continuar.</p>}
         <div className="flex flex-wrap gap-2">
           <button type="button" disabled={busy} className="rounded border px-3 py-2" onClick={()=>{
@@ -119,6 +141,22 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
         </div>
       </section>}
       {busy && <p role="status" className="text-sm">Registrando alteração…</p>}
+      {uncertain && <section className="space-y-2 rounded border border-amber-400 p-4" aria-labelledby={recoveryId}>
+        <h3 id={recoveryId} tabIndex={-1} ref={recoveryHeading} className="font-semibold">Confira o período antes de tentar de novo</h3>
+        <p className="text-sm">O envio para {uncertain.action === 'close' ? 'fechar' : 'reabrir'} o período de {displayPeriodDay(uncertain.range.from)} a {displayPeriodDay(uncertain.range.to)} não foi confirmado. Consultar o histórico não repete a alteração.</p>
+        <p role="status" className="text-sm">{observed === 'closed' ? 'O histórico atualizado mostra o período como fechado.'
+          : observed === 'open' ? 'O histórico atualizado mostra o período como aberto.'
+          : observed === 'missing' ? 'O intervalo não foi encontrado no histórico atualizado.'
+          : observed === 'unclear' ? 'Os registros retornados não permitem identificar um único estado para o período.'
+          : state.kind === 'loading' ? 'Consultando o histórico…' : 'Ainda não foi possível consultar o histórico.'}</p>
+        <div className="flex flex-wrap gap-2">
+          <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={state.kind === 'loading' || busy}
+            onClick={reload}>Consultar histórico novamente</button>
+          <button type="button" className="rounded border px-3 py-2 disabled:opacity-50"
+            disabled={!observed || observed === 'unclear' || busy}
+            onClick={() => { setUncertain(null); setFeedback({kind:'status', message:'Histórico conferido. Nenhuma alteração foi reenviada.'}); }}>Já conferi o histórico</button>
+        </div>
+      </section>}
       {feedback && <p role={feedback.kind} className={feedback.kind === 'alert' ? 'text-sm text-red-700' : 'text-sm'}>{feedback.message}</p>}
 
       <div className="border rounded p-4 space-y-3">
@@ -166,6 +204,7 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
               const range = historicalPeriodRange(p.period_from, p.period_to);
               const applied = !!range && range.from === selected?.from && range.to === selected?.to;
               const closedAt = p.status === 'closed' ? periodClosedAtLabel(p.closed_at) : null;
+              const reopenedAt = p.status === 'open' ? periodClosedAtLabel(p.reopened_at) : null;
               return (
               <div
                 key={p.id}
@@ -178,7 +217,10 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                   <div className="text-xs opacity-70">
                     Status: <b>{p.status === 'closed' ? 'Fechado' : 'Aberto'}</b>
                   </div>
-                  {closedAt && <p className="text-xs text-gray-600">Fechado em <time dateTime={p.closed_at}>{closedAt}</time> (Brasília)</p>}
+                  {closedAt && p.closed_at && <p className="text-xs text-gray-600">Fechado em <time dateTime={p.closed_at}>{closedAt}</time> (Brasília)</p>}
+                  {p.status === 'open' && <p className="text-xs text-gray-600">{reopenedAt && p.reopened_at
+                    ? <>Reaberto em <time dateTime={p.reopened_at}>{reopenedAt}</time> (Brasília)</>
+                    : 'Sem data de reabertura registrada.'}</p>}
                 </div>
 
                 <div className="flex flex-wrap gap-2">
