@@ -1,13 +1,22 @@
-export type DashboardGroup = {id: string; name: string; type?: string | null};
+export type DashboardGroup = {
+  id: string;
+  name: string;
+  type?: string | null;
+  description?: string | null;
+  createdat?: string | null;
+  created_at?: string | null;
+  members_count?: number | null;
+};
 type DashboardGroupsResult =
   | {kind: 'success'; groups: DashboardGroup[]}
   | {kind: 'unauthenticated' | 'unavailable'};
 
 function isDashboardGroup(value: unknown): value is DashboardGroup {
   if (!value || typeof value !== 'object') return false;
-  const { id, name, type } = value as Record<string, unknown>;
+  const { id, name, type, description, createdat, created_at, members_count } = value as Record<string, unknown>;
   return typeof id === 'string' && id.length > 0 && typeof name === 'string'
-    && (type == null || typeof type === 'string');
+    && [type, description, createdat, created_at].every(field => field == null || typeof field === 'string')
+    && (members_count == null || typeof members_count === 'number');
 }
 
 export async function readDashboardGroups(response: Response): Promise<DashboardGroupsResult> {
