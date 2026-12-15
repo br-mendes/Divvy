@@ -4,47 +4,135 @@ import { useEffect, useId, useRef, useState } from 'react';
 import {
   attachmentAccess, attachmentSize, expenseAttachmentRows, type ExpenseAttachmentRow,
 } from '@/lib/expenseAttachmentView';
+import { supabase } from '@/lib/supabase';
+import { createMutationGate } from '@/lib/mutationGate';
+import { attachmentAccept, attachmentFileError, attachmentUploadReceipt } from '@/lib/expenseAttachmentMutation';
+import { readCollection } from '@/lib/collectionRead';
 import { useCollectionRead } from './useCollectionRead';
 
-type Props = { divvyId: string; expenseId: string };
+type Props = { divvyId: string; expenseId: string; canManage?: boolean };
 
 export function ExpenseAttachments(props: Props) {
   const id = useId();
   const [expanded, setExpanded] = useState(false);
+  const [busy, setBusy] = useState(false);
   return (
     <div className="mt-3 border-t pt-2">
-      <button type="button" aria-expanded={expanded} aria-controls={id} className="text-sm underline"
+      <button type="button" aria-expanded={expanded} aria-controls={id} className="text-sm underline" disabled={busy}
         onClick={() => setExpanded(open => !open)}>
         {expanded ? 'Ocultar comprovantes' : 'Ver comprovantes'}
       </button>
       <div id={id} hidden={!expanded} className="mt-2 space-y-2 text-sm">
-        {expanded && <AttachmentList key={JSON.stringify([props.divvyId, props.expenseId])} {...props} />}
+        {expanded && <AttachmentList key={JSON.stringify([props.divvyId, props.expenseId])} {...props} busy={busy} setBusy={setBusy} />}
       </div>
     </div>
   );
 }
 
-function AttachmentList({ divvyId, expenseId }: Props) {
+function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy }: Props & {busy:boolean;setBusy:(busy:boolean)=>void}) {
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/expenses/' + encodeURIComponent(expenseId) + '/attachments';
   const { state, reload } = useCollectionRead<unknown>(endpoint, 'attachments');
   const rows = state.kind === 'ready' ? expenseAttachmentRows(state.rows, divvyId, expenseId) : null;
 
+  const gate = useRef(createMutationGate());
+  const inputId = useId();
+  const [file,setFile] = useState<File|null>(null);
+  const [removeId,setRemoveId] = useState('');
+  const [feedback,setFeedback] = useState<{error:boolean;message:string}|null>(null);
+  const [verifyFirst,setVerifyFirst] = useState(false);
+  const canUpload = canManage;
+  const fileError = file ? attachmentFileError(file) : null;
+
+  async function mutate(kind:'upload'|'remove') {
+    if (!canManage || !rows || verifyFirst || (kind==='upload' && (!canUpload || !file || fileError)) ||
+        (kind==='remove' && !rows.some(row=>row.id===removeId))) return;
+    const finish=gate.current.begin();
+    if (!finish) return;
+    setBusy(true);
+    setFeedback(null);
+    let sentToStorage=false;
+    try {
+      if (kind==='upload' && file) {
+        const basename=file.name.replace(/[^a-zA-Z0-9_.-]/g,'_').slice(-110);
+        const path=divvyId+'/'+expenseId+'/'+crypto.randomUUID()+'-'+basename;
+        const bucket='expense-attachments';
+        const result=await supabase.storage.from(bucket).upload(path,file,{contentType:file.type,upsert:false});
+        if (result.error || result.data?.path!==path) {
+          setFeedback({error:true,message:'O armazenamento não confirmou o envio. Verifique sua permissão e tente novamente.'});
+          return;
+        }
+        sentToStorage=true;
+        const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
+          body:JSON.stringify({bucket,path,filename:file.name,mimetype:file.type,sizebytes:file.size})});
+        if (!attachmentUploadReceipt(response.ok,await response.json().catch(()=>null),path)) {
+          setVerifyFirst(true);
+          setFeedback({error:true,message:'O vínculo com a despesa não foi confirmado. Confira os comprovantes antes de reenviar.'});
+          return;
+        }
+        setFile(null);
+        setFeedback({error:false,message:'Comprovante vinculado à despesa.'});
+      } else if (kind==='remove') {
+        const response=await fetch(endpoint+'/'+encodeURIComponent(removeId),{method:'DELETE'});
+        const receipt=await response.json().catch(()=>null);
+        const refreshed=await readCollection<unknown>(endpoint,'attachments',new AbortController().signal);
+        const latest=refreshed?.kind==='ready'?expenseAttachmentRows(refreshed.rows,divvyId,expenseId):null;
+        if (!response.ok || receipt?.ok!==true || !latest || latest.some(row=>row.id===removeId)) {
+          setVerifyFirst(true);
+          setFeedback({error:true,message:'A remoção não foi confirmada. Confira a lista antes de tentar novamente.'});
+          return;
+        }
+        setRemoveId('');
+        setFeedback({error:false,message:'Comprovante removido.'});
+      }
+    } catch {
+      if (sentToStorage || kind==='remove') setVerifyFirst(true);
+      setFeedback({error:true,message:'A operação não foi confirmada. Confira a lista antes de tentar novamente.'});
+    } finally {
+      finish();
+      setBusy(false);
+      reload();
+    }
+  }
+
   return (
     <>
+      {feedback && <p role={feedback.error ? 'alert' : 'status'}>{feedback.message}</p>}
+      {canUpload && rows && <div className="space-y-1">
+        <label htmlFor={inputId} className="block font-medium">Adicionar comprovante</label>
+        <input id={inputId} type="file" accept={attachmentAccept} disabled={busy || verifyFirst}
+          onChange={e=>{setFile(e.currentTarget.files?.[0]??null);e.currentTarget.value='';}} />
+        <p>PDF ou imagem, até 10 MiB.</p>
+        {file && <p className="break-words">{file.name}</p>}
+        {fileError && <p role="alert">{fileError}</p>}
+        <button type="button" className="rounded border px-3 py-1 disabled:opacity-60"
+          disabled={busy || !file || !!fileError || verifyFirst} onClick={()=>void mutate('upload')}>Enviar comprovante</button>
+      </div>}
+      {busy && <p role="status">Confirmando alteração…</p>}
+      {rows && verifyFirst && <button type="button" className="underline" onClick={()=>{setVerifyFirst(false);setFile(null);setRemoveId('');}}>
+        Conferi a lista e quero liberar os controles
+      </button>}
       {state.kind === 'loading' ? <p role="status">Carregando comprovantes…</p> :
         !rows ? <p role="alert">Não foi possível consultar os comprovantes desta despesa.</p> :
         rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
         <ul aria-label="Comprovantes desta despesa" className="space-y-2">
-          {rows.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row} />)}
+          {rows.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
+            {canManage && (removeId===row.id ? <div className="space-x-2">
+              <p>Remover {row.label} desta despesa?</p>
+              <button type="button" className="underline" disabled={busy} onClick={()=>setRemoveId('')}>Cancelar</button>
+              <button type="button" className="underline" disabled={busy || verifyFirst}
+                onClick={()=>void mutate('remove')}>Confirmar remoção</button>
+            </div> : <button type="button" className="ml-2 underline" disabled={busy || !!removeId || verifyFirst}
+              onClick={()=>setRemoveId(row.id)}>Remover {row.label}</button>)}
+          </AttachmentItem>)}
         </ul>}
-      {state.kind !== 'loading' && <button type="button" className="rounded border px-3 py-1" onClick={reload}>
+      {state.kind !== 'loading' && <button type="button" className="rounded border px-3 py-1" onClick={reload} disabled={busy}>
         {rows ? 'Recarregar comprovantes' : 'Tentar novamente'}
       </button>}
     </>
   );
 }
 
-function AttachmentItem({ endpoint, row }: { endpoint: string; row: ExpenseAttachmentRow }) {
+function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: ExpenseAttachmentRow; children?: React.ReactNode }) {
   const active = useRef<AbortController | null>(null);
   const [link, setLink] = useState<ReturnType<typeof attachmentAccess>>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'expired'>('idle');
@@ -107,6 +195,7 @@ function AttachmentItem({ endpoint, row }: { endpoint: string; row: ExpenseAttac
         : <button type="button" className="rounded border px-3 py-1 disabled:opacity-60" disabled={status === 'loading'} onClick={() => void prepare()}>
             Preparar link para {row.label}
           </button>}
+      {children}
     </li>
   );
 }

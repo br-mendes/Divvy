@@ -93,6 +93,10 @@ export interface Database {
       divvy_dashboard_obligations: { Args: {p_month:string}; Returns: Array<{group_id:string;group_name:string;booked_debt_cents:number|string|null;projected_cents:number|string}> }
       divvy_project_recurrences: { Args: {p_group:string;p_closed?:boolean;p_month?:string}; Returns: Array<{month:string;member_id:string;amount_cents:number|string}> }
       divvy_run_expense_schedule: { Args: {p_group: string; p_schedule: string; p_due: string}, Returns: Json }
+      divvy_create_expense_once: {
+        Args: { p_group: string, p_request: string, p_fields: Json, p_splits: Json }
+        Returns: Json
+      }
       divvy_save_expense: {
         Args: { p_group: string, p_expense: string | null, p_fields: Json, p_splits: Json }
         Returns: Json

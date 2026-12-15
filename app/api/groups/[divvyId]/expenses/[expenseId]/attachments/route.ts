@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
+import { uuid } from '@/lib/recurrence';
 
 export const dynamic = 'force-dynamic';
 
@@ -59,8 +61,15 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
 
   const divvyId = (await ctx.params).divvyId;
   const expenseId = (await ctx.params).expenseId;
-  if (!divvyId || !expenseId) {
+  if (!uuid(divvyId) || !uuid(expenseId)) {
     return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
+  }
+
+  const access = await attachmentWriteAccess(supabase, auth.user.id, divvyId.toLowerCase(), expenseId.toLowerCase());
+  if (access !== 200) {
+    return jsonError(access, 'ATTACHMENT_WRITE_UNAVAILABLE', access === 409
+      ? 'A despesa está bloqueada ou o período foi fechado.'
+      : 'Não foi possível confirmar a permissão para alterar este comprovante.');
   }
 
   let body: any = {};
@@ -84,7 +93,7 @@ export async function POST(req: Request, ctx: { params: Promise<{ divvyId: strin
     return jsonError(400, 'BAD_REQUEST', 'Local de armazenamento inválido.');
   }
   const prefix = `${divvyId}/${expenseId}/`;
-  if (!path.startsWith(prefix)) {
+  if (!path.startsWith(prefix) || !/^[a-zA-Z0-9_.-]{1,150}$/.test(path.slice(prefix.length)) || ['.', '..'].includes(path.slice(prefix.length))) {
     return jsonError(400, 'BAD_REQUEST', 'O comprovante não pertence à despesa informada.');
   }
 

@@ -1,5 +1,7 @@
 import { NextResponse } from 'next/server';
 import { createSupabaseServerClient } from '@/lib/supabase/server';
+import { attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
+import { uuid } from '@/lib/recurrence';
 
 export const dynamic = 'force-dynamic';
 
@@ -18,8 +20,15 @@ export async function DELETE(
   }
 
   const { divvyId, expenseId, attachmentId } = (await ctx.params);
-  if (!divvyId || !expenseId || !attachmentId) {
+  if (!uuid(divvyId) || !uuid(expenseId) || !uuid(attachmentId)) {
     return jsonError(400, 'BAD_REQUEST', 'Informe o grupo, a despesa e o comprovante.');
+  }
+
+  const access = await attachmentWriteAccess(supabase, auth.user.id, divvyId.toLowerCase(), expenseId.toLowerCase());
+  if (access !== 200) {
+    return jsonError(access, 'ATTACHMENT_WRITE_UNAVAILABLE', access === 409
+      ? 'A despesa está bloqueada ou o período foi fechado.'
+      : 'Não foi possível confirmar a permissão para alterar este comprovante.');
   }
 
   const { data: row, error: readErr } = await supabase
@@ -40,15 +49,21 @@ export async function DELETE(
   const bucket = String((row as any).storage_bucket ?? 'expense-attachments');
   const path = String((row as any).storage_path ?? '');
 
-  if (bucket && path) {
+  const prefix = `${divvyId.toLowerCase()}/${expenseId.toLowerCase()}/`;
+  if (bucket !== 'expense-attachments' || !path.startsWith(prefix) || !/^[a-zA-Z0-9_.-]{1,150}$/.test(path.slice(prefix.length)) || ['.', '..'].includes(path.slice(prefix.length))) {
+    return jsonError(409, 'ATTACHMENT_PATH_INVALID', 'O arquivo não está no local esperado. A remoção foi cancelada.');
+  }
+
+  {
     const { error: storageErr } = await supabase.storage.from(bucket).remove([path]);
     if (storageErr) {
       return jsonError(500, 'STORAGE_ERROR', 'Não foi possível remover o arquivo do comprovante.', { where: 'storage_remove' });
     }
   }
 
-  const { error: delErr } = await supabase.from('expense_attachments').delete().eq('id', attachmentId);
-  if (delErr) {
+  const { data: deleted, error: delErr } = await supabase.from('expense_attachments').delete()
+    .eq('id', attachmentId).eq('divvy_id', divvyId).eq('expense_id', expenseId).select('id').maybeSingle();
+  if (delErr || (deleted as {id?:unknown} | null)?.id !== attachmentId.toLowerCase()) {
     return jsonError(500, 'DB_ERROR', 'Não foi possível remover o registro do comprovante.', { where: 'expense_attachments_delete' });
   }
 

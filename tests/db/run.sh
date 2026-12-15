@@ -26,6 +26,7 @@ psql -X -v ON_ERROR_STOP=1 \
 psql -X -v ON_ERROR_STOP=1 -f tests/db/recurrence-eligibility.sql -f tests/db/financial-closure-dashboard.sql
 bash tests/db/financial-closure-concurrency.sh
 psql -X -v ON_ERROR_STOP=1 -f tests/db/confirmed-group-settlement.sql
+psql -X -v ON_ERROR_STOP=1 -f tests/db/multi-account-divvy-flow.sql
 bash tests/db/recovery.sh
 
 bash tests/db/retire-broadcastmessages.sh
@@ -47,3 +48,7 @@ psql -X -v ON_ERROR_STOP=1 -f tests/db/audit-owner-scope.sql
 psql -X -v ON_ERROR_STOP=1 -f tests/db/category-reorder-fixture.sql -f supabase/maintenance/enable-category-reorder.sql -f tests/db/category-reorder.sql
 
 bash tests/db/audit-account-race.sh
+
+bash tests/db/atomic-period-locking.sh
+
+bash tests/db/expense-create-idempotency.sh

@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 const hook=registerHooks({resolve(s,c,next){
   if(s==='@/lib/supabase/server') return next('data:text/javascript,export const createSupabaseServerClient=async()=>globalThis.attachmentFixture',c);
+  if(s==='@/app/api/_utils/attachmentWriteAccess') return next(new URL('../app/api/_utils/attachmentWriteAccess.ts',import.meta.url).href,c);
+  if(s==='@/lib/recurrence') return next(new URL('../lib/recurrence.ts',import.meta.url).href,c);
+  if(s==='./splits' && c.parentURL?.endsWith('/lib/recurrence.ts')) return next(new URL('../lib/splits.ts',import.meta.url).href,c);
   if(s==='next/server')return next('next/server.js',c);
   return next(s,c);
 }});
