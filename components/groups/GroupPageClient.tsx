@@ -298,7 +298,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
 
       {tab === 'categories' ? (
         <section className="rounded-lg border border-gray-200 bg-white p-6">
-          <CategoriesPanel divvyId={divvyId} />
+          <CategoriesPanel key={divvyId} divvyId={divvyId} />
         </section>
       ) : null}
 
