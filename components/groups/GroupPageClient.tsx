@@ -16,6 +16,7 @@ import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
 import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
+import { filterListedExpenses } from '@/lib/expenseListSearch';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
 import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
 import { ExpenseSplitDetails } from './ExpenseSplitDetails';
@@ -82,6 +83,7 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
   const members = React.useMemo(() => overview?.kind === 'ready' ? overview.members : [], [overview]);
   const allowNew = Boolean(group && !group.isarchived);
 
+  const [expenseSearch, setExpenseSearch] = React.useState({groupId: divvyId, text: ''});
   const expensesParams = new URLSearchParams();
   for (const key of ['from', 'to']) {
     const value = searchParams.get(key);
@@ -177,6 +179,11 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
     }
     return m;
   }, [members]);
+  const expenseQuery = expenseSearch.groupId === divvyId ? expenseSearch.text : '';
+  const matchingExpenses = React.useMemo(() => expenseState.kind === 'ready'
+    ? filterListedExpenses(expenseState.rows, expenseQuery, emailByUserId)
+    : [], [expenseState, expenseQuery, emailByUserId]);
+
 
   return (
     <main className="max-w-6xl mx-auto p-6 space-y-6">
@@ -257,8 +264,27 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
           ) : expenseState.rows.length === 0 ? (
             <div className="text-sm text-gray-600">Nenhuma despesa no período.</div>
           ) : (
-            <div className="space-y-2">
-              {expenseState.rows.map((e) => (
+            <div className="space-y-3">
+              <div className="space-y-1">
+                <label className="block text-sm font-medium" htmlFor="expense-list-search">Buscar nas despesas exibidas</label>
+                <div className="flex flex-wrap gap-2">
+                  <input id="expense-list-search" type="search" autoComplete="off" value={expenseQuery}
+                    aria-describedby="expense-list-search-help"
+                    className="min-w-0 flex-1 rounded border border-gray-300 px-3 py-2 text-sm"
+                    onChange={event => setExpenseSearch({groupId: divvyId, text: event.currentTarget.value})} />
+                  {expenseQuery && <button type="button" className="rounded border px-3 py-2 text-sm"
+                    onClick={() => setExpenseSearch({groupId: divvyId, text: ''})}>Limpar busca</button>}
+                </div>
+                <p id="expense-list-search-help" className="text-xs text-gray-600">
+                  Descrição, categoria ou pagador. A busca não altera o período nem o CSV.
+                </p>
+                <p role="status" className="text-sm text-gray-600">
+                  {expenseQuery.trim() && (matchingExpenses.length === 0
+                    ? 'Nenhuma das despesas exibidas corresponde à busca.'
+                    : `${matchingExpenses.length} de ${expenseState.rows.length} despesas exibidas correspondem à busca.`)}
+                </p>
+              </div>
+              {matchingExpenses.map((e) => (
                 <article key={e.id} className="border rounded p-3">
                   <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">

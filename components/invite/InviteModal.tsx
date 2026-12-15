@@ -1,7 +1,9 @@
 
 "use client";
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef, useId } from 'react';
+import { createMutationGate } from '@/lib/mutationGate';
+import { inviteReceipt } from '@/lib/inviteReceipt';
 import { copyInviteLink } from '@/lib/inviteClipboard';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -26,60 +28,57 @@ export default function InviteModal({
   onClose,
 }: InviteModalProps) {
   const { user } = useAuth();
+  const gate = useRef(createMutationGate());
+  const emailId = useId();
+  const [failure, setFailure] = useState('');
+  const [uncertain, setUncertain] = useState(false);
   const [email, setEmail] = useState('');
   const [loading, setLoading] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copiedToClipboard, setCopiedToClipboard] = useState(false);
 
-  // Reset state when modal opens/closes
   useEffect(() => {
-    if (!isOpen) {
-        setTimeout(() => {
-            setInviteLink('');
-            setQrCodeUrl('');
-            setEmail('');
-        }, 300);
-    }
-  }, [isOpen]);
-
-  // Generate QR Code when invite link is available
-  useEffect(() => {
-    if (inviteLink) {
-        QRCode.toDataURL(inviteLink)
-            .then(url => setQrCodeUrl(url))
-            .catch(err => console.error("Error generating QR", err));
-    }
+    if (!inviteLink) return;
+    let active = true;
+    QRCode.toDataURL(inviteLink).then(url => {
+      if (active) setQrCodeUrl(url);
+    }).catch(() => { /* The link is still usable. */ });
+    return () => { active = false; };
   }, [inviteLink]);
 
   async function handleSendInvite(e: React.FormEvent) {
     e.preventDefault();
+    if (uncertain) return;
+    setFailure('');
+    const recipient = email.trim().toLowerCase();
+    if (!user || !recipient) {
+      setFailure(!user ? 'Sua sessão expirou. Entre novamente.' : 'Informe o e-mail do convidado.');
+      return;
+    }
+    const finish = gate.current.begin();
+    if (!finish) return;
     setLoading(true);
+    const unconfirmed = () => {
+      setUncertain(true);
+      setFailure('O Divvy não confirmou a criação do link. Ao gerar novamente para esse e-mail, um link anterior será substituído.');
+    };
     try {
-      if (!user) throw new Error('Usuário não autenticado');
-
-      // Chamada para a API Route Segura
       const response = await fetch('/api/invite/send', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          divvyId,
-          email
-        })
+        body: JSON.stringify({ divvyId, email: recipient }),
       });
-
-      const data = await response.json();
-
-      if (!response.ok) {
-        throw new Error(data.error || 'Erro ao enviar convite');
-      }
-
-      setInviteLink(window.location.origin + data.inviteLink);
+      const result = inviteReceipt(response.status, await response.json().catch(() => null));
+      if (result.kind === 'rejected') { setFailure(result.message); return; }
+      if (result.kind === 'uncertain') { unconfirmed(); return; }
+      setEmail(recipient);
+      setInviteLink(new URL(result.path, window.location.origin).href);
       toast.success('Link criado. Compartilhe com a pessoa convidada.');
-    } catch (err: any) {
-      console.error(err);
-      toast.error(err.message || 'Erro ao enviar convite');
+    } catch {
+      unconfirmed();
     } finally {
+      finish();
       setLoading(false);
     }
   }
@@ -97,12 +96,13 @@ export default function InviteModal({
   }
 
   function handleClose() {
+    if (gate.current.busy) return;
     onClose();
   }
 
   const handleWhatsApp = () => {
     const text = `Venha participar do grupo "${divvyName}" no Divvy! ${inviteLink}`;
-    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
   return (
@@ -112,19 +112,27 @@ export default function InviteModal({
       title={inviteLink ? '' : `Convidar membro para ${divvyName}`}
     >
       {!inviteLink ? (
-        <form onSubmit={handleSendInvite} className="space-y-4">
+        <form onSubmit={handleSendInvite} className="space-y-4" aria-busy={loading}>
           <Input
-            label="Email do convidado"
+            id={emailId}
+            label="E-mail do convidado"
+            disabled={loading || uncertain}
             type="email"
             value={email}
             onChange={(e: React.ChangeEvent<HTMLInputElement>) => setEmail(e.target.value)}
             placeholder="usuario@email.com"
             required
           />
+          {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
+          {uncertain && <button type="button" className="text-sm underline" onClick={() => {
+            setUncertain(false);
+            setFailure('Ao gerar um novo link, o anterior para esse e-mail deixará de funcionar.');
+          }}>Preparar novo link</button>}
           <div className="flex gap-3 mt-4">
             <Button
               type="button"
               variant="outline"
+              disabled={loading}
               onClick={handleClose}
             >
               Cancelar
@@ -134,7 +142,7 @@ export default function InviteModal({
               variant="primary"
               fullWidth
               isLoading={loading}
-              disabled={!email}
+              disabled={!email.trim() || loading || uncertain}
             >
               Gerar link
             </Button>
