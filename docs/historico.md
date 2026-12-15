@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #137](https://github.com/br-mendes/Divvy/pull/137) foi publicado após aprovação de Bruno, no commit [36aa8a3](https://github.com/br-mendes/Divvy/commit/36aa8a3448c311e552a3e4f99ac0c897abb2fb91), sem alteração no banco. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -15,6 +15,12 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 | GitHub Actions | O workflow [Divvy checks](../.github/workflows/divvy-checks.yml) usa configuração fictícia e PostgreSQL local descartável. |
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
+
+## 15/12/2026 — Confirmação por recebedor no fechamento total
+
+O PR #138 foi verificado nos dois domínios. A próxima [regra de fechamento total](fechamento-total-confirmacoes.md)
+mantém o grupo aberto enquanto houver acertos pendentes ou saldo diferente de zero por pessoa,
+sem substituir a conferência de rateios já instalada.
 
 ## 15/12/2026 — Isolamento, fechamento e resumo financeiro
 
