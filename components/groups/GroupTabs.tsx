@@ -20,15 +20,16 @@ export function GroupTabs({ value,onChange,onLinkNavigate,hrefFor,contentId,clas
       <a href={'#'+contentId} className="sr-only focus:not-sr-only focus:inline-block focus:rounded focus:border focus:px-3 focus:py-2">
         Ir para o conteúdo da seção atual
       </a>
-      <label className="block pb-2 text-sm font-medium sm:hidden">Seção do grupo
-        <select className="mt-1 block min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-base focus-visible:ring-2 focus-visible:ring-gray-900"
+      <div className="pb-2 text-sm font-medium sm:hidden">
+        <label htmlFor={contentId+'-select'}>Seção do grupo</label>
+        <select id={contentId+'-select'} className="mt-1 block min-h-11 w-full rounded-md border border-gray-300 bg-white px-3 py-2 text-base focus-visible:ring-2 focus-visible:ring-gray-900"
           value={value} onChange={event=>{
             const next=tabs.find(tab=>tab.key===event.target.value);
             if(next&&next.key!==value) onChange(next.key);
           }}>
           {tabs.map(tab=><option key={tab.key} value={tab.key}>{tab.label}</option>)}
         </select>
-      </label>
+      </div>
       <nav aria-label="Seções do grupo" className="hidden flex-wrap gap-2 border-b border-gray-200 pb-2 sm:flex">
         {tabs.map(t=>{
           const active=value===t.key;
