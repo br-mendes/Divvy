@@ -1,30 +1,17 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useCollectionRead } from './useCollectionRead';
 
 type Member = {
   id: string;
   userid: string;
-  email: string;
-  role: 'admin' | 'member';
-  joinedat: string;
+  email: string | null;
+  role: string;
+  joinedat: string | null;
 };
 
 export function MembersPanel({ divvyId }: { divvyId: string }) {
-  const [members, setMembers] = useState<Member[]>([]);
-  const [loading, setLoading] = useState(true);
-
-  async function load() {
-    setLoading(true);
-    const res = await fetch(`/api/groups/${divvyId}`);
-    const data = await res.json();
-    if (res.ok) setMembers(data.members ?? []);
-    setLoading(false);
-  }
-
-  useEffect(() => {
-    load();
-  }, [divvyId]);
+  const { state, reload } = useCollectionRead<Member>(`/api/groups/${divvyId}`, 'members');
 
   async function removeMember(userIdToRemove: string, email: string) {
     const ok = window.confirm(`Remover ${email} do grupo? (Pode gerar pedido de aprovação)`);
@@ -45,7 +32,7 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
 
     if (data.action === 'removed') {
       alert('Membro removido.');
-      await load();
+      reload();
       return;
     }
 
@@ -61,30 +48,32 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Membros</h2>
-        <button className="border rounded px-3 py-1" onClick={load}>
+        <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading'}>
           Recarregar
         </button>
       </div>
 
-      {loading ? (
-        <p>Carregando...</p>
+      {state.kind === 'loading' ? (
+        <p role="status">Carregando membros…</p>
+      ) : state.kind !== 'ready' ? (
+        <p role="alert">Não foi possível carregar os membros. Clique em Recarregar.</p>
       ) : (
         <div className="space-y-2">
-          {members.map((m) => (
+          {state.rows.map((m) => (
             <div key={m.id} className="border rounded p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="font-medium truncate">{m.email}</div>
+                <div className="font-medium truncate">{m.email || 'Membro sem e-mail cadastrado'}</div>
                 <div className="text-xs opacity-70">
-                  role: <b>{m.role}</b>
+                  Função: <b>{m.role === 'owner' ? 'Responsável' : m.role === 'admin' ? 'Administrador' : m.role === 'member' ? 'Membro' : m.role}</b>
                 </div>
               </div>
 
-              <button className="border rounded px-3 py-1" onClick={() => removeMember(m.userid, m.email)}>
+              <button className="border rounded px-3 py-1" type="button" onClick={() => removeMember(m.userid, m.email || 'este membro')}>
                 Remover
               </button>
             </div>
           ))}
-          {members.length === 0 && <p className="opacity-70">Nenhum membro encontrado.</p>}
+          {state.rows.length === 0 && <p className="opacity-70">Nenhum membro encontrado.</p>}
         </div>
       )}
     </div>

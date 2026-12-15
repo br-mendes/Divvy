@@ -4,12 +4,12 @@ import * as React from 'react';
 import Link from 'next/link';
 import Button from '@/components/common/Button';
 
-type Group = any;
+import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
 
 export default function DashboardClient() {
   const [loading, setLoading] = React.useState(true);
-  const [error, setError] = React.useState<string | null>(null);
-  const [groups, setGroups] = React.useState<Group[]>([]);
+  const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
+  const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
 
   async function load() {
     setLoading(true);
@@ -17,17 +17,11 @@ export default function DashboardClient() {
 
     try {
       const res = await fetch('/api/groups', { cache: 'no-store' });
-      const payload = await res.json().catch(() => ({}));
-
-      if (!res.ok) {
-        const msg = payload?.message || payload?.error || `HTTP ${res.status}`;
-        throw new Error(msg);
-      }
-
-      setGroups(payload?.groups ?? []);
-    } catch (e: any) {
-      setGroups([]);
-      setError(e?.message || 'Falha ao carregar grupos');
+      const result = await readDashboardGroups(res);
+      if (result.kind === 'success') setGroups(result.groups);
+      else setError(result.kind);
+    } catch {
+      setError('unavailable');
     } finally {
       setLoading(false);
     }
@@ -43,14 +37,14 @@ export default function DashboardClient() {
       <div className="flex items-start justify-between gap-4">
         <div>
           <h1 className="text-2xl font-bold">Meus grupos</h1>
-          <p className="text-sm text-gray-600">Crie um grupo ou entre em um existente para comecar.</p>
+          <p className="text-sm text-gray-600">Crie um grupo ou entre em um existente para começar.</p>
         </div>
         <div className="flex gap-2">
           <Link
             href="/groups"
             className="inline-flex items-center justify-center rounded-md border border-gray-300 bg-white px-4 py-2 text-sm font-medium hover:bg-gray-50"
           >
-            Abrir /groups
+            Ver todos os grupos
           </Link>
           <Link href="/dashboard/create-divvy">
             <Button>+ Criar grupo</Button>
@@ -58,19 +52,23 @@ export default function DashboardClient() {
         </div>
       </div>
 
-      {loading ? <div className="text-sm text-gray-600">Carregando...</div> : null}
+      {loading ? <div role="status" className="text-sm text-gray-600">Carregando…</div> : null}
 
       {error ? (
         <div className="rounded-lg border border-red-200 bg-red-50 p-4 text-red-700">
-          <div className="font-semibold">Erro</div>
-          <div className="mt-1 text-sm">{error}</div>
-          <div className="mt-3 flex gap-2">
-            <Button variant="outline" onClick={load}>
-              Tentar novamente
-            </Button>
-            <Link href="/auth/login">
-              <Button>Entrar</Button>
-            </Link>
+          <p role="alert" className="text-sm">
+            {error === 'unauthenticated'
+              ? 'Sua sessão terminou. Entre novamente para ver seus grupos.'
+              : 'Não foi possível carregar seus grupos. Tente novamente.'}
+          </p>
+          <div className="mt-3">
+            {error === 'unauthenticated' ? (
+              <Link href="/auth/login?redirect=%2Fdashboard" className="inline-flex rounded-md border border-red-300 bg-white px-4 py-2 text-sm font-medium">
+                Entrar novamente
+              </Link>
+            ) : (
+              <Button variant="outline" onClick={load}>Tentar novamente</Button>
+            )}
           </div>
         </div>
       ) : null}
@@ -79,10 +77,10 @@ export default function DashboardClient() {
         <div className="grid gap-3">
           {groups.length === 0 ? (
             <div className="rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-700">
-              Voce ainda nao participa de nenhum grupo.
+              Você ainda não participa de nenhum grupo.
             </div>
           ) : (
-            groups.map((g: any) => (
+            groups.map((g) => (
               <Link
                 key={g.id}
                 href={`/groups/${g.id}`}
