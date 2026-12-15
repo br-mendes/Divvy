@@ -14,7 +14,14 @@ export function matchingSplitShares<T extends NamedShare>(rows: T[], query: stri
 
 const percentages = new Intl.NumberFormat('pt-BR', { maximumFractionDigits: 2 });
 export function displayedSplitPercentage(hundredths: number): string {
+  // Saved split rows are strictly positive; a rounded zero is a small share, not no share.
+  if (hundredths === 0) return '< 0,01%';
   return percentages.format(hundredths / 100) + '%';
+}
+
+export function shownSplitSubtotal(rows: NamedShare[], allCount: number): number | null {
+  // Validated positive rows already have a safe full total; any subset also fits.
+  return rows.length > 0 && rows.length < allCount ? rows.reduce((sum, row) => sum + row.amount_cents, 0) : null;
 }
 
 export function renderedSplitCopy(rows: NamedShare[], includePercentages: boolean, formatMoney: (cents: number) => string) {

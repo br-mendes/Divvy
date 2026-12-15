@@ -1,10 +1,10 @@
 'use client';
 
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { settlementMoney } from '@/lib/settlement';
 import { hundredths } from '@/lib/splits';
 import { compareExpenseSplitTotal, expenseSplitPresentation, validExpenseSplits, type ExpenseSplit, type SplitOrder } from '@/lib/expenseSplitDetails';
-import { displayedSplitPercentage, matchingSplitShares, renderedSplitCopy } from '@/lib/expenseSplitDisplayOptions';
+import { displayedSplitPercentage, matchingSplitShares, renderedSplitCopy, shownSplitSubtotal } from '@/lib/expenseSplitDisplayOptions';
 import { useCollectionRead } from './useCollectionRead';
 
 type ExpenseSplitDetailsProps = {
@@ -25,6 +25,12 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
   const [search, setSearch] = useState('');
   const [showPercentages, setShowPercentages] = useState(true);
   const [copyState, setCopyState] = useState<'busy' | 'success' | 'error' | null>(null);
+  const copyPending = useRef(false);
+  const viewRevision = useRef(0);
+  function invalidateCopy() {
+    viewRevision.current++;
+    if (!copyPending.current) setCopyState(null);
+  }
   const group = encodeURIComponent(groupId), expense = encodeURIComponent(expenseId);
   const { state, reload } = useCollectionRead<ExpenseSplit>(
     open ? `/api/groups/${group}/expenses/${expense}/splits` : null,
@@ -33,23 +39,29 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
   const rows = state.kind === 'ready' ? validExpenseSplits(state.rows) : null;
   const { entries, total } = expenseSplitPresentation(rows ?? [], names, order);
   const visibleEntries = matchingSplitShares(entries, search);
+  const shownSubtotal = shownSplitSubtotal(visibleEntries, entries.length);
   const expected = hundredths(amount);
   const comparison = compareExpenseSplitTotal(total, expected);
   async function copyVisible() {
-    if (!visibleEntries.length || copyState === 'busy') return;
+    if (!visibleEntries.length || copyPending.current) return;
+    const revision = viewRevision.current;
+    copyPending.current = true;
     setCopyState('busy');
+    let result: 'success' | 'error';
     try {
       await navigator.clipboard.writeText(renderedSplitCopy(visibleEntries, showPercentages, settlementMoney));
-      setCopyState('success');
+      result = 'success';
     } catch {
-      setCopyState('error');
+      result = 'error';
     }
+    copyPending.current = false;
+    setCopyState(revision === viewRevision.current ? result : null);
   }
   return (
     <div className="mt-3 border-t pt-2">
       <button type="button" className="text-sm underline" aria-expanded={open} aria-controls={id} onClick={() => {
         setOpen(!open);
-        if (copyState !== 'busy') setCopyState(null);
+        invalidateCopy();
       }}>
         {open ? 'Ocultar rateio' : 'Ver rateio'}
       </button>
@@ -68,7 +80,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
                 const value = event.currentTarget.value;
                 if (value === 'saved' || value === 'amount' || value === 'name') {
                   setOrder(value);
-                  if (copyState !== 'busy') setCopyState(null);
+                  invalidateCopy();
                 }
               }}>
               <option value="saved">Ordem do registro</option>
@@ -83,11 +95,11 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
                   className="min-w-0 rounded border px-2 py-1"
                   onChange={event => {
                     setSearch(event.currentTarget.value);
-                    if (copyState !== 'busy') setCopyState(null);
+                    invalidateCopy();
                   }} />
                 {search && <button type="button" className="rounded border px-2 py-1" onClick={() => {
                   setSearch('');
-                  if (copyState !== 'busy') setCopyState(null);
+                  invalidateCopy();
                 }}>Limpar busca do rateio</button>}
               </div>
               <p id={id + '-results'} role="status" className="text-gray-600">
@@ -97,7 +109,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
             <label className="flex items-center gap-2">
               <input type="checkbox" checked={showPercentages} onChange={event => {
                 setShowPercentages(event.currentTarget.checked);
-                if (copyState !== 'busy') setCopyState(null);
+                invalidateCopy();
               }} />
               Mostrar percentuais do rateio
             </label>
@@ -112,6 +124,10 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
                   </dd>
                 </div>
               ))}
+              {shownSubtotal !== null && <div className="flex justify-between gap-4 border-t pt-1">
+                <dt>Subtotal dos participantes exibidos</dt>
+                <dd className="tabular-nums">{settlementMoney(shownSubtotal)}</dd>
+              </div>}
               <div className="flex justify-between gap-4 border-t pt-1 font-medium">
                 <dt>Total do rateio</dt><dd className="tabular-nums">{settlementMoney(total)}</dd>
               </div>
@@ -138,7 +154,7 @@ function ScopedExpenseSplitDetails({ groupId, expenseId, amount, names }: Expens
             type="button"
             className="rounded border px-3 py-1 aria-disabled:opacity-60"
             aria-disabled={state.kind === 'loading'}
-            onClick={() => { if (state.kind !== 'loading') reload(); }}
+            onClick={() => { if (state.kind !== 'loading') { invalidateCopy(); reload(); } }}
           >
             {state.kind !== 'loading' && !rows ? 'Tentar novamente' : 'Recarregar rateio'}
           </button>

@@ -5,6 +5,21 @@ export function confirmedGroupClosure(value: unknown, id: string): boolean {
     'isarchived' in value && value.isarchived===true;
 }
 
+export function readGroupClosureState(input:unknown,id:string): 'closed'|'open'|'unavailable' {
+  if (!input || typeof input!=='object' || !('ok' in input) || input.ok!==true || !('group' in input)) return 'unavailable';
+  const group=input.group;
+  if (confirmedGroupClosure(group,id)) return 'closed';
+  if (group && typeof group==='object' && 'id' in group && group.id===id.toLowerCase()
+    && 'isarchived' in group && group.isarchived===false && 'canClose' in input && input.canClose===true) return 'open';
+  return 'unavailable';
+}
+
+export function groupClosureRecoveryMessage(status:'open'|'unavailable',rejection?:string):string {
+  if (status==='unavailable') return 'Ainda não foi possível confirmar se o grupo foi concluído. Consulte o estado do grupo antes de enviar outro pedido.';
+  const summary='O grupo ainda está aberto. Confira os saldos atualizados antes de tentar novamente.';
+  return rejection ? rejection+' '+summary : summary;
+}
+
 export function archiveFailure(code?:string) {
   if (code==='PDS01') return {status:409,message:'Há pagamentos aguardando confirmação. Cada recebedor precisa confirmar sua parte na aba Pagamentos.'};
   if (code==='PDS02') return {status:409,message:'Ainda há saldos em aberto. Registre os pagamentos restantes e aguarde a confirmação dos recebedores.'};

@@ -8,7 +8,6 @@ import { copyInviteLink } from '@/lib/inviteClipboard';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
-import { Modal } from '../ui/Modal';
 import SuccessCheck from '../ui/SuccessCheck';
 import toast from 'react-hot-toast';
 import { Copy, Share2 } from 'lucide-react';
@@ -30,6 +29,17 @@ export default function InviteModal({
   const { user } = useAuth();
   const gate = useRef(createMutationGate());
   const emailId = useId();
+  const dialogTitleId = useId();
+  const dialogRef = useRef<HTMLDialogElement>(null);
+  const retryButton = useRef<HTMLButtonElement>(null);
+
+  useEffect(() => {
+    const dialog = dialogRef.current;
+    if (!isOpen || !dialog) return;
+    if (!dialog.open) dialog.showModal();
+    document.getElementById(emailId)?.focus();
+    return () => { if (dialog.open) dialog.close(); };
+  }, [isOpen, emailId]);
   const inviteInput = useRef<HTMLInputElement>(null);
   const reviewHeading = useRef<HTMLHeadingElement>(null);
   const [copyHint, setCopyHint] = useState('');
@@ -57,6 +67,10 @@ export default function InviteModal({
     if (inviteLink) inviteInput.current?.focus();
     else if (reviewEmail) reviewHeading.current?.focus();
   }, [inviteLink, reviewEmail]);
+
+  useEffect(() => {
+    if (uncertain) retryButton.current?.focus();
+  }, [uncertain]);
 
   function prepareInvite(e: React.FormEvent) {
     e.preventDefault();
@@ -138,12 +152,20 @@ export default function InviteModal({
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank', 'noopener,noreferrer');
   };
 
+  if (!isOpen) return null;
   return (
-    <Modal
-      isOpen={isOpen}
-      onClose={handleClose}
-      title={inviteLink ? 'Link do convite' : `Convidar membro para ${divvyName}`}
-    >
+    <dialog ref={dialogRef} aria-labelledby={dialogTitleId} aria-modal="true"
+      className="m-auto max-h-[85vh] w-[calc(100%-2rem)] max-w-md overflow-y-auto rounded-2xl border bg-white text-gray-900 shadow-2xl backdrop:bg-black/60 dark:border-dark-700 dark:bg-dark-800 dark:text-white"
+      onCancel={event => { event.preventDefault(); handleClose(); }}>
+      <div className="flex items-start justify-between gap-3 border-b p-5 dark:border-dark-700">
+        <h3 id={dialogTitleId} className="min-w-0 break-words text-lg font-bold">
+          {inviteLink ? 'Link do convite' : `Convidar membro para ${divvyName}`}
+        </h3>
+        <button type="button" onClick={handleClose} disabled={loading} className="rounded border px-2 py-1 text-sm disabled:opacity-50">
+          Fechar
+        </button>
+      </div>
+      <div className="p-5">
       {!inviteLink ? (
         <form onSubmit={reviewEmail ? handleSendInvite : prepareInvite} className="space-y-4" aria-busy={loading}>
           {reviewEmail ? <div className="space-y-2 rounded border p-3">
@@ -162,8 +184,9 @@ export default function InviteModal({
             required
           />}
           {failure && <p role="alert" className="text-sm text-red-700">{failure}</p>}
-          {uncertain && <button type="button" className="text-sm underline" onClick={() => {
+          {uncertain && <button ref={retryButton} type="button" className="text-sm underline" onClick={() => {
             setUncertain(false);
+            requestAnimationFrame(() => document.getElementById(emailId)?.focus());
             setFailure('Ao gerar um novo link, o anterior para esse e-mail deixará de funcionar.');
           }}>Preparar novo link</button>}
           <div className="flex gap-3 mt-4">
@@ -251,6 +274,7 @@ export default function InviteModal({
           </Button>
         </div>
       )}
-    </Modal>
+      </div>
+    </dialog>
   );
 }
