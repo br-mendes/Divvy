@@ -7,6 +7,11 @@ export function selectedClosingRange(params: URLSearchParams): PeriodRange | nul
   return range?.from && range.to ? { from: range.from, to: range.to } : null;
 }
 
+export function historicalPeriodRange(from: unknown, to: unknown): PeriodRange | null {
+  return typeof from === 'string' && typeof to === 'string'
+    ? selectedClosingRange(new URLSearchParams({ from, to })) : null;
+}
+
 type ExpectedPeriod = { status: 'closed'; range: PeriodRange } | { status: 'open'; id: string };
 
 export function confirmsPeriodChange(body: unknown, expected: ExpectedPeriod): boolean {

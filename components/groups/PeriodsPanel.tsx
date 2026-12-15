@@ -4,7 +4,8 @@ import { useCollectionRead } from './useCollectionRead';
 import { useRef, useState } from 'react';
 import { periodHistoryView, type PeriodHistoryStatus } from '@/lib/periodHistory';
 import { createMutationGate } from '@/lib/mutationGate';
-import { confirmsPeriodChange, displayPeriodDay, selectedClosingRange } from '@/lib/periodPanel';
+import { confirmsPeriodChange, displayPeriodDay, historicalPeriodRange, selectedClosingRange } from '@/lib/periodPanel';
+import { useGroupPeriod } from './useGroupPeriod';
 import { useSearchParams } from 'next/navigation';
 
 type Period = {
@@ -18,6 +19,7 @@ type Period = {
 
 export function PeriodsPanel({ divvyId }: { divvyId: string }) {
   const searchParams = useSearchParams();
+  const { setPeriod } = useGroupPeriod();
   const { state, reload } = useCollectionRead<Period>(
     `/api/groups/${divvyId}/periods`, 'periods', 'No periods table found.',
   );
@@ -120,10 +122,13 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
             <p>Nenhum período com este status.</p>
             <button type="button" className="underline" onClick={() => setHistoryStatus('all')}>Mostrar todos</button>
           </div> : <div className="space-y-2">
-            {visible.map((p) => (
+            {visible.map((p) => {
+              const range = historicalPeriodRange(p.period_from, p.period_to);
+              const applied = !!range && range.from === selected?.from && range.to === selected?.to;
+              return (
               <div
                 key={p.id}
-                className="border rounded p-3 flex items-center justify-between gap-3"
+                className="border rounded p-3 flex flex-wrap items-center justify-between gap-3"
               >
                 <div className="min-w-0">
                   <div className="font-medium truncate">
@@ -134,13 +139,16 @@ export function PeriodsPanel({ divvyId }: { divvyId: string }) {
                   </div>
                 </div>
 
-                {p.status === 'closed' ? (
-                  <button className="border rounded px-3 py-1" type="button" disabled={actionsBlocked} onClick={() => reopen(p.id)}>
-                    Reabrir
-                  </button>
-                ) : null}
+                <div className="flex flex-wrap gap-2">
+                  {range && <button className="border rounded px-3 py-1 disabled:opacity-50" type="button" disabled={busy || applied}
+                    aria-label={applied ? undefined : 'Usar intervalo de '+displayPeriodDay(range.from)+' a '+displayPeriodDay(range.to)}
+                    onClick={() => setPeriod(range.from, range.to)}>{applied ? 'Intervalo aplicado' : 'Usar intervalo'}</button>}
+                  {p.status === 'closed' && <button className="border rounded px-3 py-1" type="button" disabled={actionsBlocked}
+                    onClick={() => reopen(p.id)}>Reabrir</button>}
+                </div>
               </div>
-            ))}
+              );
+            })}
           </div>
         )}
       </div>

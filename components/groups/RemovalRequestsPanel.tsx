@@ -24,6 +24,7 @@ export function RemovalRequestsPanel({ divvyId }: { divvyId: string }) {
 
 function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
   const sending = useRef(false);
+  const [draft, setDraft] = useState<{ id: string; decision: RequestDecision; note: string } | null>(null);
   const [sendingId, setSendingId] = useState<string | null>(null);
   const [unconfirmed, setUnconfirmed] = useState<ReadonlySet<string>>(() => new Set());
   const [feedback, setFeedback] = useState<{ kind: 'success' | 'uncertain'; message: string } | null>(null);
@@ -31,21 +32,18 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
     `/api/groups/${divvyId}/removal-requests`, 'requests', 'No requests table found.', { divvyId },
   );
 
-  async function decide(requestId: string, decision: RequestDecision) {
+  async function decide(requestId: string, decision: RequestDecision, note: string) {
     if (sending.current || unconfirmed.has(requestId) || state.kind !== 'ready' ||
         !state.rows.some(row => row?.id === requestId && row.status === 'pending')) return;
-    const action = decision === 'approved' ? 'Aprovar' : 'Rejeitar';
-    const note = window.prompt(`${action} o pedido de remoção? Nota opcional:`);
-    if (note === null) return;
-
     sending.current = true;
+    setDraft(null);
     setSendingId(requestId);
     setFeedback(null);
     try {
       await fetch(`/api/groups/${divvyId}/removal-requests/${requestId}/decide`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ decision, note }),
+        body: JSON.stringify({ decision, note: note.trim() }),
       }).catch(() => null);
       // The dedicated list only includes pending requests. A disappearing row cannot prove a decision.
       const result = await readCollection<unknown>(
@@ -79,7 +77,7 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
         <h2 className="text-lg font-semibold">Pedidos de remoção</h2>
-        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || sendingId !== null}>
+        <button className="border rounded px-3 py-1" onClick={reload} type="button" disabled={state.kind === 'loading' || sendingId !== null || draft !== null}>
           Recarregar
         </button>
       </div>
@@ -114,12 +112,24 @@ function RemovalRequestsGroup({ divvyId }: { divvyId: string }) {
 
               {r.status === 'pending' && (unconfirmed.has(r.id) ? (
                 <p className="text-sm">Decisão não confirmada. Confira também a lista de integrantes antes de reenviar.</p>
+              ) : draft?.id === r.id ? (
+                <form className="space-y-2" onSubmit={event => { event.preventDefault(); void decide(draft.id, draft.decision, draft.note); }}>
+                  <p className="text-sm font-medium">{draft.decision === 'approved' ? 'A aprovação pode remover este membro do grupo.' : 'Confirme a rejeição deste pedido.'}</p>
+                  <label className="block text-sm">
+                    Nota (opcional)
+                    <textarea autoFocus className="mt-1 block w-full rounded border bg-transparent p-2" value={draft.note} onChange={event => setDraft({ ...draft, note: event.target.value })} />
+                  </label>
+                  <div className="flex flex-wrap gap-2">
+                    <button type="submit" className="rounded border px-3 py-1">{draft.decision === 'approved' ? 'Confirmar aprovação' : 'Confirmar rejeição'}</button>
+                    <button type="button" className="rounded border px-3 py-1" onClick={() => setDraft(null)}>Cancelar</button>
+                  </div>
+                </form>
               ) : (
-                <div className="flex gap-2">
-                  <button type="button" className="border rounded px-3 py-1" disabled={sendingId !== null} onClick={() => decide(r.id, 'approved')}>
+                <div className="flex flex-wrap gap-2">
+                  <button type="button" className="border rounded px-3 py-1" disabled={sendingId !== null || draft !== null} onClick={() => setDraft({ id: r.id, decision: 'approved', note: '' })}>
                     Aprovar
                   </button>
-                  <button type="button" className="border rounded px-3 py-1" disabled={sendingId !== null} onClick={() => decide(r.id, 'rejected')}>
+                  <button type="button" className="border rounded px-3 py-1" disabled={sendingId !== null || draft !== null} onClick={() => setDraft({ id: r.id, decision: 'rejected', note: '' })}>
                     Rejeitar
                   </button>
                   {sendingId === r.id && <span role="status">Registrando decisão…</span>}
