@@ -340,7 +340,6 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
       {tab === 'members' ? (
         <section className="space-y-6 rounded-lg border border-gray-200 bg-white p-6">
           <MembersPanel divvyId={divvyId} />
-          <RequestsPanel divvyId={divvyId} members={members} />
           <RemovalRequestsPanel divvyId={divvyId} />
         </section>
       ) : null}

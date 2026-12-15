@@ -4,6 +4,7 @@ import { useEffect, useId, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
+import { categoryEditPatch, categoryInputColor } from '@/lib/categoryEdit';
 import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
 
@@ -59,6 +60,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const [creating, setCreating] = useState(false);
 
   // inline edit
+  const editOriginal = useRef<Category | null>(null);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editName, setEditName] = useState('');
   const [editColor, setEditColor] = useState('#64748B');
@@ -148,13 +150,15 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }
 
   function startEdit(c: Category) {
+    editOriginal.current = c;
     setEditingId(c.id);
     setEditName(c.name);
-    setEditColor(c.color ?? '#64748B');
+    setEditColor(categoryInputColor(c.color));
     setNotice(null);
   }
 
   function cancelEdit() {
+    editOriginal.current = null;
     setEditingId(null);
     setEditName('');
     setEditColor('#64748B');
@@ -166,8 +170,15 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       setNotice({type:'error',message:'O nome não pode ser vazio.'});
       return;
     }
+    const original = editOriginal.current;
+    if (!original || original.id !== categoryId) {
+      setNotice({type:'error',message:'A categoria não pôde ser editada. Recarregue a lista.'});
+      return;
+    }
+    const patch = categoryEditPatch(original, name, editColor);
+    if (!Object.keys(patch).length) { cancelEdit(); return; }
     await mutate(categoryId,async()=>{
-      await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',{name,color:editColor||null});
+      await jsonRequest(endpoint+'/'+encodeURIComponent(categoryId),'PATCH',patch);
       cancelEdit();
       setNotice({type:'success',message:'Categoria atualizada.'});
     });

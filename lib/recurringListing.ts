@@ -15,7 +15,7 @@ export type ListedSchedule = {
 const record = (value: unknown): value is Record<string, unknown> =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
 
-function schedule(value: unknown): value is ListedSchedule {
+export function isListedSchedule(value: unknown): value is ListedSchedule {
   if (!record(value)) return false;
   const { id, description, amount_cents, category, participant_ids, frequency, every, next_on, active } = value;
   return uuid(id) && typeof description === 'string' && typeof category === 'string'
@@ -28,7 +28,7 @@ function schedule(value: unknown): value is ListedSchedule {
 
 export function readRecurringListing(value: unknown) {
   if (!record(value) || !calendarDate(value.today) || typeof value.truncated !== 'boolean'
-      || !Array.isArray(value.schedules) || !value.schedules.every(schedule)) return null;
+      || !Array.isArray(value.schedules) || !value.schedules.every(isListedSchedule)) return null;
   const schedules: ListedSchedule[] = value.schedules;
   return { schedules, today: value.today, truncated: value.truncated };
 }
