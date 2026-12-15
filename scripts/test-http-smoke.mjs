@@ -86,6 +86,14 @@ try {
   assert.equal(payments.status, process.env.DIVVY_SETTLEMENT_LEDGER_ENABLED === '1' ? 401 : 404);
   assert.equal((await payments.json()).ok, false);
 
+  for (const action of ['create-pending', 'mark-sent', 'confirm', 'reject']) {
+    const response = await fetch(base + '/api/payments/' + action, {
+      method: 'POST', redirect: 'manual', signal: AbortSignal.timeout(5000),
+    });
+    assert.equal(response.status, 404, 'Legacy payment writes must stay retired: ' + action);
+    await response.text();
+  }
+
   const oldTestPage = await request('/test-email');
   assert.equal(oldTestPage.status, 404, 'The public email test page was retired');
   await oldTestPage.text();
