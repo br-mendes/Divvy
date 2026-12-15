@@ -2,6 +2,7 @@
 
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
+import { canShowLastSettlementPage, settlementHistoryErrorText, settlementHistoryFailure, type SettlementHistoryFailure } from '@/lib/settlementHistoryLoad';
 import { confirmedSettlementReport, prepareSettlementReport, settlementAmount, type SettlementReport } from '@/lib/settlementReport';
 import { settlementDecisionMatches, settlementDecisionTime, type SettlementDecisionReview } from '@/lib/settlementDecisionDetails';
 import { pendingPaymentMessage, sameReportForReview } from '@/lib/settlementPaymentPresentation';
@@ -29,7 +30,10 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
   const [data,setData]=useState<ReturnType<typeof readSettlementListing>>(null);
   const [error,setError]=useState('');
-  const [historyError,setHistoryError]=useState('');
+  const [historyFailure,setHistoryFailure]=useState<SettlementHistoryFailure|null>(null);
+  const historyError=historyFailure ? settlementHistoryErrorText[historyFailure] : '';
+  const lastPage=useRef<string|null>(null);
+  const draftOwner=useRef<string|null>(null);
   const [loading,setLoading]=useState(true);
   const [historySearch,setHistorySearch]=useState('');
   const [direction,setDirection]=useState<SettlementDirection>('all');
@@ -38,6 +42,9 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const historySearchHint=useId();
   const [view,setView]=useState<HistoryView>('all');
   const [pages,setPages]=useState<(string|null)[]>([null]);
+  const cursor=pages[pages.length-1];
+  const pageKey=JSON.stringify([view,cursor]);
+  const staleRead=canShowLastSettlementPage(historyFailure,lastPage.current,pageKey);
   const [notice,setNotice]=useState('');
   const [busy,setBusy]=useState(false);
   const [refresh,setRefresh]=useState(0);
@@ -72,22 +79,42 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
 
   useEffect(()=> {
     const controller=new AbortController();
-    setLoading(true);setHistoryError('');
+    setLoading(true);setHistoryFailure(null);
     const params=new URLSearchParams({view});
-    const after=pages[pages.length-1];
-    if(after)params.set('after',after);
+    if(cursor)params.set('after',cursor);
     fetch(endpoint+'?'+params,{cache:'no-store',signal:controller.signal}).then(async r=>{
+      if (controller.signal.aborted) return;
+      if (!r.ok) {
+        const failure=settlementHistoryFailure(r.status);
+        if (failure==='forbidden'||failure==='session'||failure==='not-found') {
+          lastPage.current=null;
+          setData(null);
+          setReview(null);
+          setReportReview(null);
+        }
+        setHistoryFailure(failure);
+        return;
+      }
       const json=await r.json().catch(()=>null);
       if(controller.signal.aborted)return;
-      if(!r.ok)throw new Error(typeof json?.message==='string'&&json.message.trim()
-        ?json.message:'Não foi possível carregar os acertos.');
       const listing=readSettlementListing(json);
-      if(!listing)throw new Error('O histórico de acertos veio incompleto.');
+      if(!listing) { setHistoryFailure('invalid'); return; }
+      if (draftOwner.current && draftOwner.current!==listing.currentUser) {
+        setReview(null);
+        setReportReview(null);
+        setShowForm(false);
+        setRecipient('');
+        setAmount('');
+        setPaidOn(null);
+        requests.current.clear();
+      }
+      draftOwner.current=listing.currentUser;
+      lastPage.current=pageKey;
       setData(listing);
-    }).catch(e=>{if(!controller.signal.aborted)setHistoryError(e instanceof Error?e.message:'Falha ao consultar acertos.');})
+    }).catch(()=>{if(!controller.signal.aborted)setHistoryFailure('unavailable');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[endpoint,refresh,view,pages]);
+  },[endpoint,refresh,view,cursor,pageKey]);
 
   useEffect(()=>{if(reportReview)reportReviewHeading.current?.focus();},[reportReview]);
   useEffect(()=>{if(review&&!loading&&!historyError&&!busy)decisionReviewHeading.current?.focus();},[review,loading,historyError,busy]);
@@ -104,10 +131,16 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     setDirection('all');
     if (view !== 'awaiting_me' || pages.length > 1) {
       setLoading(true);
-      setHistoryError('');
+      setHistoryFailure(null);
       setView('awaiting_me');
       setPages([null]);
     }
+  }
+
+  function clearPageFilters() {
+    setReview(null);
+    setHistorySearch('');
+    setDirection('all');
   }
 
   function leaveDecision() {
@@ -280,7 +313,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       <div>
       <label className="block max-w-xs text-sm font-medium" htmlFor={historyViewId}>Mostrar no histórico</label>
       <select id={historyViewId} className={field+' max-w-xs'} value={view} disabled={busy}
-        onChange={event=>{setLoading(true);setHistoryError('');setView(event.currentTarget.value as HistoryView);setReview(null);setPages([null]);}}>
+        onChange={event=>{setLoading(true);setHistoryFailure(null);setView(event.currentTarget.value as HistoryView);setReview(null);setPages([null]);}}>
         {Object.entries(historyViews).map(([key,label])=><option key={key} value={key}>{label}</option>)}
       </select>
       </div>
@@ -289,6 +322,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       <button type="button" className={button} disabled={busy||loading}
         onClick={()=>{setLoading(true);setRefresh(n=>n+1);}}>{historyError?'Tentar carregar novamente':'Atualizar página do histórico'}</button>
     </div>
+    <fieldset className="space-y-2 rounded border p-3">
+      <legend className="px-1 font-medium">Filtros desta página</legend>
     <div>
       <label className="block max-w-xs text-sm font-medium" htmlFor={historyDirectionId}>Participação nesta página</label>
       <select id={historyDirectionId} className={field+' max-w-xs'} value={direction} disabled={busy}
@@ -304,9 +339,12 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
           onChange={event=>setHistorySearch(event.currentTarget.value)} />
         {historySearch && <button type="button" className={button} onClick={()=>setHistorySearch('')}>Limpar busca</button>}
       </div>
-      <p id={historySearchHint} className="text-sm text-gray-600">Filtre por participante, data ou situação. Use a paginação para consultar outros acertos.</p>
+      <p id={historySearchHint} className="text-sm text-gray-600">Busca e participação filtram só os acertos carregados nesta página. “Mostrar no histórico” filtra o histórico inteiro.</p>
     </div>
+      {hasPageFilters && <button type="button" className={button} disabled={busy} onClick={clearPageFilters}>Limpar filtros desta página</button>}
+    </fieldset>
     {loading&&<p role="status">Carregando acertos…</p>}
+    {staleRead&&<p role="status" className="text-sm text-amber-800">Mostrando a última leitura desta página, só para consulta. Os acertos podem ter mudado.</p>}
     <p role="status" className="text-sm text-gray-700">
       {!loading&&!historyError&&data && (pageRecords.length===0 ? emptySettlementHistoryMessage(view,pages.length)
         : hasPageFilters ? (visibleRecords.length ? visibleRecords.length+' de '+pageRecords.length+' acertos exibidos.'
@@ -320,14 +358,14 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       </dl>
       <p className="mt-1 text-gray-600">Soma apenas desta página com os filtros atuais. Não é o saldo do grupo; recusados e cancelados não entram na soma.</p>
     </div>}
-    {!loading&&!historyError&&data&&visibleRecords.map(record=>{
+    {!loading&&(!historyError||staleRead)&&data&&visibleRecords.map(record=>{
       const decisionTime = record.status !== 'pending' && 'decided_at' in record ? settlementDecisionTime(record.decided_at) : null;
       return <article key={record.id} className="space-y-2 rounded-lg border border-gray-200 p-4">
         <h3 className="break-words font-semibold">{name(record.from_user_id)} → {name(record.to_user_id)} · {settlementMoney(record.amount_cents)}</h3>
         <p className="text-sm">{dateLabel(record.paid_on)} · {statusLabel[record.status]}</p>
         {decisionTime&&<p className="text-sm text-gray-700">Decisão registrada em <time dateTime={decisionTime.raw}>{decisionTime.label}</time> (Brasília)</p>}
         {record.status==='pending'&&<p className="break-words text-sm text-gray-700">{pendingPaymentMessage(record.from_user_id,record.to_user_id,data.currentUser,name(record.to_user_id))}</p>}
-        {!archived&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
+        {!archived&&!staleRead&&record.status==='pending'&&(record.to_user_id===data.currentUser || record.from_user_id===data.currentUser)&&(
           review?.record.id===record.id ? !changedDecision && (
             <div role="group" aria-labelledby={decisionReviewTitle} className="space-y-2">
               <h4 id={decisionReviewTitle} ref={decisionReviewHeading} tabIndex={-1} className="break-words text-sm font-semibold">Revisar acerto de {settlementMoney(record.amount_cents)}: {name(record.from_user_id)} → {name(record.to_user_id)}</h4>
@@ -351,6 +389,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       </article>;
     })}
     <nav aria-label="Páginas do histórico de acertos" className="flex flex-wrap items-center gap-2">
+      {pages.length>1&&<button type="button" className={button} disabled={busy||loading}
+        onClick={()=>{setLoading(true);setReview(null);setPages([null]);}}>Voltar à primeira página</button>}
       <button type="button" className={button} disabled={loading||busy||pages.length===1}
         onClick={()=>{setLoading(true);setReview(null);setPages(p=>p.slice(0,-1));}}>Anteriores</button>
       <span className="text-sm" aria-live="polite" aria-atomic="true">Página {pages.length}</span>

@@ -6,6 +6,7 @@ import ts from 'typescript';
 import { coversAllActiveGroups, dashboardMonthLabel, formatDebtCents, readMonthlyObligations } from '../lib/dashboardMonthlyObligations.ts';
 import { filterGroupStatus, searchGroups } from '../lib/groupSearch.ts';
 import { paginateGroups } from '../lib/groupPagination.ts';
+import { groupTypesWithSelection } from '../lib/groupsListNavigation.ts';
 import { presentObligationsRows } from '../lib/obligationsSummaryView.ts';
 
 const h = (type, props) => ({ type, props });
@@ -67,6 +68,7 @@ test('groups active-only shortcut clears the previous query, resets pagination a
     '@/lib/dashboardGroups': {},
     '@/lib/groupCardPresentation': { groupCardDate: () => null, groupCardMemberLabel: () => null },
     '@/lib/groupPagination': { paginateGroups },
+    '@/lib/groupsListNavigation': { groupTypesWithSelection },
     '@/lib/groupSearch': { filterGroupStatus, searchGroups },
     '@/lib/dashboardBrowsing': { dashboardTypeOptions:()=>[],filterDashboardType:rows=>rows },
     '@/lib/dashboardActiveSort': { sortActiveDashboardGroups:rows=>rows },
