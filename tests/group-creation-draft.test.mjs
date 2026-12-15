@@ -14,3 +14,10 @@ test('group creation keeps old payload when the recurrence flag is off', () => {
   assert.deepEqual(groupCreationDraft(' Divvy ', '', 'group', true, false),
     { name: 'Divvy', type: 'group' });
 });
+
+test('legacy creation links preserve repeated query values at the canonical form', async () => {
+  const { groupCreationLocation } = await import('../app/dashboard/create-divvy/groupCreationDraft.ts');
+  assert.equal(groupCreationLocation({}), '/dashboard/create-divvy');
+  assert.equal(groupCreationLocation({from:'at a glance', q:['a+b','two'], ignore:undefined}),
+    '/dashboard/create-divvy?from=at+a+glance&q=a%2Bb&q=two');
+});

@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Criação, atalhos e categorias
+
+O PR #160 foi publicado nos dois domínios e sua branch temporária foi
+removida. A [rodada seguinte](criacao-atalhos-categorias.md) unifica a
+criação de grupos, distingue grupos nos atalhos de despesas e saldos
+e torna mais segura a organização das categorias. Sem migrações.
+
 ## 15/12/2026 — Página de grupos unificada
 
 O PR #159 foi publicado nos dois domínios e sua branch temporária foi

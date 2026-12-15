@@ -21,6 +21,9 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
   const [name, setName] = React.useState('');
   const [description, setDescription] = React.useState('');
   const [reviewing, setReviewing] = React.useState(false);
+  const [confirmExit, setConfirmExit] = React.useState(false);
+  const exitHeading = React.useRef<HTMLHeadingElement>(null);
+  const backLink = React.useRef<HTMLAnchorElement>(null);
   const nameInput = React.useRef<HTMLInputElement>(null);
   const reviewHeading = React.useRef<HTMLHeadingElement>(null);
   const nextAction = React.useRef<HTMLAnchorElement>(null);
@@ -31,6 +34,16 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
   const locked = submission.kind !== 'editing';
   const [error, setError] = React.useState<string | null>(null);
   const draft = groupCreationDraft(name, description, type, fixed, recurringRules);
+  const dirty = Boolean(name || description || fixed || type !== 'trip');
+
+  React.useEffect(() => {
+    if (confirmExit) exitHeading.current?.focus();
+  }, [confirmExit]);
+
+  function backToEditing() {
+    setReviewing(false);
+    requestAnimationFrame(() => nameInput.current?.focus());
+  }
 
   React.useEffect(() => {
     if (reviewing) reviewHeading.current?.focus();
@@ -43,7 +56,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
 
   async function onSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if (submitted.current) return;
+    if (submitted.current || confirmExit) return;
     if (!draft) {
       setError('Informe um nome para o grupo.');
       nameInput.current?.focus();
@@ -61,6 +74,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(draft),
+        signal: AbortSignal.timeout(15000),
       });
       const json = await res.json().catch(() => null);
       const rejection = groupCreationRejection(res.status, json);
@@ -94,8 +108,24 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
     <main className="max-w-xl mx-auto p-6 space-y-6">
       <div className="flex items-center justify-between">
         <h1 className="text-2xl font-bold">Criar grupo</h1>
-        <Link className="underline text-sm" href="/groups">Voltar</Link>
+        <Link ref={backLink} className="underline text-sm" href="/groups" onNavigate={event => {
+          if (sending || (dirty && submission.kind !== 'created')) {
+            event.preventDefault();
+            if (!sending) setConfirmExit(true);
+          }
+        }}>Voltar</Link>
       </div>
+
+      {confirmExit && <section className="space-y-2 rounded-md border p-3 text-sm" aria-labelledby="new-divvy-exit">
+        <h2 id="new-divvy-exit" ref={exitHeading} tabIndex={-1} className="font-medium">Sair da criação do grupo?</h2>
+        <p>{submission.kind === 'uncertain'
+          ? 'A criação ainda não foi confirmada. Sair descarta apenas este rascunho local.'
+          : 'Os dados preenchidos serão descartados ao sair.'}</p>
+        <div className="flex flex-wrap gap-3">
+          <button type="button" className="underline" onClick={() => { setConfirmExit(false); backLink.current?.focus(); }}>Ficar na página</button>
+          <Link className="underline" href="/groups">Sair e descartar rascunho</Link>
+        </div>
+      </section>}
 
       <form onSubmit={onSubmit} className="space-y-4 rounded-lg border border-gray-200 bg-white p-4" aria-busy={sending}>
         <div className="space-y-1">
@@ -119,7 +149,11 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
             id="new-divvy-type"
             value={type}
             disabled={locked || reviewing}
-            onChange={(e) => setType(e.target.value as GroupType)}
+            onChange={event => {
+              const next = event.currentTarget.value as GroupType;
+              if (next === 'home') setFixed(false);
+              setType(next);
+            }}
           >
             <option value="trip">Viagem</option>
             <option value="group">Grupo</option>
@@ -153,7 +187,9 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
         )}
 
         {reviewing && draft && (
-          <section className="space-y-2 rounded-md border bg-gray-50 p-3" aria-labelledby="new-divvy-review">
+          <section className="space-y-2 rounded-md border bg-gray-50 p-3" aria-labelledby="new-divvy-review" onKeyDown={event => {
+            if (!locked && event.key === 'Escape') { event.preventDefault(); backToEditing(); }
+          }}>
             <h2 id="new-divvy-review" ref={reviewHeading} tabIndex={-1} className="font-medium">Confira o grupo antes de criar</h2>
             <dl className="space-y-1 text-sm">
               <div><dt className="inline font-medium">Nome: </dt><dd className="inline break-words">{draft.name}</dd></div>
@@ -161,10 +197,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
               <div><dt className="inline font-medium">Descrição: </dt><dd className="inline whitespace-pre-wrap break-words">{draft.description ?? 'Sem descrição'}</dd></div>
               {recurringRules && <div><dt className="inline font-medium">Recorrências: </dt><dd className="inline">{draft.type === 'home' || draft.is_fixed ? 'Permitidas' : 'Não habilitadas'}</dd></div>}
             </dl>
-            {!locked && <button type="button" className="text-sm underline" onClick={() => {
-              setReviewing(false);
-              requestAnimationFrame(() => nameInput.current?.focus());
-            }}>Voltar para editar</button>}
+            {!locked && <button type="button" className="text-sm underline" onClick={backToEditing}>Voltar para editar</button>}
           </section>
         )}
 
@@ -198,7 +231,7 @@ function CreateDivvyPageContent({ recurringRules }: { recurringRules: boolean })
           </p>
         )}
         <button
-          disabled={locked}
+          disabled={locked || confirmExit}
           className={[
             'inline-flex items-center justify-center rounded-md px-4 py-2 text-sm font-medium',
             'bg-black text-white hover:bg-gray-900',
