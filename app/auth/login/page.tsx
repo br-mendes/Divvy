@@ -1,7 +1,7 @@
 'use client';
 import { sanitizeNextPath } from '@/lib/getURL';
 
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth } from '@/hooks/useAuth';
 import Button from '@/components/common/Button';
@@ -16,6 +16,11 @@ export default function LoginPage() {
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
   const [googleLoading, setGoogleLoading] = useState(false);
+  const [idleNotice, setIdleNotice] = useState(false);
+  useEffect(() => {
+    setIdleNotice(new URLSearchParams(window.location.search).get('reason') === 'inactivity');
+  }, []);
+
 
   async function handleLogin(e: React.FormEvent) {
     e.preventDefault();
@@ -52,6 +57,12 @@ export default function LoginPage() {
     <div className="w-full max-w-md bg-white p-8 rounded-lg border border-gray-200 shadow-md">
       <h1 className="text-2xl font-bold text-gray-900 mb-2">Bem-vindo ao Divvy</h1>
       <p className="text-gray-600 mb-6">Faça login para acessar suas despesas</p>
+
+      {idleNotice && (
+        <p role="status" className="mb-4 rounded-md bg-gray-100 p-3 text-sm text-gray-800">
+          Sua sessão foi encerrada após 15 minutos sem atividade. Entre novamente para continuar.
+        </p>
+      )}
 
       <form onSubmit={handleLogin} className="space-y-4">
         <Input
