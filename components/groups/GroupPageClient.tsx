@@ -16,6 +16,7 @@ import { RemovalRequestsPanel } from '@/components/groups/RemovalRequestsPanel';
 import { RecurringPanel } from '@/components/groups/RecurringPanel';
 import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
+import { displayedExpenseAmount, displayedExpenseCategory, displayedExpenseDate } from '@/lib/expenseDisplay';
 import { filterListedExpenses } from '@/lib/expenseListSearch';
 import { expenseCsvFilename, exportPeriod } from '@/lib/expenseCsv';
 import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
@@ -284,14 +285,17 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
                     : `${matchingExpenses.length} de ${expenseState.rows.length} despesas exibidas correspondem à busca.`)}
                 </p>
               </div>
-              {matchingExpenses.map((e) => (
+              {matchingExpenses.map((e) => {
+                const amount = displayedExpenseAmount(e.amount);
+                const category = displayedExpenseCategory(e.category);
+                return (
                 <article key={e.id} className="border rounded p-3">
                   <div className="flex items-start justify-between gap-3">
                   <div className="min-w-0">
                     <div className="font-medium truncate">{e.description || 'Sem descrição'}</div>
                     <div className="text-xs text-gray-500">
-                      {e.date ? e.date : 'sem data'}
-                      {e.category ? ` • ${e.category}` : ''}
+                      {displayedExpenseDate(e.date)}
+                      {category ? ` • ${category}` : ''}
                       {e.locked ? ' • bloqueada' : ''}
                     </div>
                     {e.paidByUserId ? (
@@ -301,12 +305,13 @@ export default function GroupPageClient({ divvyId, recurring = false, settlement
                     ) : null}
                   </div>
                   <div className="shrink-0 font-semibold">
-                    R$ {Number(e.amount ?? 0).toFixed(2)}
+                    {amount?.label ?? 'Valor indisponível'}
                   </div>
                   </div>
-                  <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={Number(e.amount)} names={emailByUserId} />
+                  {amount && <ExpenseSplitDetails groupId={divvyId} expenseId={e.id} amount={amount.cents / 100} names={emailByUserId} />}
                 </article>
-              ))}
+                );
+              })}
             </div>
           )}
 

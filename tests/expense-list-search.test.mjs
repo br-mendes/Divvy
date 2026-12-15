@@ -1,9 +1,12 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { filterListedExpenses } from '../lib/expenseListSearch.ts';
+import { registerHooks } from 'node:module';
+const hook=registerHooks({resolve(s,c,n){return s.startsWith('./')&&!s.endsWith('.ts')?n(s+'.ts',c):n(s,c);}});
+const { filterListedExpenses }=await import('../lib/expenseListSearch.ts');
+hook.deregister();
 
 const rows = [
-  {id:'a',description:'Café da manhã',category:'Alimentação',paidByUserId:'fixture-1'},
+  {id:'a',description:'Café da manhã',category:'food',paidByUserId:'fixture-1'},
   {id:'b',description:'Café com leite',category:null,paidByUserId:'fixture-2'},
   {id:'c',description:null,category:'Transporte',paidByUserId:'fixture-3'},
 ];

@@ -3,36 +3,15 @@
 import { useSearchParams } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { SettlementProposal } from './SettlementProposal';
-import { balancesPayload } from '@/lib/financialPanelState';
+import { readBalanceListing } from '@/lib/balanceListing';
 import { balanceCalculatedAt, balancePresentation } from '@/lib/balancePresentation';
-import type { SettlementTransfer } from '@/lib/settlement';
 
 type BalancesPanelProps = {
   divvyId: string;
 };
 
-type BalancesResponse = {
-  member_balances?: Array<{
-    user_id: string;
-    full_name: string;
-    email: string;
-    role: string;
-    total_paid: number;
-    total_owes: number;
-    net_balance: number;
-    balance_amount: number;
-    confirmed_adjustment?: number;
-    color: string;
-  }>;
-  total_expenses?: number;
-  calculation_date?: string;
-  settlement?: {basis:'expenses_only'|'confirmed_payments';currency:'BRL';transfers:SettlementTransfer[];pendingCount?:number};
-
-  balances?: Array<{ userId: string; paid: number; owed: number; balance: number }>;
-};
-
 export function BalancesPanel({ divvyId }: BalancesPanelProps) {
-  const [data, setData] = useState<BalancesResponse | null>(null);
+  const [data, setData] = useState<ReturnType<typeof readBalanceListing>>(null);
   const [loading, setLoading] = useState(true);
 
   const params = useSearchParams();
@@ -57,7 +36,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       const payload = await res.json().catch(() => null);
       if (controller.signal.aborted) return;
       setLoadedKey(key);
-      const body = balancesPayload(payload) as BalancesResponse | null;
+      const body = readBalanceListing(payload, divvyId);
       if (!res.ok || !body) {
         const message = payload?.message ?? payload?.error;
         setError(typeof message === 'string' && message.trim() ? message : 'Não foi possível consultar os saldos.');
@@ -91,36 +70,19 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
     return <div className="text-sm text-gray-500">Carregando...</div>;
   }
 
-  const members =
-    data.member_balances ??
-    data.balances?.map((b) => ({
-      user_id: b.userId,
-      full_name: b.userId.slice(0, 8),
-      email: '',
-      role: 'member',
-      total_paid: b.paid,
-      total_owes: b.owed,
-      net_balance: b.balance,
-      balance_amount: b.balance,
-      confirmed_adjustment: 0,
-      color: b.balance > 0 ? 'green' : b.balance < 0 ? 'red' : 'gray',
-    })) ??
-    [];
-
-  const { period, scope } = balancePresentation(from, to, data.settlement?.basis);
-  const calculatedAt = balanceCalculatedAt(data.calculation_date);
+  const { members, totalExpenses, calculatedAt: timestamp, settlement } = data;
+  const { period, scope } = balancePresentation(from, to, settlement.basis);
+  const calculatedAt = balanceCalculatedAt(timestamp);
 
   return (
     <div className="space-y-4">
       <div className="space-y-1 text-sm text-gray-700 mb-4">
         <p>{members.length} {members.length === 1 ? 'participante' : 'participantes'} · Período: {period}</p>
-        <p>{scope}</p>
+        <p>{scope} {totalExpenses} {totalExpenses === 1 ? 'despesa considerada' : 'despesas consideradas'}.</p>
       </div>
 
-      {data.settlement?.currency === 'BRL' && (
-        <SettlementProposal key={key} transfers={data.settlement.transfers} members={members}
-          from={from} to={to} calculatedAt={data.calculation_date} basis={data.settlement.basis} pendingCount={data.settlement.pendingCount} />
-      )}
+      <SettlementProposal key={key} transfers={settlement.transfers} members={members}
+        from={from} to={to} calculatedAt={timestamp} basis={settlement.basis} pendingCount={settlement.pendingCount} />
 
       <div className="space-y-2">
         {members.map((member) => (
@@ -138,7 +100,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
               <div>
                 <div className="font-medium text-gray-900">{member.full_name}</div>
                 {member.email ? <div className="text-sm text-gray-500">{member.email}</div> : null}
-                <div className="text-xs text-gray-400">Função: {member.role}</div>
+                {member.role && <div className="text-xs text-gray-500">Função: {member.role}</div>}
               </div>
               <div
                 className={`text-right font-bold ${
