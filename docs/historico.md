@@ -16,6 +16,13 @@ Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mu
 
 Bruno aprova cada publicação. Quem implementa a mudança deve apresentar as evidências, registrar a decisão e acompanhar o deploy. Usar apenas recursos gratuitos. Se uma operação exigir pagamento ou ultrapassar a franquia, interromper essa operação e informar o custo antes de prosseguir.
 
+## 15/12/2026 — Rateios, exportação e acertos
+
+O PR #144 foi publicado nos dois domínios, sem migração, e a branch
+temporária foi removida. O [próximo bloco](bloco-rateios-exportacao-acertos.md)
+melhora a leitura dos rateios, permite datas independentes para o CSV e
+facilita a consulta do histórico de pagamentos.
+
 ## 15/12/2026 — Cadastro e navegação
 
 O PR #143 foi publicado nos dois domínios e a branch temporária foi

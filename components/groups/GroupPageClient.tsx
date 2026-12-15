@@ -26,8 +26,9 @@ import { filterListedExpenses, listedExpenseCategoryOptions } from '@/lib/expens
 import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
 import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
-import { expenseCsvFilename, expenseCsvPeriodLabel, exportPeriod } from '@/lib/expenseCsv';
-import { readGroupCsvDownload } from '@/lib/groupCsvDownload';
+import { expenseCsvFilename, expenseCsvPeriodLabel } from '@/lib/expenseCsv';
+import { GroupCsvDownloadError, readGroupCsvDownload } from '@/lib/groupCsvDownload';
+import { groupCsvExportRange, type GroupCsvScope } from '@/lib/groupCsvExportScope';
 import { ExpenseSplitDetails } from './ExpenseSplitDetails';
 import { ExpenseAttachments } from './ExpenseAttachments';
 import { useCollectionRead } from './useCollectionRead';
@@ -71,14 +72,22 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const pathname = usePathname();
   const searchParams = useSearchParams();
 
-  const [exportScope, setExportScope] = React.useState<'screen' | 'all'>('screen');
-  const exportScopeId = React.useId();
-  const exportParams = new URLSearchParams();
-  if (exportScope === 'screen') for (const key of ['from', 'to']) {
-    for (const value of searchParams.getAll(key)) exportParams.append(key, value);
-  }
-  const chosenPeriod = exportPeriod(exportParams);
-  const exportHref = `/api/groups/${divvyId}/expenses/export.csv${exportParams.size ? '?' + exportParams : ''}`;
+  const [exportScope,setExportScope]=React.useState<GroupCsvScope>('screen');
+  const [exportDates,setExportDates]=React.useState({from:'',to:''});
+  const exportScopeId=React.useId();
+  const exportDatesRef=React.useRef<HTMLInputElement>(null);
+  const requestedExportDates=React.useRef(false);
+  const {params:exportParams,period:chosenPeriod,problem:exportDateError}=groupCsvExportRange(exportScope,searchParams,exportDates);
+  const exportHref=chosenPeriod
+    ? `/api/groups/${encodeURIComponent(divvyId)}/expenses/export.csv${exportParams.size?'?'+exportParams:''}` : null;
+  const exportKey=exportScope+'|'+exportHref;
+  const downloadName=chosenPeriod?expenseCsvFilename(divvyId,chosenPeriod):null;
+  React.useEffect(()=>{
+    if(exportScope==='custom'&&requestedExportDates.current){
+      requestedExportDates.current=false;
+      exportDatesRef.current?.focus();
+    }
+  },[exportScope]);
 
   const tab = resolveGroupSection(searchParams,recurring);
   const sectionId=React.useId();
@@ -118,17 +127,17 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const exportRequest = React.useRef<AbortController | null>(null);
   const [exportBusy, setExportBusy] = React.useState(false);
   const [exportNotice, setExportNotice] = React.useState('');
-  const [exportError, setExportError] = React.useState('');
+  const [exportError,setExportError]=React.useState<{message:string;kind?:'auth'|'limit'}|null>(null);
 
   React.useLayoutEffect(() => {
     setExportBusy(false);
     setExportNotice('');
-    setExportError('');
+    setExportError(null);
     return () => {
       exportRequest.current?.abort();
       exportRequest.current = null;
     };
-  }, [exportHref]);
+  }, [exportKey]);
 
   function cancelCsv() {
     const request = exportRequest.current;
@@ -141,16 +150,12 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
 
   async function downloadCsv() {
     if (exportRequest.current) return;
-    const period = chosenPeriod;
-    if (!period) {
-      setExportError('Período inválido. Confira as datas antes de exportar.');
-      return;
-    }
+    if (!exportHref || !downloadName) return;
     const controller = new AbortController();
     exportRequest.current = controller;
     setExportBusy(true);
     setExportNotice('');
-    setExportError('');
+    setExportError(null);
     try {
       const blob = await readGroupCsvDownload(exportHref, controller.signal);
       if (!blob || controller.signal.aborted) return;
@@ -158,16 +163,18 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
       const link = document.createElement('a');
       try {
         link.href = url;
-        link.download = expenseCsvFilename(divvyId, period);
+        link.download = downloadName;
         document.body.appendChild(link);
         link.click();
+        setExportNotice('Download do CSV solicitado ao navegador.');
       } finally {
         link.remove();
         window.setTimeout(() => URL.revokeObjectURL(url), 30_000);
       }
     } catch (error) {
       if (!controller.signal.aborted) {
-        setExportError(error instanceof Error ? error.message : 'Não foi possível exportar as despesas.');
+        setExportError({message:error instanceof Error?error.message:'Não foi possível exportar as despesas.',
+          kind:error instanceof GroupCsvDownloadError?error.kind:undefined});
       }
     } finally {
       if (exportRequest.current === controller) {
@@ -272,8 +279,9 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
           <label className="text-sm font-medium">Escopo da exportação
             <select className="mt-1 block rounded border border-gray-300 bg-white px-2 py-2 text-sm"
               value={exportScope} disabled={exportBusy || loadingGroup || !group}
-              onChange={event=>{setExportScope(event.target.value === 'all' ? 'all' : 'screen'); setExportNotice(''); setExportError('');}}>
-              <option value="screen">Período da tela</option><option value="all">Todas as datas</option>
+              onChange={event=>{const scope=event.currentTarget.value as GroupCsvScope;
+                requestedExportDates.current=scope==='custom';setExportScope(scope);setExportNotice('');setExportError(null);}}>
+              <option value="screen">Período da tela</option><option value="all">Todas as datas</option><option value="custom">Outro período</option>
             </select>
           </label>
           <button
@@ -298,12 +306,35 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
         </div>
       </header>
 
-      {group && <p id={exportScopeId} className="text-sm text-gray-600">
-        CSV: {expenseCsvPeriodLabel(chosenPeriod)}. A busca por texto e o filtro de categoria não se aplicam ao CSV.
-      </p>}
+      {group&&<div className="space-y-2 text-sm text-gray-600">
+        {exportScope==='custom'&&<fieldset className="flex flex-wrap gap-3" disabled={exportBusy}>
+          <legend className="font-medium">Datas só para o CSV</legend>
+          <label>De <input aria-describedby={exportScopeId} ref={exportDatesRef} type="date" value={exportDates.from}
+            onChange={event=>setExportDates({...exportDates,from:event.currentTarget.value})} className="rounded border p-2" /></label>
+          <label>Até <input aria-describedby={exportScopeId} type="date" value={exportDates.to}
+            onChange={event=>setExportDates({...exportDates,to:event.currentTarget.value})} className="rounded border p-2" /></label>
+        </fieldset>}
+        <p id={exportScopeId}>{exportDateError??('CSV: '+expenseCsvPeriodLabel(chosenPeriod)+'.')} O arquivo inclui todas as despesas do intervalo, sem aplicar busca, categoria, pagador ou ordenação da tela.</p>
+        {downloadName&&<details className="text-sm">
+          <summary className="cursor-pointer underline">Ver nome do arquivo CSV</summary>
+          <p className="break-all">{downloadName}</p>
+        </details>}
+      </div>}
       <p role="status" className="text-sm text-gray-600">{exportBusy ? 'Preparando o CSV…' : exportNotice}</p>
       {archivedHeader && knownNonfixed && <ClosedRecurrenceProjection key={divvyId} divvyId={divvyId} members={members}/>}
-      {exportError && <p role="alert" className="text-sm text-red-700">{exportError}</p>}
+      {exportError&&<div className="space-y-2 text-sm">
+        <p role="alert" className="text-red-700">{exportError.message}</p>
+        {exportError.kind==='limit'&&<button type="button" className="rounded border px-3 py-2"
+          onClick={()=>{
+            if(exportScope==='custom') exportDatesRef.current?.focus();
+            else {
+              requestedExportDates.current=true;
+              setExportScope('custom');
+              setExportDates({from:chosenPeriod?.from??'',to:chosenPeriod?.to??''});
+            }
+          }}>Escolher um período menor para o CSV</button>}
+        {exportError.kind==='auth'&&<Link className="underline" href={'/auth/login?redirect='+encodeURIComponent(hrefFor(tab))}>Entrar novamente para exportar</Link>}
+      </div>}
       {loadingGroup ? (
         <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando dados do grupo…</div>
       ) : !group ? (

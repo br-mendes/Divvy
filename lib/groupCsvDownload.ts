@@ -1,8 +1,14 @@
+export class GroupCsvDownloadError extends Error {
+  readonly kind:'auth'|'limit';
+  constructor(message:string, kind:'auth'|'limit') { super(message); this.kind=kind; }
+}
+
 export async function readGroupCsvDownload(url: string, signal: AbortSignal): Promise<Blob | null> {
   try {
     const response = await fetch(url, { cache: 'no-store', signal });
     if (signal.aborted) return null;
-    if (response.status === 401) throw new Error('Entre novamente para exportar as despesas.');
+    if (response.status === 401) throw new GroupCsvDownloadError('Sua sessão terminou. Entre novamente para exportar.', 'auth');
+    if (response.status === 413) throw new GroupCsvDownloadError('Há muitas despesas nesse intervalo. Escolha um período menor para exportar.', 'limit');
     if (!response.ok) {
       const body = await response.json().catch(() => null);
       throw new Error(typeof body?.message === 'string' && body.message.trim()
