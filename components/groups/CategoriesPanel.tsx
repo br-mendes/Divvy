@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import { Notice } from '@/components/common/Notice';
 import { ConfirmDialog } from '@/components/common/ConfirmDialog';
 import { loadCategoryRows, requestCategoryApi } from '@/lib/categoryRequests';
+import { categorySwapAt } from '@/lib/categoryReorder';
 import { createMutationGate } from '@/lib/mutationGate';
 
 type Category = {
@@ -13,7 +14,7 @@ type Category = {
   slug: string | null;
   icon: string | null;
   color: string | null;
-  sortorder: number;
+  sortorder: number | null;
   isarchived: boolean;
   createdat: string;
   updatedat: string;
@@ -78,7 +79,8 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   const archived = useMemo(() => sorted.filter((x) => x.isarchived), [sorted]);
 
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/categories';
-  const locked = loading || creating || busyId !== null;
+  const requestPending = loading || creating || busyId !== null;
+  const locked = requestPending || loadError !== null;
 
   async function load() {
     currentLoad.current?.abort();
@@ -102,7 +104,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }, [divvyId]);
 
   async function mutate(id: string | null, action: () => Promise<void>, refreshOnError = false) {
-    if (loading) return;
+    if (locked) return;
     const finish = write.current.begin();
     if (!finish) return;
     if (id === null) setCreating(true);
@@ -183,14 +185,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
   }
 
   async function move(categoryId: string, dir: 'up' | 'down') {
-    const idx = active.findIndex(x=>x.id===categoryId);
-    const other = idx + (dir==='up'?-1:1);
-    if (idx<0||other<0||other>=active.length) return;
-    const a=active[idx], b=active[other];
+    const swap = categorySwapAt(active, active.findIndex(x => x.id === categoryId), dir);
+    if (!swap) return;
     await mutate(categoryId,async()=>{
-      await jsonRequest(endpoint+'/reorder','POST',{
-        firstId:a.id, secondId:b.id, firstOrder:a.sortorder, secondOrder:b.sortorder,
-      });
+      await jsonRequest(endpoint+'/reorder','POST',swap);
       setNotice({type:'success',message:'Ordem atualizada.'});
     },true);
   }
@@ -202,7 +200,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       )}
 
       {loading && <p role="status">Carregando categorias…</p>}
-      {loadError && <p role="alert" className="text-sm text-red-700">Falha ao carregar categorias: {loadError}</p>}
+      {loadError && <p role="alert" className="text-sm text-red-700">Falha ao carregar categorias: {loadError} Recarregue a lista para voltar a editar.</p>}
 
       {/* Create */}
       <div className="border rounded p-4 space-y-2">
@@ -253,7 +251,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
             Mostrar arquivadas
           </label>
 
-          <button className="border rounded px-3 py-1" onClick={() => void load()} disabled={locked} type="button">
+          <button className="border rounded px-3 py-1" onClick={() => void load()} disabled={requestPending} type="button">
             Recarregar
           </button>
         </div>
@@ -262,12 +260,13 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
       {/* Active */}
       <div className="border rounded p-4 space-y-3">
         <div className="font-semibold">Categorias ativas</div>
+        <p id="category-order-help" className="text-xs opacity-70">As setas trocam posições de categorias vizinhas com ordens definidas e sem empate.</p>
 
         {active.length === 0 ? (
           !loading && !loadError && <div className="opacity-70">Nenhuma categoria ativa.</div>
         ) : (
           <div className="space-y-2">
-            {active.map((c) => {
+            {active.map((c, index) => {
               const isEditing = editingId === c.id;
               const rowBusy = busyId === c.id;
 
@@ -302,7 +301,7 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                     ) : (
                       <div className="min-w-0">
                         <div className="font-medium truncate">{c.name}</div>
-                        <div className="text-xs opacity-70">ordem: {c.sortorder}</div>
+                        <div className="text-xs opacity-70">ordem: {c.sortorder ?? 'sem posição'}</div>
                       </div>
                     )}
                   </div>
@@ -312,8 +311,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       className="border rounded px-3 py-1"
                       onClick={() => move(c.id, 'up')}
                       title="Subir"
+                      aria-label={`Subir ${c.name}`}
+                      aria-describedby="category-order-help"
                       type="button"
-                      disabled={locked || !!editingId}
+                      disabled={locked || !!editingId || !categorySwapAt(active, index, 'up')}
                     >
                       ↑
                     </button>
@@ -321,8 +322,10 @@ export function CategoriesPanel({ divvyId }: { divvyId: string }) {
                       className="border rounded px-3 py-1"
                       onClick={() => move(c.id, 'down')}
                       title="Descer"
+                      aria-label={`Descer ${c.name}`}
+                      aria-describedby="category-order-help"
                       type="button"
-                      disabled={locked || !!editingId}
+                      disabled={locked || !!editingId || !categorySwapAt(active, index, 'down')}
                     >
                       ↓
                     </button>

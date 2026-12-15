@@ -1,7 +1,7 @@
 
 "use client";
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -9,12 +9,18 @@ import { Input } from '../ui/Input';
 import { Modal } from '../ui/Modal';
 import { CreditCard, Plus, Trash2, Banknote, QrCode, Pencil } from 'lucide-react';
 import { POPULAR_BANKS } from '../../lib/constants';
-import { createPaymentMethod, deletePaymentMethod, listPaymentMethods, readPaymentMethodForEdit, updatePaymentMethod, type PaymentMethodSummary } from '../../lib/paymentMethods';
+import { createPaymentMethod, deletePaymentMethod, listPaymentMethods, paymentMethodValues, readPaymentMethodForEdit, updatePaymentMethod, type PaymentMethodSummary } from '../../lib/paymentMethods';
 import toast from 'react-hot-toast';
 import { createMutationGate } from '../../lib/mutationGate';
 
 export default function PaymentMethodsForm() {
-  const { user } = useAuth();
+  const { user, loading } = useAuth();
+  if (loading) return <p role="status">Carregando sessão...</p>;
+  if (!user) return <p role="status">Entre novamente para acessar seus métodos de pagamento.</p>;
+  return <OwnerPaymentMethodsForm key={user.id} ownerId={user.id} />;
+}
+
+function OwnerPaymentMethodsForm({ ownerId }: { ownerId: string }) {
   const [methods, setMethods] = useState<PaymentMethodSummary[]>([]);
   const [loading, setLoading] = useState(true);
   const [isModalOpen, setIsModalOpen] = useState(false);
@@ -38,50 +44,46 @@ export default function PaymentMethodsForm() {
   const [holderName, setHolderName] = useState('');
   const [holderDoc, setHolderDoc] = useState('');
 
-  const ownerId = user?.id;
-  const latestOwner = useRef(ownerId);
-  latestOwner.current = ownerId;
+  const active = useRef(false);
+  useLayoutEffect(() => {
+    active.current = true;
+    return () => { active.current = false; };
+  }, []);
 
-  const fetchMethods = async (id: string, stale: () => boolean = () => false) => {
+  const fetchMethods = async (stale: () => boolean = () => false) => {
     setLoading(true);
     setLoadFailed(false);
     try {
-      const { data, error } = await listPaymentMethods(supabase, id);
+      const { data, error } = await listPaymentMethods(supabase, ownerId);
       if (error) throw error;
-      if (!stale() && latestOwner.current === id) setMethods(data || []);
+      if (!stale() && active.current) setMethods(data || []);
     } catch {
-      if (!stale() && latestOwner.current === id) setLoadFailed(true);
+      if (!stale() && active.current) setLoadFailed(true);
     } finally {
-      if (!stale() && latestOwner.current === id) setLoading(false);
+      if (!stale() && active.current) setLoading(false);
     }
   };
 
   useEffect(() => {
     let abandoned = false;
-    setMethods([]);
-    setLoadFailed(false);
-    setIsModalOpen(false);
-    setEditingId(null);
-    resetForm();
-    if (ownerId) void fetchMethods(ownerId, () => abandoned);
-    else setLoading(false);
+    void fetchMethods(() => abandoned);
     return () => { abandoned = true; };
   }, [ownerId]);
 
   const handleDelete = async (id: string) => {
-    if (!user || mutation.current.busy || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
+    if (mutation.current.busy || !confirm('Tem certeza que deseja remover este método de pagamento?')) return;
     const finish = mutation.current.begin();
     if (!finish) return;
     setDeletingId(id);
     try {
-      const { data, error } = await deletePaymentMethod(supabase, id, user.id);
+      const { data, error } = await deletePaymentMethod(supabase, id, ownerId);
       if (error) throw error;
-      if (latestOwner.current !== user.id) return;
+      if (!active.current) return;
       if (data?.id !== id) throw new Error('Método não encontrado ou remoção não permitida.');
       toast.success('Removido com sucesso.');
       setMethods(current => current.filter(m => m.id !== id));
-    } catch (err: any) {
-      toast.error('Erro ao remover: ' + err.message);
+    } catch {
+      if (active.current) toast.error('Não foi possível remover esse método.');
     } finally {
       finish();
       setDeletingId(null);
@@ -89,13 +91,12 @@ export default function PaymentMethodsForm() {
   };
 
   const handleEdit = async (id: string) => {
-    if (!ownerId) return;
     const finish = mutation.current.begin();
     if (!finish) return;
     setOpeningId(id);
     try {
       const { data, error } = await readPaymentMethodForEdit(supabase, id, ownerId);
-      if (latestOwner.current !== ownerId) return;
+      if (!active.current) return;
       if (error || !data) throw new Error('Não foi possível abrir esse método.');
       resetForm();
       setEditingId(data.id);
@@ -113,7 +114,7 @@ export default function PaymentMethodsForm() {
       }
       setIsModalOpen(true);
     } catch {
-      if (latestOwner.current === ownerId) toast.error('Não foi possível abrir esse método.');
+      if (active.current) toast.error('Não foi possível abrir esse método.');
     } finally {
       finish();
       setOpeningId(null);
@@ -129,52 +130,29 @@ export default function PaymentMethodsForm() {
 
   const handleSaveMethod = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!user) return;
+    const input = paymentMethodValues({
+      type, pixKey, pixKeyType, bankCode, agency, accountNumber, accountDigit, holderName, holderDoc
+    });
+    if ('error' in input) {
+      toast.error(input.error);
+      return;
+    }
     const finish = mutation.current.begin();
     if (!finish) return;
     setSaving(true);
 
     try {
-      // Ensure profile exists logic removed for brevity, usually handled elsewhere or via trigger
-      
-      const payload: any = {
-        user_id: user.id,
-        type,
+      const payload = {
+        user_id: ownerId,
         is_active: true,
-        // Only set primary if it's the first one and we are creating
+        ...input.values,
         ...(methods.length === 0 && !editingId ? { is_primary: true } : {})
       };
-
-      if (type === 'pix') {
-        if (!pixKey) throw new Error('Chave Pix é obrigatória');
-        payload.pix_key = pixKey;
-        payload.pix_key_type = pixKeyType;
-        // Limpar campos de banco
-        payload.bank_id = null;
-        payload.agency = null;
-        payload.account_number = null;
-        payload.account_digit = null;
-        payload.account_holder_name = null;
-        payload.account_holder_document = null;
-      } else {
-        if (!agency || !accountNumber || !accountDigit || !holderName || !holderDoc) {
-            throw new Error('Preencha todos os dados bancários');
-        }
-        payload.bank_id = bankCode; 
-        payload.agency = agency;
-        payload.account_number = accountNumber;
-        payload.account_digit = accountDigit;
-        payload.account_holder_name = holderName;
-        payload.account_holder_document = holderDoc;
-        payload.pix_key = null;
-        payload.pix_key_type = null;
-      }
-
       if (editingId) {
         // Update existing
-        const { data, error } = await updatePaymentMethod(supabase, editingId, user.id, payload);
+        const { data, error } = await updatePaymentMethod(supabase, editingId, ownerId, payload);
         
-        if (latestOwner.current !== user.id) return;
+        if (!active.current) return;
         if (error) throw error;
         if (!data) throw new Error('Método não encontrado ou edição não permitida.');
         setMethods(current => current.map(m => m.id === editingId ? data : m));
@@ -183,7 +161,7 @@ export default function PaymentMethodsForm() {
         // Create new
         const { data, error } = await createPaymentMethod(supabase, payload);
         
-        if (latestOwner.current !== user.id) return;
+        if (!active.current) return;
         if (error) throw error;
         if (!data) throw new Error('Não foi possível confirmar o novo método.');
         setMethods(current => [...current, data]);
@@ -193,8 +171,8 @@ export default function PaymentMethodsForm() {
       setIsModalOpen(false);
       resetForm();
       setEditingId(null);
-    } catch (err: any) {
-      toast.error(err.message);
+    } catch {
+      if (active.current) toast.error('Não foi possível salvar esse método. Confira os dados e tente novamente.');
     } finally {
       finish();
       setSaving(false);
@@ -224,7 +202,7 @@ export default function PaymentMethodsForm() {
           <CreditCard size={24} className="text-brand-600" />
           Métodos de Pagamento
         </h2>
-        <Button size="sm" onClick={openAddModal} disabled={busy || !ownerId || loadFailed}>
+        <Button size="sm" onClick={openAddModal} disabled={busy || loadFailed}>
           <Plus size={16} className="mr-1" /> Adicionar
         </Button>
       </div>
@@ -234,7 +212,7 @@ export default function PaymentMethodsForm() {
           <p className="text-gray-500 text-sm">Carregando...</p>
         ) : loadFailed ? (
           <div role="alert" className="text-sm">Não foi possível carregar os métodos de pagamento.{' '}
-            <button type="button" className="underline" onClick={() => { if (ownerId) void fetchMethods(ownerId); }}>Tentar novamente</button>
+            <button type="button" className="underline" onClick={() => { void fetchMethods(); }}>Tentar novamente</button>
           </div>
         ) : methods.length === 0 ? (
           <div className="text-center py-6 bg-gray-50 dark:bg-dark-800 rounded-lg border border-dashed border-gray-300 dark:border-dark-600">
