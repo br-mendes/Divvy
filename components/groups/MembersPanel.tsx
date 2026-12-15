@@ -1,9 +1,10 @@
 'use client';
 
-import { useId, useRef, useState } from 'react';
+import { useEffect,useId,useReducer,useRef,useState,type FormEvent } from 'react';
 import { createMutationGate } from '@/lib/mutationGate';
 import { readMemberRemoval, verifyMemberGone } from '@/lib/memberRemoval';
-import { useCollectionRead } from './useCollectionRead';
+import { readGroupOverview,type GroupOverview } from '@/lib/groupOverview';
+import { isMemberSelf, joinedLabel, sortMemberRows, type MemberOrder } from '@/lib/memberPanelView';
 
 type Member = {
   id: string;
@@ -37,7 +38,22 @@ function normalizeMemberSearch(value: string) {
 }
 
 export function MembersPanel({ divvyId }: { divvyId: string }) {
-  const { state, reload } = useCollectionRead<Member>(`/api/groups/${divvyId}`, 'members');
+  return <MembersForGroup key={divvyId} divvyId={divvyId} />;
+}
+
+function MembersForGroup({divvyId}:{divvyId:string}) {
+  const [revision,reload]=useReducer((n:number)=>n+1,0);
+  const [read,setRead]=useState<{revision:number; data:GroupOverview<Member>}>();
+  useEffect(()=>{
+    const controller=new AbortController();
+    void readGroupOverview<Member>(divvyId,controller.signal).then(data=>{
+      if(data&&!controller.signal.aborted) setRead({revision,data});
+    });
+    return ()=>controller.abort();
+  },[divvyId,revision]);
+  const state=read?.revision===revision?read.data:{kind:'loading' as const};
+  const viewerId=state.kind==='ready'?state.userId:undefined;
+  const [order,setOrder]=useState<MemberOrder>('default');
 
   const searchId = useId();
   const [search, setSearch] = useState({ divvyId, value: '' });
@@ -45,24 +61,32 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
   const roleFilter = roleSelection.divvyId === divvyId ? roleSelection.value : 'all';
   const query = search.divvyId === divvyId ? search.value : '';
   const terms = normalizeMemberSearch(query).split(/\s+/).filter(Boolean);
-  const members = state.kind === 'ready' ? state.rows : [];
+  const members = state.kind === 'ready' ? state.members : [];
   const roleCounts: Record<MemberRole, number> = { owner: 0, admin: 0, member: 0, unknown: 0 };
   const matching = members.filter((member) => {
     const searchText = normalizeMemberSearch([member.email, memberRoleLabel(member.role), member.role].join(' '));
     return terms.every((term) => searchText.includes(term));
   });
   for (const member of matching) roleCounts[memberRoleKey(member.role)] += 1;
-  const visibleMembers = roleFilter === 'all' ? matching : matching.filter((member) => memberRoleKey(member.role) === roleFilter);
+  const visibleMembers = sortMemberRows(roleFilter === 'all' ? matching : matching.filter((member) => memberRoleKey(member.role) === roleFilter),order);
 
   const gate = useRef(createMutationGate());
   const [removing, setRemoving] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ kind: 'success' | 'error'; message: string } | null>(null);
 
-  async function removeMember(userIdToRemove: string, label: string) {
-    if (gate.current.busy) return;
-    if (!window.confirm(`Remover ${label} do grupo? (Pode gerar pedido de aprovação)`)) return;
-    const reason = window.prompt('Motivo (opcional):');
-    if (reason === null) return;
+  const modal=useRef<HTMLDialogElement>(null);
+  const heading=useRef<HTMLHeadingElement>(null);
+  const opener=useRef<HTMLButtonElement>(null);
+  const returnedFromRequest=useRef(false);
+  const [target,setTarget]=useState<{id:string;label:string}|null>(null);
+  const [reason,setReason]=useState('');
+  useEffect(()=>{
+    if(target && !modal.current?.open) modal.current?.showModal();
+  },[target]);
+  async function removeMember(event:FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if(gate.current.busy||!target||!viewerId||isMemberSelf(target.id,viewerId)) return;
+    const userIdToRemove=target.id;
     const finish = gate.current.begin();
     if (!finish) return;
     setRemoving(userIdToRemove);
@@ -71,7 +95,7 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
       const res = await fetch(`/api/groups/${divvyId}/members/remove`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ userIdToRemove, reason }),
+        body: JSON.stringify({ userIdToRemove, reason:reason.trim() }),
       });
       const receipt = await readMemberRemoval(res);
       if (receipt === 'requested') {
@@ -86,6 +110,8 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
     } catch {
       setNotice({ kind: 'error', message: 'Não foi possível confirmar a remoção. Confira a lista e as solicitações antes de tentar novamente.' });
     } finally {
+      returnedFromRequest.current=true;
+      modal.current?.close();
       reload();
       finish();
       setRemoving(null);
@@ -95,7 +121,7 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
   return (
     <div className="border rounded p-4 space-y-3">
       <div className="flex items-center justify-between">
-        <h2 className="text-lg font-semibold">Membros</h2>
+        <h2 ref={heading} tabIndex={-1} className="text-lg font-semibold">Membros</h2>
         <button className="border rounded px-3 py-1" type="button" onClick={reload} disabled={state.kind === 'loading' || removing !== null}>
           Recarregar
         </button>
@@ -137,6 +163,14 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
                   ))}
                 </select>
               </div>
+              <label className="block text-sm font-medium">Ordenar membros
+                <select value={order} onChange={event=>setOrder(event.currentTarget.value as MemberOrder)}
+                  className="mt-1 block w-full rounded border bg-transparent px-3 py-1 sm:w-auto">
+                  <option value="default">Ordem da lista</option>
+                  <option value="email">E-mail (A–Z)</option>
+                  <option value="recent">Entradas mais recentes</option>
+                </select>
+              </label>
             </div>
           )}
           <p id={`${searchId}-count`} role="status" className="text-sm opacity-70">
@@ -144,27 +178,58 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
               ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
               : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
           </p>
-          {visibleMembers.map((m) => (
-            <div key={m.id} className="border rounded p-3 flex items-center justify-between gap-3">
+          {visibleMembers.map((m) => {
+            const self=isMemberSelf(m.userid,viewerId);
+            const joined=joinedLabel(m.joinedat);
+            return (
+            <div key={m.id} className="border rounded p-3 flex flex-wrap items-center justify-between gap-3">
               <div className="min-w-0">
-                <div className="font-medium truncate">{m.email || 'Membro sem e-mail cadastrado'}</div>
+                <div className="break-all font-medium">{m.email || 'Membro sem e-mail cadastrado'}
+                  {self && <span className="ml-2 rounded bg-gray-100 px-2 py-1 text-xs text-gray-800">Você</span>}
+                </div>
                 <div className="text-xs opacity-70">
                   Função: <b>{memberRoleLabel(m.role)}</b>
+                  {joined && <span> · No grupo desde {joined}</span>}
                 </div>
               </div>
 
-              <button className="border rounded px-3 py-1" type="button" disabled={removing !== null}
+              {viewerId && !self && <button className="border rounded px-3 py-1" type="button" disabled={removing !== null}
                 aria-label={`Remover ${m.email || 'membro sem e-mail'}`}
-                onClick={() => removeMember(m.userid, m.email || 'este membro')}>
+                onClick={event=>{
+                  opener.current=event.currentTarget;
+                  returnedFromRequest.current=false;
+                  if (target?.id!==m.userid) setReason('');
+                  setTarget({id:m.userid,label:m.email||'Membro sem e-mail cadastrado'});
+                }}>
                 {removing === m.userid ? 'Processando…' : 'Remover'}
-              </button>
+              </button>}
             </div>
-          ))}
+            );
+          })}
           {members.length === 0
             ? <p className="opacity-70">Nenhum membro no grupo.</p>
             : visibleMembers.length === 0 && <p className="opacity-70">Nenhum membro corresponde aos filtros.</p>}
         </div>
       )}
+      <dialog ref={modal} className="m-auto w-[min(92%,28rem)] rounded-lg border bg-white p-5 text-gray-900 backdrop:bg-black/50"
+        aria-labelledby={searchId+'-remove-title'} aria-describedby={searchId+'-remove-help'}
+        onCancel={event=>{if(gate.current.busy)event.preventDefault();}}
+        onClose={()=>{if(returnedFromRequest.current) heading.current?.focus(); else opener.current?.focus();}}>
+        <form className="space-y-3" onSubmit={event=>void removeMember(event)}>
+          <h3 id={searchId+'-remove-title'} className="font-semibold">Revisar remoção</h3>
+          <p id={searchId+'-remove-help'} className="break-words text-sm">Participante: <strong>{target?.label}</strong>. A remoção pode precisar de aprovação.</p>
+          <label className="block text-sm font-medium">Motivo (opcional)
+            <textarea className="mt-1 block w-full rounded border p-2" rows={3} value={reason}
+              disabled={removing!==null} onChange={event=>setReason(event.currentTarget.value)} />
+          </label>
+          <div className="flex flex-wrap justify-end gap-2">
+            <button type="button" autoFocus disabled={removing!==null} className="rounded border px-3 py-2" onClick={()=>modal.current?.close()}>Voltar sem remover</button>
+            <button type="submit" disabled={!target || removing!==null} className="rounded bg-red-700 px-3 py-2 font-medium text-white disabled:opacity-60">
+              {removing!==null ? 'Processando…' : 'Confirmar remoção'}
+            </button>
+          </div>
+        </form>
+      </dialog>
     </div>
   );
 }

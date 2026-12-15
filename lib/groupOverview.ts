@@ -1,7 +1,7 @@
 type GroupRecord = Record<string, unknown>;
 
 export type GroupOverview<T> =
-  | { kind: 'ready'; group: GroupRecord; members: T[]; canClose?: true; canEditFixed?: true }
+  | { kind: 'ready'; group: GroupRecord; members: T[]; userId?: string; canClose?: true; canEditFixed?: true }
   | { kind: 'signed-out' | 'unavailable' | 'error' };
 
 export async function readGroupOverview<T>(id: string, signal: AbortSignal): Promise<GroupOverview<T> | undefined> {
@@ -19,6 +19,7 @@ export async function readGroupOverview<T>(id: string, signal: AbortSignal): Pro
       return { kind: 'error' };
     }
     return { kind: 'ready', group, members: body.members,
+      ...(typeof body.userId==='string' && body.userId.trim() ? {userId:body.userId.trim()} : {}),
       ...(body.canClose===true && group.isarchived!==true ? {canClose:true as const} : {}),
       ...(body.canEditFixed===true && typeof group.is_fixed==='boolean' && group.isarchived!==true ? {canEditFixed:true as const} : {}),
     };
