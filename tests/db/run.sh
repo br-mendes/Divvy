@@ -32,3 +32,5 @@ bash tests/db/retire-legacy-settlements.sh
 bash tests/db/retire-user-balances.sh
 
 bash tests/db/retire-legacy-recurrence.sh
+
+bash tests/db/retire-legacy-transactions.sh
