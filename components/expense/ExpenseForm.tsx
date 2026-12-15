@@ -4,6 +4,7 @@ import { prepareSplits, hundredths, byPercentage } from '@/lib/splits';
 import React, { useState, useEffect, useId } from 'react';
 import { localDateISO } from '@/lib/groupPeriod';
 import { expenseWriteResult } from '@/lib/expenseWriteResult';
+import { expenseAmountDecimal, formatExpenseAmount, parseExpenseAmount } from '@/lib/expenseAmountInput';
 
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '../ui/Button';
@@ -41,11 +42,12 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const [loading, setLoading] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [uncertain, setUncertain] = useState(false);
-  const amountValue = amount ? parseInt(amount, 10) / 100 : 0;
+  const amountCents = parseExpenseAmount(amount);
+  const invalidAmount = amount.trim() !== '' && !amountCents;
 
   const [ready, setReady] = useState(!initialData);
   const allocation = React.useMemo(() => {
-    const cents = hundredths(amountValue);
+    const cents = amountCents;
     if (!cents) return null;
     if (splitType === 'percentage') {
       return byPercentage(cents, Object.fromEntries(members.map(m => [m.userid, manualPercentages[m.userid] || '0'])));
@@ -56,14 +58,15 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
     return prepareSplits(cents, { splits: members.map(m => ({
       userid: m.userid, amount_cents: hundredths(manualAmounts[m.userid] || '0'),
     })).filter(row => row.amount_cents !== 0) });
-  }, [amountValue, splitType, members, manualPercentages, selectedParticipants, manualAmounts]);
-  const preview = new Map(allocation?.map(r => [r.userid, r.amount_cents / 100]));
+  }, [amountCents, splitType, members, manualPercentages, selectedParticipants, manualAmounts]);
+  const preview = new Map(allocation?.map(r => [r.userid, r.amount_cents]));
 
   // Load Initial Data for Editing
   useEffect(() => {
     if (initialData) {
       setDescription(initialData.description);
-      setAmount(Math.round(initialData.amount * 100).toString());
+      const cents = hundredths(initialData.amount);
+      setAmount(cents === null ? '' : expenseAmountDecimal(cents).replace('.', ','));
       setCategory(initialData.category);
       setDate(initialData.date.split('T')[0]);
       setPayerId(initialData.paidbyuserid);
@@ -80,7 +83,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
           throw new Error('Confira a divisão e os participantes antes de editar.');
         }
         setSelectedParticipants(new Set(rows.map(row => row.userid)));
-        setManualAmounts(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents / 100).toFixed(2)])));
+        setManualAmounts(Object.fromEntries(rows.map(row => [row.userid, expenseAmountDecimal(row.amount_cents)])));
         setManualPercentages(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents / initialData.amount).toFixed(2)])));
         setSplitType('exact');
         setReady(true);
@@ -101,15 +104,16 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
     return m.userprofiles?.displayname || m.userprofiles?.fullname || m.email?.split('@')[0] || 'Membro';
   };
 
-  const formatMoney = (val: number) => new Intl.NumberFormat('pt-BR', { style: 'currency', currency: 'BRL' }).format(val);
-
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (submissionGate.busy || uncertain || !ready) return;
     setSaveError('');
-    const val = amountValue;
-    
-    if (!Number.isFinite(val) || val <= 0 || !description.trim() || !payerId || !date) {
+    if (!amountCents) {
+      setSaveError('Informe um valor maior que zero em reais, com até duas casas decimais.');
+      return;
+    }
+
+    if (!description.trim() || !payerId || !date) {
         setSaveError("Preencha os campos obrigatórios.");
         return;
     }
@@ -143,7 +147,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
           body: JSON.stringify({
               divvyId,
               paidByUserId: payerId,
-              amount: val,
+              amount: expenseAmountDecimal(amountCents),
               category,
               description,
               date,
@@ -180,16 +184,20 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
          <div>
           <Input
             id={`${formId}-amount`}
-            label="Valor (somente números) *"
+            label="Valor (R$) *"
             type="text"
-            inputMode="numeric"
+            inputMode="decimal"
             value={amount}
-            onChange={e => setAmount(e.target.value.replace(/\D/g, ''))}
+            onChange={e => setAmount(e.target.value)}
+            aria-describedby={`${formId}-amount-help`}
+            aria-invalid={invalidAmount || undefined}
             required
-            placeholder="Ex: 15000 = R$ 150,00"
+            placeholder="Ex.: 150,00"
           />
-          <p className="mt-1 text-xs text-gray-500">
-            {amount ? `Total: ${formatMoney(amountValue)}` : 'Digite apenas números, sem vírgula ou ponto.'}
+          <p id={`${formId}-amount-help`} className={`mt-1 text-xs ${invalidAmount ? 'text-red-700' : 'text-gray-500'}`}>
+            {invalidAmount ? 'Use um valor positivo, como 150,00 ou 1.234,56.' : amountCents
+              ? `Total: ${formatExpenseAmount(amountCents)}`
+              : 'Digite em reais. Por exemplo, 150 significa R$ 150,00.'}
           </p>
          </div>
          
@@ -273,7 +281,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                      {splitType === 'equal' && (
                          <span className="text-xs font-mono text-gray-500">
                              {selectedParticipants.has(m.userid)
-                                ? formatMoney(preview.get(m.userid) ?? 0)
+                                ? (preview.has(m.userid) ? formatExpenseAmount(preview.get(m.userid)!) : '—')
                                 : '-'}
                          </span>
                      )}
@@ -292,7 +300,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
                      {splitType === 'percentage' && (
                          <div className="flex items-center gap-2">
                              <span className="text-xs text-gray-400 font-mono">
-                                 {preview.has(m.userid) ? formatMoney(preview.get(m.userid)!) : '—'}
+                                 {preview.has(m.userid) ? formatExpenseAmount(preview.get(m.userid)!) : '—'}
                              </span>
                              <div className="relative">
                                 <input 

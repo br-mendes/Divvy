@@ -5,10 +5,9 @@ import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanel
 import { settlementMoney } from '@/lib/settlement';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
-type State='pending'|'confirmed'|'rejected'|'withdrawn';
+import { readSettlementListing, type SettlementState as State } from '@/lib/settlementListing';
 type Member={userid:string;email:string|null};
-type Report={id:string;from_user_id:string;to_user_id:string;amount_cents:number;paid_on:string;status:State};
-type Listing={records:Report[];nextCursor:string|null;currentUser:string;today:string};
+
 const statusLabel:Record<State,string>={pending:'Aguardando confirmação',confirmed:'Confirmado',rejected:'Recusado',withdrawn:'Cancelado por quem pagou'};
 const dateLabel=(s:string)=>s.split('-').reverse().join('/');
 const button='rounded border border-gray-300 px-3 py-2 text-sm font-medium text-gray-900 disabled:opacity-50';
@@ -16,7 +15,7 @@ const field='w-full rounded border border-gray-300 bg-white px-3 py-2 text-gray-
 
 export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:string;members:Member[];archived:boolean}) {
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
-  const [data,setData]=useState<Listing|null>(null);
+  const [data,setData]=useState<ReturnType<typeof readSettlementListing>>(null);
   const [error,setError]=useState('');
   const [historyError,setHistoryError]=useState('');
   const [loading,setLoading]=useState(true);
@@ -40,10 +39,13 @@ export function SettlementPaymentsPanel({divvyId,members,archived}:{divvyId:stri
     const after=pages[pages.length-1];
     if(after)params.set('after',after);
     fetch(endpoint+'?'+params,{cache:'no-store',signal:controller.signal}).then(async r=>{
-      const json=await r.json();
+      const json=await r.json().catch(()=>null);
       if(controller.signal.aborted)return;
-      if(!r.ok||!Array.isArray(json.records))throw new Error(json.message||'Não foi possível carregar os acertos.');
-      setData(json as Listing);
+      if(!r.ok)throw new Error(typeof json?.message==='string'&&json.message.trim()
+        ?json.message:'Não foi possível carregar os acertos.');
+      const listing=readSettlementListing(json);
+      if(!listing)throw new Error('O histórico de acertos veio incompleto.');
+      setData(listing);
     }).catch(e=>{if(!controller.signal.aborted)setHistoryError(e instanceof Error?e.message:'Falha ao consultar acertos.');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();

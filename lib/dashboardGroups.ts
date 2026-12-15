@@ -5,6 +5,7 @@ export type DashboardGroup = {
   description?: string | null;
   createdat?: string | null;
   created_at?: string | null;
+  isarchived?: boolean | null;
   members_count?: number | null;
 };
 type DashboardGroupsResult =
@@ -13,9 +14,10 @@ type DashboardGroupsResult =
 
 function isDashboardGroup(value: unknown): value is DashboardGroup {
   if (!value || typeof value !== 'object') return false;
-  const { id, name, type, description, createdat, created_at, members_count } = value as Record<string, unknown>;
+  const { id, name, type, description, createdat, created_at, members_count, isarchived } = value as Record<string, unknown>;
   return typeof id === 'string' && id.length > 0 && typeof name === 'string'
     && [type, description, createdat, created_at].every(field => field == null || typeof field === 'string')
+    && (isarchived == null || typeof isarchived === 'boolean')
     && (members_count == null || typeof members_count === 'number');
 }
 
