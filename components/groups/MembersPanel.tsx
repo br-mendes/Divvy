@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { createMutationGate } from '@/lib/mutationGate';
 import { readMemberRemoval, verifyMemberGone } from '@/lib/memberRemoval';
 import { useCollectionRead } from './useCollectionRead';
@@ -13,8 +13,31 @@ type Member = {
   joinedat: string | null;
 };
 
+function memberRoleLabel(role: string) {
+  switch (role?.trim().toLowerCase()) {
+    case 'owner': return 'Responsável';
+    case 'admin': return 'Administrador';
+    case 'member': return 'Membro';
+    default: return 'Não informada';
+  }
+}
+
+function normalizeMemberSearch(value: string) {
+  return value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().trim();
+}
+
 export function MembersPanel({ divvyId }: { divvyId: string }) {
   const { state, reload } = useCollectionRead<Member>(`/api/groups/${divvyId}`, 'members');
+
+  const searchId = useId();
+  const [search, setSearch] = useState({ divvyId, value: '' });
+  const query = search.divvyId === divvyId ? search.value : '';
+  const terms = normalizeMemberSearch(query).split(/\s+/).filter(Boolean);
+  const members = state.kind === 'ready' ? state.rows : [];
+  const visibleMembers = terms.length ? members.filter((member) => {
+    const searchText = normalizeMemberSearch([member.email, memberRoleLabel(member.role), member.role].join(' '));
+    return terms.every((term) => searchText.includes(term));
+  }) : members;
 
   const gate = useRef(createMutationGate());
   const [removing, setRemoving] = useState<string | null>(null);
@@ -69,13 +92,35 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
       ) : state.kind !== 'ready' ? (
         <p role="alert">Não foi possível carregar os membros. Clique em Recarregar.</p>
       ) : (
-        <div className="space-y-2">
-          {state.rows.map((m) => (
+        <div className="space-y-3">
+          {members.length > 0 && (
+            <div className="space-y-1">
+              <label className="block text-sm font-medium" htmlFor={searchId}>Buscar membros</label>
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  id={searchId}
+                  type="search"
+                  value={query}
+                  onChange={(event) => setSearch({ divvyId, value: event.target.value })}
+                  placeholder="E-mail ou função"
+                  className="min-w-0 flex-1 rounded border bg-transparent px-3 py-1"
+                  aria-describedby={`${searchId}-count`}
+                />
+                {query && <button type="button" className="rounded border px-3 py-1" onClick={() => setSearch({ divvyId, value: '' })}>Limpar busca</button>}
+              </div>
+            </div>
+          )}
+          <p id={`${searchId}-count`} role="status" className="text-sm opacity-70">
+            {terms.length
+              ? `${visibleMembers.length} de ${members.length} ${members.length === 1 ? 'membro' : 'membros'}`
+              : `${members.length} ${members.length === 1 ? 'membro' : 'membros'}`}
+          </p>
+          {visibleMembers.map((m) => (
             <div key={m.id} className="border rounded p-3 flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="font-medium truncate">{m.email || 'Membro sem e-mail cadastrado'}</div>
                 <div className="text-xs opacity-70">
-                  Função: <b>{m.role === 'owner' ? 'Responsável' : m.role === 'admin' ? 'Administrador' : m.role === 'member' ? 'Membro' : m.role}</b>
+                  Função: <b>{memberRoleLabel(m.role)}</b>
                 </div>
               </div>
 
@@ -86,7 +131,9 @@ export function MembersPanel({ divvyId }: { divvyId: string }) {
               </button>
             </div>
           ))}
-          {state.rows.length === 0 && <p className="opacity-70">Nenhum membro encontrado.</p>}
+          {members.length === 0
+            ? <p className="opacity-70">Nenhum membro no grupo.</p>
+            : visibleMembers.length === 0 && <p className="opacity-70">Nenhum membro corresponde à busca.</p>}
         </div>
       )}
     </div>

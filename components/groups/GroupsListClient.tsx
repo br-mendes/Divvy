@@ -4,12 +4,14 @@ import Link from 'next/link';
 import * as React from 'react';
 
 import { readDashboardGroups, type DashboardGroup } from '@/lib/dashboardGroups';
+import { paginateGroups } from '@/lib/groupPagination';
 import { filterGroupStatus, searchGroups, type GroupStatus } from '@/lib/groupSearch';
 
 export default function GroupsListClient() {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<'unauthenticated' | 'unavailable' | null>(null);
   const [groups, setGroups] = React.useState<DashboardGroup[]>([]);
+  const [requestedPage, setPage] = React.useState(1);
   const [query, setQuery] = React.useState('');
   const [status, setStatus] = React.useState<GroupStatus>('all');
   const [attempt, retry] = React.useReducer((n: number) => n + 1, 0);
@@ -37,6 +39,7 @@ export default function GroupsListClient() {
 
   const visible = React.useMemo(() => searchGroups(filterGroupStatus(groups, status), query), [groups, query, status]);
   const hasFilters = Boolean(query.trim()) || status !== 'all';
+  const { page, pageCount, total, start, end, rows } = paginateGroups(visible, requestedPage);
 
   if (loading) {
     return <div role="status" className="rounded-lg border border-gray-200 bg-white p-6 text-gray-600">Carregando grupos…</div>;
@@ -80,30 +83,31 @@ export default function GroupsListClient() {
           type="search"
           className="mt-1 block w-full rounded-md border px-3 py-2"
           value={query}
-          onChange={event => setQuery(event.target.value)}
+          onChange={event => { setPage(1); setQuery(event.target.value); }}
           placeholder="Nome ou descrição"
         />
       </label>
       <label className="block text-sm font-medium">
         Status do grupo
         <select className="mt-1 block w-full rounded-md border bg-white px-3 py-2"
-          value={status} onChange={event => setStatus(event.target.value as GroupStatus)}>
+          value={status} onChange={event => { setPage(1); setStatus(event.target.value as GroupStatus); }}>
           <option value="all">Todos</option>
           <option value="active">Ativos</option>
           <option value="archived">Arquivados</option>
         </select>
       </label>
       </div>
-      {hasFilters && <p role="status" className="text-sm text-gray-600">
-        {visible.length === 0 ? 'Nenhum grupo corresponde aos filtros.' :
-          visible.length === 1 ? '1 grupo encontrado.' : `${visible.length} grupos encontrados.`}
-      </p>}
+      <p role="status" className="text-sm text-gray-600">
+        {total === 0 ? 'Nenhum grupo corresponde aos filtros.' :
+          `Mostrando ${start} a ${end} de ${total} ${total === 1 ? 'grupo encontrado' : 'grupos encontrados'}.`}
+      </p>
       {hasFilters && <button type="button" className="rounded-md border px-3 py-2" onClick={() => {
+        setPage(1);
         setQuery('');
         setStatus('all');
       }}>Limpar filtros</button>}
       <div className="grid gap-4 md:grid-cols-2">
-      {visible.map((g) => (
+      {rows.map((g) => (
         <Link
           key={g.id}
           href={`/groups/${g.id}`}
@@ -129,6 +133,13 @@ export default function GroupsListClient() {
         </Link>
       ))}
       </div>
+      {pageCount > 1 && <nav aria-label="Paginação de grupos" className="flex flex-wrap items-center gap-3">
+        <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === 1}
+          onClick={() => setPage(page - 1)}>Anterior</button>
+        <span>Página {page} de {pageCount}</span>
+        <button type="button" className="rounded border px-3 py-2 disabled:opacity-50" disabled={page === pageCount}
+          onClick={() => setPage(page + 1)}>Próxima</button>
+      </nav>}
     </div>
   );
 }
