@@ -16,6 +16,12 @@ import {
 type AdminTab = 'overview' | 'users' | 'groups' | 'tickets';
 
 export default function AdminPage() {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return <AdminSession key={user?.id ?? 'guest'} />;
+}
+
+function AdminSession() {
   const { user, session, loading } = useAuth();
   const router = useRouter();
 
@@ -29,6 +35,7 @@ export default function AdminPage() {
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
+  const [dataError, setDataError] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [groupSearch, setGroupSearch] = useState('');
 
@@ -39,9 +46,12 @@ export default function AdminPage() {
     };
   }, [session]);
 
+  const request = React.useRef(0);
   const fetchData = useCallback(async (tab: AdminTab) => {
     if (!session?.access_token) return;
 
+    const current = ++request.current;
+    setDataError('');
     setLoadingData(true);
     try {
       if (tab === 'overview') {
@@ -66,10 +76,9 @@ export default function AdminPage() {
         setTickets(data || []);
       }
     } catch (e: any) {
-      console.error(e);
-      toast.error(e.message || 'Erro ao carregar dados');
+      if (current === request.current) setDataError('Não foi possível consultar esta seção. Os dados estão indisponíveis.');
     } finally {
-      setLoadingData(false);
+      if (current === request.current) setLoadingData(false);
     }
   }, [session, getHeaders]);
 
@@ -81,11 +90,6 @@ export default function AdminPage() {
           return;
         }
 
-        if (user.email === 'falecomdivvy@gmail.com') {
-          setIsAdmin(true);
-          setCheckingPermission(false);
-          return;
-        }
 
         try {
           const { data, error } = await supabase
@@ -117,22 +121,6 @@ export default function AdminPage() {
       fetchData(activeTab);
     }
   }, [activeTab, isAdmin, checkingPermission, fetchData]);
-
-  const handleResolveTicket = async (id: string) => {
-    if (!confirm('Marcar este ticket como resolvido e excluir?')) return;
-    try {
-      const res = await fetch(`/api/admin/tickets/${id}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-      });
-      if (!res.ok) throw new Error('Falha ao resolver');
-
-      toast.success('Ticket resolvido');
-      setTickets(tickets.filter(t => t.id !== id));
-    } catch (e: any) {
-      toast.error(e.message);
-    }
-  };
 
   const handleToggleUserStatus = async (userId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
@@ -240,12 +228,18 @@ export default function AdminPage() {
           </div>
 
           <div className="animate-fade-in-up">
+            {dataError ? (
+              <div role="alert">
+                <p>{dataError}</p>
+                <button type="button" onClick={() => fetchData(activeTab)}>Tentar novamente</button>
+              </div>
+            ) : <>
             {activeTab === 'overview' && (
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between relative overflow-hidden group">
                   <div className="relative z-10">
                     <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Usuários Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers || 0)}</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Users size={32} />
@@ -255,7 +249,7 @@ export default function AdminPage() {
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies || 0)}</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />
@@ -265,7 +259,7 @@ export default function AdminPage() {
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
                     <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Ativos</p>
-                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups || 0)}</p>
+                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />
@@ -438,9 +432,7 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Button variant="outline" onClick={() => handleResolveTicket(ticket.id)}>
-                          <Check size={16} className="mr-2" /> Resolver
-                        </Button>
+                        <span className="text-sm">Resolução indisponível</span>
                         <a href={`mailto:${ticket.email}`} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 text-white text-sm">
                           <Mail size={16} /> Responder
                         </a>
@@ -451,6 +443,7 @@ export default function AdminPage() {
               </div>
             )}
 
+            </>}
           </div>
         </div>
       </div>

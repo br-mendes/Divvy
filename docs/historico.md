@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 17/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -581,3 +581,19 @@ a exclusão da conta. No caminho alternativo, a remoção explícita e
 o evento mínimo são atômicos, e a conta excluída leva consigo
 os métodos e eventos antigos. O ensaio não reproduz autenticação
 ou concorrência real, não cria um endpoint e não instala retenção nova.
+
+## 17/12/2026 — Administração e respostas simuladas (em revisão)
+
+Base de homologação de371ad, PR #161. As rotas de estatísticas, usuários,
+grupos, situação de usuário e resolução de chamado devolviam sucesso sem
+executar a operação. A revisão passa a responder 501 sem cache e sem depender
+de credenciais. A tela informa indisponibilidade, mantém a consulta de chamados
+e retira a ação que simulava resolução por exclusão. Remove a exceção por e-mail
+e reinicia o estado visual ao trocar de conta. A checagem visual do perfil não
+substitui autorização no servidor. A implementação dos serviços, MFA, perfis e
+auditoria permanece pendente. Sem migração, serviço pago ou publicação.
+
+Teste local em Node 24 com tests/admin-unavailable.test.mjs, seis casos aprovados.
+Validar também a integração no workflow do PR e a troca de contas em homologação.
+Para reverter, reverter o commit após verificar que a versão de destino não
+reintroduz confirmações falsas. Manter as operações suspensas se necessário.
