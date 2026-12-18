@@ -38,3 +38,12 @@ test('Painel evita exceções por identidade e resolução fictícia', () => {
   assert.match(page, /<AdminMfa onVerified=\{recheck\}/);
   assert.match(page, /role="alert"/);
 });
+
+test('Painel protege as três listas de respostas antigas e anuncia a seção selecionada', () => {
+  const page = readFileSync('app/admin/page.tsx', 'utf8');
+  for (const setter of ['setUsersList', 'setGroupsList', 'setTickets']) {
+    assert.ok(page.includes('if (current === request.current) ' + setter + '('), setter);
+  }
+  assert.ok(page.includes('aria-pressed={activeTab === tab.id}'));
+  assert.ok(page.includes('Nenhum chamado encontrado.'));
+});
