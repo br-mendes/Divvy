@@ -26,13 +26,23 @@ test('classifies documented known codes but never echoes provider messages', () 
   assert.equal(recoveryUpdateIssue(new Error('transient error')),'unknown');
 });
 
-test('only acknowledged password saves receive a success step; help sends no link', () => {
+test('only acknowledged password saves receive a success step; recovery uses the fixed production destination', () => {
   const update = readFileSync(new URL('../app/auth/update-password/page.tsx',import.meta.url),'utf8');
   const help = readFileSync(new URL('../app/auth/reset/page.tsx',import.meta.url),'utf8');
   assert.match(update,/if \(!data\.user\)[^\n]+[\s\S]*setPassword\(''\);[\s\S]*setConfirmation\(''\);[\s\S]*setGate\('saved'\)/);
   assert.match(update,/gate === 'saved'[\s\S]*Senha atualizada/);
   assert.doesNotMatch(update,/router\.(replace|push)|error\.message/);
-  assert.match(help,/não solicita nem envia links de recuperação/);
-  assert.match(help,/href="\/support"/);
-  assert.doesNotMatch(help,/resetPasswordForEmail|onSubmit/);
+  assert.match(help,/onSubmit=\{submit\}/);
+  assert.ok(help.includes('supabase.auth.resetPasswordForEmail(email,'));
+  assert.ok(help.includes("redirectTo: 'https://divvyapp.online/auth/update-password'"));
+  assert.match(help,/Se houver uma conta elegível/);
+  assert.doesNotMatch(help,/error\.message|SERVICE_ROLE|RESEND_API_KEY/);
+});
+
+test('only authorized invitations reach the provider and acceptance requires an id', () => {
+  const api = readFileSync(new URL('../app/api/invite/send/route.ts',import.meta.url),'utf8');
+  assert.match(api,/db\.rpc\('divvy_invite'[\s\S]*if \(error \|\| !uuid\(data\)\) return[\s\S]*client\.emails\.send/);
+  assert.ok(api.includes("from: 'DivvyApp <noreply@divvyapp.online>'"));
+  assert.ok(api.includes('https://divvyapp.online/invite/'));
+  assert.ok(api.includes('emailAccepted = !sent.error && Boolean(sent.data?.id)'));
 });
