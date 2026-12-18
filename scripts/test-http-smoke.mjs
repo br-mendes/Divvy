@@ -129,6 +129,23 @@ try {
   assert.match(adminStats.headers.get('cache-control') ?? '', /no-store/);
   assert.equal(typeof (await adminStats.json()).error, 'string');
 
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    for (const path of ['groups', 'users', 'users/123/status', 'tickets/123', 'stats']) {
+      if (path === 'stats' && method === 'GET') continue; // Verified above with the anonymous session.
+      const url = '/api/admin/' + path;
+      const response = await fetch(base + url, { method, redirect: 'manual', signal: AbortSignal.timeout(5000) });
+      assert.equal(response.status, path === 'stats' ? 405 : 501, method + ' ' + url);
+      if (path === 'stats') {
+        await response.text();
+        continue;
+      }
+      assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+      assert.deepEqual(await response.json(), {
+        ok: false, code: 'ADMIN_NOT_IMPLEMENTED', error: 'Operação administrativa indisponível.',
+      });
+    }
+  }
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);
