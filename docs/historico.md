@@ -4,6 +4,18 @@
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
+## 18/12/2026 — Contrato HTTP administrativo (01.1)
+
+Base a972c12. A suíte local de duas especificações passou em 57 testes com Supabase simulado. As quatro rotas suspensas devem devolver 501 nos cinco métodos. Estatísticas exige autenticação no GET (401 anônimo) e rejeita os quatro demais métodos com 405. O teste HTTP usa o Next local do CI. A cobertura medida nos cinco módulos não se estende ao aplicativo inteiro.
+
+Sem mudança de comportamento em produção, banco ou plano. Se houver incompatibilidade, revisar a expectativa contra o contrato antes de integrar. Para desfazer, reverter apenas os testes e este registro.
+
+## 18/12/2026 — Arquivamento dos fluxos manuais de integração
+
+Na branch do PR #164, integrate-open-prs-no-gh.yml e integrate-open-prs.yml receberam o sufixo .disabled. O primeiro falhava na leitura do YAML na linha 67. Ambos previam reunir PRs em bloco e forçar o envio para integrate/all-prs por padrão. O conteúdo ficou preservado para consulta. Os fluxos Divvy checks e GitHub Pages permanecem inalterados.
+
+A integração segue por revisão individual e aprovação do SHA. Nenhuma migração ou cobrança. Para recuperar o conteúdo, consultar os arquivos arquivados. Antes de reativar qualquer automação, revisar o destino, eliminar o envio forçado e interromper em conflitos.
+
 ## Ambientes e responsabilidades
 
 | Serviço | Uso no Divvy |
