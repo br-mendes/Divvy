@@ -45,22 +45,13 @@ export async function middleware(req: NextRequest) {
     return redirect(redirectUrl);
   }
 
-  // Sessões ativas entram na página canônica de grupos.
+  // A tela de /admin consulta a API antes de exibir dados, inclusive no primeiro cadastro de MFA.
   if (user && isAuthRoute) {
-    return redirect(new URL('/groups', req.url));
-  }
-
-  // admin guard
-  if (user && path.startsWith('/admin')) {
-    const { data: admin } = await supabase
-      .from('admin_users')
-      .select('id')
-      .or(`id.eq.${user.id},email.eq.${user.email}`)
-      .maybeSingle();
-
-    if (!admin) {
-      return redirect(new URL('/', req.url));
+    const destination = req.nextUrl.searchParams.get('redirect') || req.nextUrl.searchParams.get('next');
+    if (destination === '/admin' || destination === '/admin/') {
+      return redirect(new URL('/admin', req.url));
     }
+    return redirect(new URL('/groups', req.url));
   }
 
   return res;

@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 17/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 18/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -665,3 +665,23 @@ da revisão. Testes locais em Node 24, com Supabase simulado:
 ```sh
 node --test --experimental-test-coverage --test-coverage-include='app/api/admin/stats/route.ts' --test-coverage-include='scripts/admin-provision.mjs' --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/admin*.test.mjs
 ```
+
+## 18/12/2026 — Entrada administrativa após o PR 162
+
+O PR 162 foi integrado em cb421c81 e a Vercel confirmou os dois domínios.
+Na sequência, o teste da volta do login identificou que o middleware fazia
+uma consulta a uma tabela ausente, admin_users, e redirecionava para a capa
+antes da etapa de MFA. A entrada autenticada em /auth/login também perdia
+o destino administrativo.
+
+Mantida a exigência de sessão. Somente o destino administrativo exato
+substitui /groups no retorno de uma sessão existente. A tela de /admin
+não monta o painel antes da resposta autorizada de /api/admin/stats.
+A API mantém as validações de perfil, MFA e papel. Não conceder permissões
+pelo middleware. O retorno de Google e senha já preserva o destino.
+
+Dois casos falharam na versão anterior com serviços simulados e passaram
+após a correção. Rodar node --test tests/admin*.test.mjs e verificar
+também em sessão real as etapas de cadastro e liberação, além da recusa
+para conta comum. Sem alterações de banco ou custo adicional.
+Reversão pelo commit desta entrega restaura o bloqueio anterior.
