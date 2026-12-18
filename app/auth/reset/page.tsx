@@ -1,47 +1,33 @@
+'use client';
 import Link from 'next/link';
-
-export const metadata = {
-  title: 'Recuperar senha - Divvy',
-};
+import { useState, type FormEvent } from 'react';
+import { supabase } from '@/lib/supabase';
 
 export default function ResetPasswordPage() {
-  return (
-    <main className="min-h-screen flex items-center justify-center bg-gray-50 px-4">
-      <div className="w-full max-w-md">
-        <div className="bg-white p-8 rounded-lg shadow-sm border border-gray-200">
-          <h1 className="text-xl font-semibold text-gray-900">Recuperar senha</h1>
-          <p className="mt-2 text-sm text-gray-600">Esta página não solicita nem envia links de recuperação.</p>
-          <dl className="mt-4 space-y-3 text-sm text-gray-700">
-            <div>
-              <dt className="font-semibold">Já recebi um link</dt>
-              <dd>Abra o mais recente. Não compartilhe o link ou códigos de acesso.</dd>
-            </div>
-            <div>
-              <dt className="font-semibold">Uso minha conta Google</dt>
-              <dd>Volte ao login e escolha Entrar com Google. A senha do Google não é alterada pelo Divvy.</dd>
-            </div>
-            <div>
-              <dt className="font-semibold">Uso e-mail e senha e não tenho um link</dt>
-              <dd>Consulte o <Link className="font-medium underline" href="/support">suporte do Divvy</Link>.</dd>
-            </div>
-          </dl>
-
-          <div className="mt-6 flex gap-3">
-            <Link
-              href="/auth/login"
-              className="inline-flex items-center justify-center rounded-md bg-black text-white px-4 py-2 text-sm hover:opacity-90"
-            >
-              Ir para login
-            </Link>
-            <Link
-              href="/"
-              className="inline-flex items-center justify-center rounded-md border border-gray-300 px-4 py-2 text-sm text-gray-700 hover:bg-gray-50"
-            >
-              Voltar
-            </Link>
-          </div>
-        </div>
-      </div>
-    </main>
-  );
+  const [state, setState] = useState('idle');
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (state === 'busy' || state === 'sent') return;
+    const email = String(new FormData(event.currentTarget).get('email')).trim();
+    setState('busy');
+    try {
+      const { error } = await supabase.auth.resetPasswordForEmail(email, {
+        redirectTo: 'https://divvyapp.online/auth/update-password'
+      });
+      setState(error ? 'error' : 'sent');
+    } catch { setState('error'); }
+  }
+  return <main className="mx-auto max-w-md p-6">
+    <h1 className="text-xl font-semibold">Recuperar senha</h1>
+    <form onSubmit={submit} className="my-6 space-y-4">
+      <label>E-mail da conta<input required name="email" type="email" autoComplete="email"
+        className="block w-full rounded border p-3 text-gray-900" /></label>
+      <button disabled={state === 'busy' || state === 'sent'} className="rounded bg-purple-700 p-3 text-white disabled:opacity-60">
+        {state === 'busy' ? 'Solicitando…' : 'Enviar link de recuperação'}
+      </button>
+      <p role="status">{state === 'sent' ? 'Se houver uma conta elegível, você receberá um link por e-mail. Abra-o neste navegador.' :
+        state === 'error' ? 'Não foi possível concluir a solicitação. Tente de novo mais tarde.' : ''}</p>
+    </form>
+    <Link href="/auth/login" className="underline">Voltar ao login</Link>
+  </main>;
 }
