@@ -1,6 +1,6 @@
 # Divvy — Histórico de decisões e implementações
 
-**Última revisão em 15/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
+**Última revisão em 17/12/2026.** O site de homologação em modo live usa `integrate/all-prs`. O [PR #138](https://github.com/br-mendes/Divvy/pull/138) foi publicado após aprovação de Bruno, no commit [2d6d63b](https://github.com/br-mendes/Divvy/commit/2d6d63bd7410980ed7678ddd0de6d16ea5f18a96), com as três migrações aplicadas sem excluir dados. As decisões de 12/12 abaixo descrevem aquele momento e não representam pendências atuais.
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
@@ -581,3 +581,87 @@ a exclusão da conta. No caminho alternativo, a remoção explícita e
 o evento mínimo são atômicos, e a conta excluída leva consigo
 os métodos e eventos antigos. O ensaio não reproduz autenticação
 ou concorrência real, não cria um endpoint e não instala retenção nova.
+
+## 17/12/2026 — Administração e respostas simuladas (em revisão)
+
+Base de homologação de371ad, PR #161. As rotas de estatísticas, usuários,
+grupos, situação de usuário e resolução de chamado devolviam sucesso sem
+executar a operação. A revisão passa a responder 501 sem cache e sem depender
+de credenciais. A tela informa indisponibilidade, mantém a consulta de chamados
+e retira a ação que simulava resolução por exclusão. Remove a exceção por e-mail
+e reinicia o estado visual ao trocar de conta. A checagem visual do perfil não
+substitui autorização no servidor. A implementação dos serviços, MFA, perfis e
+auditoria permanece pendente. Sem migração, serviço pago ou publicação.
+
+Teste local em Node 24 com tests/admin-unavailable.test.mjs, seis casos aprovados.
+Validar também a integração no workflow do PR e a troca de contas em homologação.
+Para reverter, reverter o commit após verificar que a versão de destino não
+reintroduz confirmações falsas. Manter as operações suspensas se necessário.
+
+## 17/12/2026 — Estatísticas administrativas • D305, D311, D312
+
+No PR 162, somente GET /api/admin/stats evoluiu de indisponível para consulta.
+As outras quatro rotas continuam com 501. O servidor valida a sessão pelo
+Auth, exige e-mail confirmado, segundo fator (aal2), identidade coincidente,
+app_metadata.divvy_role igual a super_admin e perfil ativo com is_super_admin.
+O papel adicional é uma convenção nova e precisa ser provisionado por um
+responsável autorizado após conferir a titularidade. Não basta o perfil.
+Sem MFA e papel válido, manter a recusa. Sem concessão automática neste PR.
+
+Os indicadores contam perfis, grupos e grupos sem encerramento nem arquivamento.
+As consultas independentes podem refletir instantes diferentes. Verificar em
+homologação a definição de ativo e a consistência com massa conhecida.
+Respostas privadas sem cache. Sessão ausente ou inválida retorna 401, acesso
+negado retorna 403 e falha de dependência retorna 503. O sucesso retorna 200.
+Não há mudança de banco ou de plano.
+
+Em Node 24, 32 testes da rota com fetch isolado e cinco de regressão passaram.
+Cobertura local de linhas, funções e ramos de route.ts em 100% com:
+```sh
+node --test --experimental-test-coverage --test-coverage-include='app/api/admin/stats/route.ts' --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/admin-stats.test.mjs
+```
+O smoke de Next verifica a recusa sem sessão. Ainda validar em prévia com
+sessões reais, troca de conta, MFA, carregamento, erro, foco e telas pequenas.
+Para voltar à contenção, reverter apenas esta revisão no PR, preservando a
+resposta 501 da revisão anterior. Aguardar aprovação do novo SHA.
+
+## 17/12/2026 — Login administrativo com segundo fator e provisionamento (PR 162)
+
+D216, D308, D311. A tela só monta o painel após resposta autorizada do
+servidor para o token atual. O perfil precisa estar ativo, com e-mail
+confirmado e is_super_admin. Antes de liberar dados, exigir aal2 e o
+papel super_admin em app_metadata.divvy_role. Cadastro de TOTP por si
+só não concede o papel. A API continua exigindo autorização a cada leitura.
+Não alterar políticas nem conceder privilégios via cliente.
+
+### Homologação isolada
+1. Em prévia protegida, usar perfil de teste previamente habilitado. Entrar em
+/admin, escolher Cadastrar autenticador, ler o QR exclusivamente no aparelho
+do titular e informar os seis dígitos no próprio Divvy. Não anexar QR ou
+códigos à documentação. Se já houver TOTP, selecionar o fator existente.
+2. Antes do provisionamento, confirmar tela de acesso pendente, sem estatísticas.
+O operador autorizado deve conferir por uma fonte independente o UUID e o
+e-mail exato do titular e se o fator foi registrado por ele. Não confiar
+somente no perfil. Não executar a partir de formulário ou automação pública.
+3. Em terminal protegido Node 24, injetar pelo cofre de segredos
+NEXT_PUBLIC_SUPABASE_URL (origem https do projeto supabase.co sem barra final),
+SUPABASE_SERVICE_ROLE_KEY, DIVVY_ADMIN_ID e DIVVY_ADMIN_EMAIL. Nunca
+colocar chave no navegador, comando, log ou repositório. Executar
+`node scripts/admin-provision.mjs` para prévia sem gravação. Só após autorização
+individual do superadministrador executar `node scripts/admin-provision.mjs --apply`.
+O script confere a conta novamente após gravar. Em falha verificar estado antes de
+tentar novamente. Limpar as variáveis ao terminar.
+4. Verificar novamente ou iniciar nova sessão com MFA. Conferir os três totais
+contra a massa de teste. Repetir com perfil suspenso, usuário comum, código
+inválido e troca de sessão. Validar teclado, leitor de tela e tela estreita.
+5. Para revogar o acesso, o responsável deve retirar apenas divvy_role via
+Admin API e revogar sessões, preservando os demais metadados. Verificar recusa.
+Reverter o código não reverte um papel nem remove o autenticador da conta.
+
+Sem alteração real de conta, plano, banco ou publicação nesta revisão.
+O utilitário é destinado ao provisionamento inicial supervisionado. O painel
+de perfis e auditoria integral continuam no lote 05. Não publicar até aprovação
+da revisão. Testes locais em Node 24, com Supabase simulado:
+```sh
+node --test --experimental-test-coverage --test-coverage-include='app/api/admin/stats/route.ts' --test-coverage-include='scripts/admin-provision.mjs' --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/admin*.test.mjs
+```

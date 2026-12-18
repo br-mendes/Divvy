@@ -124,6 +124,11 @@ try {
     await response.text();
   }
 
+  const adminStats = await request('/api/admin/stats');
+  assert.equal(adminStats.status, 401);
+  assert.match(adminStats.headers.get('cache-control') ?? '', /no-store/);
+  assert.equal(typeof (await adminStats.json()).error, 'string');
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);

@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import AdminMfa from '@/components/admin/AdminMfa';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/Button';
@@ -10,25 +10,90 @@ import toast from 'react-hot-toast';
 import {
   ShieldCheck, Users, Activity, MessageSquare,
   Search, Trash2, LayoutDashboard, Mail,
-  Layers, Ban, Lock, Loader2, Calendar, Clock, Check,
+  Layers, Ban, Lock, Calendar, Clock, Check,
 } from 'lucide-react';
 
 type AdminTab = 'overview' | 'users' | 'groups' | 'tickets';
 
 export default function AdminPage() {
+  const { user, loading } = useAuth();
+  if (loading) return null;
+  return <AdminSession key={user?.id ?? 'guest'} />;
+}
+
+function AdminSession() {
   const { user, session, loading } = useAuth();
-  const router = useRouter();
+  const [retry, setRetry] = useState(0);
+  const [access, setAccess] = useState<{
+    token: string;
+    state: 'mfa' | 'pending' | 'denied' | 'error' | 'ready';
+    stats?: { totalUsers: number; totalDivvies: number; activeGroups: number };
+  } | null>(null);
+  const token = session?.access_token;
 
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    async function verify(value: string) {
+      try {
+        const response = await fetch('/api/admin/stats', {
+          headers: { Authorization: 'Bearer ' + value },
+          cache: 'no-store', signal: controller.signal,
+        });
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.ok) {
+          setAccess({ token: value, state: 'ready', stats: body });
+        } else if (response.status === 403) {
+          setAccess({ token: value, state: body.code === 'MFA_REQUIRED' ? 'mfa'
+            : body.code === 'ROLE_REQUIRED' ? 'pending' : 'denied' });
+        } else {
+          setAccess({ token: value, state: response.status === 401 ? 'denied' : 'error' });
+        }
+      } catch {
+        if (!controller.signal.aborted) setAccess({ token: value, state: 'error' });
+      }
+    }
+    void verify(token);
+    return () => controller.abort();
+  }, [token, retry]);
+
+  function recheck() {
+    setAccess(null);
+    setRetry(previous => previous + 1);
+  }
+
+  if (loading || (token && access?.token !== token)) {
+    return <p role="status" className="p-6">Verificando permissões administrativas…</p>;
+  }
+  if (!user || !token || !access || access.state === 'denied') {
+    return <main className="p-6"><p role="alert">Acesso administrativo não autorizado.</p>
+      <a className="underline" href={user ? '/groups' : '/auth/login'}>{user ? 'Voltar aos grupos' : 'Entrar'}</a></main>;
+  }
+  if (access.state === 'mfa') return <AdminMfa onVerified={recheck} />;
+  if (access.state !== 'ready' || !access.stats) {
+    return <main className="mx-auto max-w-md p-6">
+      <h1 className="text-xl font-bold">Administração do Divvy</h1>
+      <p role="alert" className="my-4">{access.state === 'pending'
+        ? 'Segundo fator confirmado. Aguarde a liberação do acesso pelo responsável da plataforma.'
+        : 'Não foi possível verificar seu acesso. Tente novamente.'}</p>
+      <button className="rounded-lg bg-teal-800 p-3 text-white" onClick={recheck}>Verificar novamente</button>
+      <a className="ml-3 underline" href="/groups">Voltar aos grupos</a>
+    </main>;
+  }
+  return <AdminPanel initialStats={access.stats} />;
+}
+
+function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; totalDivvies: number; activeGroups: number } }) {
+  const { user, session } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [checkingPermission, setCheckingPermission] = useState(true);
-
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<typeof initialStats | null>(initialStats);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [groupsList, setGroupsList] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
   const [loadingData, setLoadingData] = useState(false);
 
+  const [dataError, setDataError] = useState('');
   const [userSearch, setUserSearch] = useState('');
   const [groupSearch, setGroupSearch] = useState('');
 
@@ -39,15 +104,24 @@ export default function AdminPage() {
     };
   }, [session]);
 
+  const request = React.useRef(0);
   const fetchData = useCallback(async (tab: AdminTab) => {
     if (!session?.access_token) return;
 
+    const current = ++request.current;
+    setDataError('');
     setLoadingData(true);
     try {
       if (tab === 'overview') {
         const res = await fetch('/api/admin/stats', { headers: getHeaders() });
-        if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar estatísticas');
-        setStats(await res.json());
+        const data = await res.json();
+        if (current !== request.current) return;
+        if (!res.ok) {
+          setStats(null);
+          setDataError(data.error || 'Não foi possível consultar as estatísticas.');
+          return;
+        }
+        setStats(data);
       } else if (tab === 'users') {
         const res = await fetch('/api/admin/users', { headers: getHeaders() });
         if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar usuários');
@@ -66,73 +140,15 @@ export default function AdminPage() {
         setTickets(data || []);
       }
     } catch (e: any) {
-      console.error(e);
-      toast.error(e.message || 'Erro ao carregar dados');
+      if (current === request.current) setDataError('Não foi possível consultar esta seção. Os dados estão indisponíveis.');
     } finally {
-      setLoadingData(false);
+      if (current === request.current) setLoadingData(false);
     }
   }, [session, getHeaders]);
 
   useEffect(() => {
-    if (!loading) {
-      const checkAdmin = async () => {
-        if (!user) {
-          router.push('/');
-          return;
-        }
-
-        if (user.email === 'falecomdivvy@gmail.com') {
-          setIsAdmin(true);
-          setCheckingPermission(false);
-          return;
-        }
-
-        try {
-          const { data, error } = await supabase
-            .from('userprofiles')
-            .select('is_super_admin')
-            .eq('id', user.id)
-            .single();
-
-          if (!error && data?.is_super_admin) {
-            setIsAdmin(true);
-          } else {
-            toast.error('Acesso negado.');
-            router.push('/groups');
-          }
-        } catch (e) {
-          console.error(e);
-          router.push('/groups');
-        } finally {
-          setCheckingPermission(false);
-        }
-      };
-
-      checkAdmin();
-    }
-  }, [user, loading, router]);
-
-  useEffect(() => {
-    if (isAdmin && !checkingPermission) {
-      fetchData(activeTab);
-    }
-  }, [activeTab, isAdmin, checkingPermission, fetchData]);
-
-  const handleResolveTicket = async (id: string) => {
-    if (!confirm('Marcar este ticket como resolvido e excluir?')) return;
-    try {
-      const res = await fetch(`/api/admin/tickets/${id}`, {
-        method: 'DELETE',
-        headers: getHeaders(),
-      });
-      if (!res.ok) throw new Error('Falha ao resolver');
-
-      toast.success('Ticket resolvido');
-      setTickets(tickets.filter(t => t.id !== id));
-    } catch (e: any) {
-      toast.error(e.message);
-    }
-  };
+    if (activeTab !== 'overview') void fetchData(activeTab);
+  }, [activeTab, fetchData]);
 
   const handleToggleUserStatus = async (userId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
@@ -185,17 +201,6 @@ export default function AdminPage() {
     (g.name || '').toLowerCase().includes(groupSearch.toLowerCase()),
   );
 
-  if (loading || checkingPermission) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 dark:bg-dark-950 text-gray-500 gap-4">
-        <Loader2 className="animate-spin text-brand-600" size={40} />
-        <p>Verificando permissões administrativas...</p>
-      </div>
-    );
-  }
-
-  if (!isAdmin) return null;
-
   return (
     <>
       <div className="min-h-screen bg-gray-50 dark:bg-dark-950 pb-20">
@@ -206,26 +211,29 @@ export default function AdminPage() {
                 <ShieldCheck size={32} className="text-white" />
               </div>
               <div>
-                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Painel Administrativo</h1>
+                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Painel administrativo</h1>
                 <p className="text-gray-500 dark:text-gray-400 text-sm">Controle total do sistema Divvy</p>
               </div>
             </div>
             <div className="flex items-center gap-2 text-sm bg-white dark:bg-dark-900 py-2 px-4 rounded-full border border-gray-200 dark:border-dark-800 shadow-sm text-green-600 dark:text-green-400">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-              Admin Conectado: {user?.email}
+              Administrador conectado: {user?.email}
             </div>
           </div>
 
           <div className="flex overflow-x-auto gap-2 mb-8 pb-2 scrollbar-hide border-b border-gray-200 dark:border-dark-800">
             {[
-              { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
+              { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
               { id: 'users', label: 'Usuários', icon: Users },
               { id: 'groups', label: 'Grupos', icon: Layers },
               { id: 'tickets', label: 'Tickets', icon: MessageSquare, count: tickets.length },
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as AdminTab)}
+                onClick={() => {
+                  if (tab.id === 'overview') void fetchData('overview');
+                  setActiveTab(tab.id as AdminTab);
+                }}
                 className={`flex items-center gap-2 px-6 py-3 rounded-t-lg font-medium transition-all whitespace-nowrap ${
                   activeTab === tab.id
                     ? 'bg-white dark:bg-dark-900 text-brand-600 border-b-2 border-brand-600'
@@ -240,12 +248,18 @@ export default function AdminPage() {
           </div>
 
           <div className="animate-fade-in-up">
+            {dataError ? (
+              <div role="alert">
+                <p>{dataError}</p>
+                <button type="button" onClick={() => fetchData(activeTab)}>Tentar novamente</button>
+              </div>
+            ) : <>
             {activeTab === 'overview' && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div aria-label="Estatísticas dos cadastros" role="region" aria-live="polite" aria-busy={loadingData} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between relative overflow-hidden group">
                   <div className="relative z-10">
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Usuários Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers || 0)}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Perfis cadastrados</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Users size={32} />
@@ -254,8 +268,8 @@ export default function AdminPage() {
 
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies || 0)}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Total de grupos</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />
@@ -264,8 +278,8 @@ export default function AdminPage() {
 
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Ativos</p>
-                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups || 0)}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos ativos</p>
+                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />
@@ -438,9 +452,7 @@ export default function AdminPage() {
                         </div>
                       </div>
                       <div className="flex items-center gap-2">
-                        <Button variant="outline" onClick={() => handleResolveTicket(ticket.id)}>
-                          <Check size={16} className="mr-2" /> Resolver
-                        </Button>
+                        <span className="text-sm">Resolução indisponível</span>
                         <a href={`mailto:${ticket.email}`} className="flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-600 text-white text-sm">
                           <Mail size={16} /> Responder
                         </a>
@@ -451,6 +463,7 @@ export default function AdminPage() {
               </div>
             )}
 
+            </>}
           </div>
         </div>
       </div>
