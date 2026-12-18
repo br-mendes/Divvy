@@ -25,7 +25,7 @@ export async function GET(request: Request) {
     const user = await auth.json();
     // Supabase Auth validated this exact token. Never trust editable user_metadata.
     const claims = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString());
-    if (!user.id || claims.sub !== user.id || !user.email_confirmed_at || user.app_metadata?.divvy_role !== 'super_admin' || claims.aal !== 'aal2') {
+    if (!user.id || claims.sub !== user.id || !user.email_confirmed_at) {
       return denied();
     }
 
@@ -38,6 +38,14 @@ export async function GET(request: Request) {
     if (!profile.ok) return unavailable();
     const rows = await profile.json();
     if (rows.length !== 1 || rows[0].is_super_admin !== true || rows[0].status !== 'active') return denied();
+
+    // Enrollment and provisioning are separate. Neither state may read totals.
+    if (claims.aal !== 'aal2') {
+      return Response.json({ code: 'MFA_REQUIRED', error: 'Confirme o segundo fator.' }, { status: 403, headers });
+    }
+    if (user.app_metadata?.divvy_role !== 'super_admin') {
+      return Response.json({ code: 'ROLE_REQUIRED', error: 'Acesso administrativo pendente.' }, { status: 403, headers });
+    }
 
     async function count(path: string) {
       const response = await read(path, 'HEAD');

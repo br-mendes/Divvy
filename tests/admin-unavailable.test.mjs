@@ -20,6 +20,8 @@ for (const route of ['groups', 'users', 'users/[id]/status', 'tickets/[id]']) {
 test('admin page avoids identity exceptions and fake ticket resolution', () => {
   const page = readFileSync('app/admin/page.tsx', 'utf8');
   assert.doesNotMatch(page, /user\.email\s*===|handleResolveTicket/);
-  assert.match(page, /is_super_admin/);
+  assert.match(readFileSync('app/api/admin/stats/route.ts', 'utf8'), /is_super_admin/);
+  assert.match(page, /access\?\.token !== token/);
+  assert.match(page, /<AdminMfa onVerified=\{recheck\}/);
   assert.match(page, /role="alert"/);
 });

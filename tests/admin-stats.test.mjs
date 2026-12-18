@@ -149,3 +149,21 @@ for (const [caso, options] of [
     assert.equal(body.totalUsers, undefined);
   });
 }
+
+test('Cadastro de MFA antecede a concessão, sem expor contagens', async t => {
+  const { body } = await executar(t, { authorization: bearer({ aal: 'aal1' }),
+    user: { ...identity, app_metadata: {} }, status: 403 });
+  assert.deepEqual(Object.keys(body).sort(), ['code', 'error']);
+  assert.equal(body.code, 'MFA_REQUIRED');
+});
+
+test('MFA sozinho não concede privilégios', async t => {
+  const { body } = await executar(t, { user: { ...identity, app_metadata: {} }, status: 403 });
+  assert.equal(body.code, 'ROLE_REQUIRED');
+});
+
+test('Perfil suspenso não entra no fluxo de cadastro de MFA', async t => {
+  const { body } = await executar(t, { profiles: [{ ...admin, status: 'suspended' }],
+    authorization: bearer({ aal: 'aal1' }), status: 403 });
+  assert.equal(body.code, undefined);
+});

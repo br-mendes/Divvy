@@ -624,3 +624,44 @@ O smoke de Next verifica a recusa sem sessão. Ainda validar em prévia com
 sessões reais, troca de conta, MFA, carregamento, erro, foco e telas pequenas.
 Para voltar à contenção, reverter apenas esta revisão no PR, preservando a
 resposta 501 da revisão anterior. Aguardar aprovação do novo SHA.
+
+## 17/12/2026 — Login administrativo com segundo fator e provisionamento (PR 162)
+
+D216, D308, D311. A tela só monta o painel após resposta autorizada do
+servidor para o token atual. O perfil precisa estar ativo, com e-mail
+confirmado e is_super_admin. Antes de liberar dados, exigir aal2 e o
+papel super_admin em app_metadata.divvy_role. Cadastro de TOTP por si
+só não concede o papel. A API continua exigindo autorização a cada leitura.
+Não alterar políticas nem conceder privilégios via cliente.
+
+### Homologação isolada
+1. Em prévia protegida, usar perfil de teste previamente habilitado. Entrar em
+/admin, escolher Cadastrar autenticador, ler o QR exclusivamente no aparelho
+do titular e informar os seis dígitos no próprio Divvy. Não anexar QR ou
+códigos à documentação. Se já houver TOTP, selecionar o fator existente.
+2. Antes do provisionamento, confirmar tela de acesso pendente, sem estatísticas.
+O operador autorizado deve conferir por uma fonte independente o UUID e o
+e-mail exato do titular e se o fator foi registrado por ele. Não confiar
+somente no perfil. Não executar a partir de formulário ou automação pública.
+3. Em terminal protegido Node 24, injetar pelo cofre de segredos
+NEXT_PUBLIC_SUPABASE_URL (origem https do projeto supabase.co sem barra final),
+SUPABASE_SERVICE_ROLE_KEY, DIVVY_ADMIN_ID e DIVVY_ADMIN_EMAIL. Nunca
+colocar chave no navegador, comando, log ou repositório. Executar
+`node scripts/admin-provision.mjs` para prévia sem gravação. Só após autorização
+individual do superadministrador executar `node scripts/admin-provision.mjs --apply`.
+O script confere a conta novamente após gravar. Em falha verificar estado antes de
+tentar novamente. Limpar as variáveis ao terminar.
+4. Verificar novamente ou iniciar nova sessão com MFA. Conferir os três totais
+contra a massa de teste. Repetir com perfil suspenso, usuário comum, código
+inválido e troca de sessão. Validar teclado, leitor de tela e tela estreita.
+5. Para revogar o acesso, o responsável deve retirar apenas divvy_role via
+Admin API e revogar sessões, preservando os demais metadados. Verificar recusa.
+Reverter o código não reverte um papel nem remove o autenticador da conta.
+
+Sem alteração real de conta, plano, banco ou publicação nesta revisão.
+O utilitário é destinado ao provisionamento inicial supervisionado. O painel
+de perfis e auditoria integral continuam no lote 05. Não publicar até aprovação
+da revisão. Testes locais em Node 24, com Supabase simulado:
+```sh
+node --test --experimental-test-coverage --test-coverage-include='app/api/admin/stats/route.ts' --test-coverage-include='scripts/admin-provision.mjs' --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/admin*.test.mjs
+```

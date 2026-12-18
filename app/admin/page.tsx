@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState, useCallback } from 'react';
-import { useRouter } from 'next/navigation';
+import AdminMfa from '@/components/admin/AdminMfa';
 import { supabase } from '@/lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
 import { Button } from '@/components/ui/Button';
@@ -10,7 +10,7 @@ import toast from 'react-hot-toast';
 import {
   ShieldCheck, Users, Activity, MessageSquare,
   Search, Trash2, LayoutDashboard, Mail,
-  Layers, Ban, Lock, Loader2, Calendar, Clock, Check,
+  Layers, Ban, Lock, Calendar, Clock, Check,
 } from 'lucide-react';
 
 type AdminTab = 'overview' | 'users' | 'groups' | 'tickets';
@@ -23,13 +23,71 @@ export default function AdminPage() {
 
 function AdminSession() {
   const { user, session, loading } = useAuth();
-  const router = useRouter();
+  const [retry, setRetry] = useState(0);
+  const [access, setAccess] = useState<{
+    token: string;
+    state: 'mfa' | 'pending' | 'denied' | 'error' | 'ready';
+    stats?: { totalUsers: number; totalDivvies: number; activeGroups: number };
+  } | null>(null);
+  const token = session?.access_token;
 
+  useEffect(() => {
+    if (!token) return;
+    const controller = new AbortController();
+    async function verify(value: string) {
+      try {
+        const response = await fetch('/api/admin/stats', {
+          headers: { Authorization: 'Bearer ' + value },
+          cache: 'no-store', signal: controller.signal,
+        });
+        const body = await response.json();
+        if (controller.signal.aborted) return;
+        if (response.ok) {
+          setAccess({ token: value, state: 'ready', stats: body });
+        } else if (response.status === 403) {
+          setAccess({ token: value, state: body.code === 'MFA_REQUIRED' ? 'mfa'
+            : body.code === 'ROLE_REQUIRED' ? 'pending' : 'denied' });
+        } else {
+          setAccess({ token: value, state: response.status === 401 ? 'denied' : 'error' });
+        }
+      } catch {
+        if (!controller.signal.aborted) setAccess({ token: value, state: 'error' });
+      }
+    }
+    void verify(token);
+    return () => controller.abort();
+  }, [token, retry]);
+
+  function recheck() {
+    setAccess(null);
+    setRetry(previous => previous + 1);
+  }
+
+  if (loading || (token && access?.token !== token)) {
+    return <p role="status" className="p-6">Verificando permissões administrativas…</p>;
+  }
+  if (!user || !token || !access || access.state === 'denied') {
+    return <main className="p-6"><p role="alert">Acesso administrativo não autorizado.</p>
+      <a className="underline" href={user ? '/groups' : '/auth/login'}>{user ? 'Voltar aos grupos' : 'Entrar'}</a></main>;
+  }
+  if (access.state === 'mfa') return <AdminMfa onVerified={recheck} />;
+  if (access.state !== 'ready' || !access.stats) {
+    return <main className="mx-auto max-w-md p-6">
+      <h1 className="text-xl font-bold">Administração do Divvy</h1>
+      <p role="alert" className="my-4">{access.state === 'pending'
+        ? 'Segundo fator confirmado. Aguarde a liberação do acesso pelo responsável da plataforma.'
+        : 'Não foi possível verificar seu acesso. Tente novamente.'}</p>
+      <button className="rounded-lg bg-teal-800 p-3 text-white" onClick={recheck}>Verificar novamente</button>
+      <a className="ml-3 underline" href="/groups">Voltar aos grupos</a>
+    </main>;
+  }
+  return <AdminPanel initialStats={access.stats} />;
+}
+
+function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; totalDivvies: number; activeGroups: number } }) {
+  const { user, session } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>('overview');
-  const [isAdmin, setIsAdmin] = useState(false);
-  const [checkingPermission, setCheckingPermission] = useState(true);
-
-  const [stats, setStats] = useState<any>(null);
+  const [stats, setStats] = useState<typeof initialStats | null>(initialStats);
   const [usersList, setUsersList] = useState<any[]>([]);
   const [groupsList, setGroupsList] = useState<any[]>([]);
   const [tickets, setTickets] = useState<any[]>([]);
@@ -89,44 +147,8 @@ function AdminSession() {
   }, [session, getHeaders]);
 
   useEffect(() => {
-    if (!loading) {
-      const checkAdmin = async () => {
-        if (!user) {
-          router.push('/');
-          return;
-        }
-
-
-        try {
-          const { data, error } = await supabase
-            .from('userprofiles')
-            .select('is_super_admin')
-            .eq('id', user.id)
-            .single();
-
-          if (!error && data?.is_super_admin) {
-            setIsAdmin(true);
-          } else {
-            toast.error('Acesso negado.');
-            router.push('/groups');
-          }
-        } catch (e) {
-          console.error(e);
-          router.push('/groups');
-        } finally {
-          setCheckingPermission(false);
-        }
-      };
-
-      checkAdmin();
-    }
-  }, [user, loading, router]);
-
-  useEffect(() => {
-    if (isAdmin && !checkingPermission) {
-      fetchData(activeTab);
-    }
-  }, [activeTab, isAdmin, checkingPermission, fetchData]);
+    if (activeTab !== 'overview') void fetchData(activeTab);
+  }, [activeTab, fetchData]);
 
   const handleToggleUserStatus = async (userId: string, currentStatus: string) => {
     const newStatus = currentStatus === 'suspended' ? 'active' : 'suspended';
@@ -179,17 +201,6 @@ function AdminSession() {
     (g.name || '').toLowerCase().includes(groupSearch.toLowerCase()),
   );
 
-  if (loading || checkingPermission) {
-    return (
-      <div className="min-h-screen flex flex-col items-center justify-center bg-gray-50 dark:bg-dark-950 text-gray-500 gap-4">
-        <Loader2 className="animate-spin text-brand-600" size={40} />
-        <p>Verificando permissões administrativas...</p>
-      </div>
-    );
-  }
-
-  if (!isAdmin) return null;
-
   return (
     <>
       <div className="min-h-screen bg-gray-50 dark:bg-dark-950 pb-20">
@@ -219,7 +230,10 @@ function AdminSession() {
             ].map((tab) => (
               <button
                 key={tab.id}
-                onClick={() => setActiveTab(tab.id as AdminTab)}
+                onClick={() => {
+                  if (tab.id === 'overview') void fetchData('overview');
+                  setActiveTab(tab.id as AdminTab);
+                }}
                 className={`flex items-center gap-2 px-6 py-3 rounded-t-lg font-medium transition-all whitespace-nowrap ${
                   activeTab === tab.id
                     ? 'bg-white dark:bg-dark-900 text-brand-600 border-b-2 border-brand-600'
