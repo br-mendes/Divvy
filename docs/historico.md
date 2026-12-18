@@ -4,6 +4,12 @@
 
 Use este arquivo como registro permanente. Atualize-o na mesma branch de cada mudança. Preserve os fatos anteriores ao registrar revisões, reversões ou substituições. Para a próxima atualização, consulte o [fluxo de trabalho](fluxo-de-atualizacao.md) e o [manual de recuperação](operacao-financeira.md).
 
+## 18/12/2026 — Contrato HTTP administrativo (01.1)
+
+Base a972c12. A suíte local de duas especificações passou em 57 testes com Supabase simulado. As quatro rotas suspensas devem devolver 501 nos cinco métodos. Estatísticas exige autenticação no GET (401 anônimo) e rejeita os quatro demais métodos com 405. O teste HTTP usa o Next local do CI. A cobertura medida nos cinco módulos não se estende ao aplicativo inteiro.
+
+Sem mudança de comportamento em produção, banco ou plano. Se houver incompatibilidade, revisar a expectativa contra o contrato antes de integrar. Para desfazer, reverter apenas os testes e este registro.
+
 ## Ambientes e responsabilidades
 
 | Serviço | Uso no Divvy |
