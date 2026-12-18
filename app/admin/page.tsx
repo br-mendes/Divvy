@@ -56,8 +56,14 @@ function AdminSession() {
     try {
       if (tab === 'overview') {
         const res = await fetch('/api/admin/stats', { headers: getHeaders() });
-        if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar estatísticas');
-        setStats(await res.json());
+        const data = await res.json();
+        if (current !== request.current) return;
+        if (!res.ok) {
+          setStats(null);
+          setDataError(data.error || 'Não foi possível consultar as estatísticas.');
+          return;
+        }
+        setStats(data);
       } else if (tab === 'users') {
         const res = await fetch('/api/admin/users', { headers: getHeaders() });
         if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar usuários');
@@ -194,19 +200,19 @@ function AdminSession() {
                 <ShieldCheck size={32} className="text-white" />
               </div>
               <div>
-                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Painel Administrativo</h1>
+                <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Painel administrativo</h1>
                 <p className="text-gray-500 dark:text-gray-400 text-sm">Controle total do sistema Divvy</p>
               </div>
             </div>
             <div className="flex items-center gap-2 text-sm bg-white dark:bg-dark-900 py-2 px-4 rounded-full border border-gray-200 dark:border-dark-800 shadow-sm text-green-600 dark:text-green-400">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-              Admin Conectado: {user?.email}
+              Administrador conectado: {user?.email}
             </div>
           </div>
 
           <div className="flex overflow-x-auto gap-2 mb-8 pb-2 scrollbar-hide border-b border-gray-200 dark:border-dark-800">
             {[
-              { id: 'overview', label: 'Visão Geral', icon: LayoutDashboard },
+              { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
               { id: 'users', label: 'Usuários', icon: Users },
               { id: 'groups', label: 'Grupos', icon: Layers },
               { id: 'tickets', label: 'Tickets', icon: MessageSquare, count: tickets.length },
@@ -235,11 +241,11 @@ function AdminSession() {
               </div>
             ) : <>
             {activeTab === 'overview' && (
-              <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              <div aria-label="Estatísticas dos cadastros" role="region" aria-live="polite" aria-busy={loadingData} className="grid grid-cols-1 lg:grid-cols-3 gap-6">
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between relative overflow-hidden group">
                   <div className="relative z-10">
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Usuários Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers ?? '—')}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Perfis cadastrados</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalUsers?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-blue-50 dark:bg-blue-900/30 text-blue-600 dark:text-blue-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Users size={32} />
@@ -248,8 +254,8 @@ function AdminSession() {
 
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Totais</p>
-                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies ?? '—')}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Total de grupos</p>
+                    <p className="text-4xl font-black text-gray-900 dark:text-white mt-2">{loadingData ? '...' : (stats?.totalDivvies?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-purple-50 dark:bg-purple-900/30 text-purple-600 dark:text-purple-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />
@@ -258,8 +264,8 @@ function AdminSession() {
 
                 <div className="bg-white dark:bg-dark-900 p-6 rounded-2xl shadow-sm border border-gray-100 dark:border-dark-800 flex items-center justify-between group">
                   <div>
-                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos Ativos</p>
-                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups ?? '—')}</p>
+                    <p className="text-sm text-gray-500 dark:text-gray-400 font-bold uppercase tracking-wider">Grupos ativos</p>
+                    <p className="text-4xl font-black text-green-600 dark:text-green-400 mt-2">{loadingData ? '...' : (stats?.activeGroups?.toLocaleString('pt-BR') ?? '—')}</p>
                   </div>
                   <div className="w-16 h-16 bg-green-50 dark:bg-green-900/30 text-green-600 dark:text-green-400 rounded-2xl flex items-center justify-center group-hover:scale-110 transition-transform">
                     <Activity size={32} />

@@ -597,3 +597,30 @@ Teste local em Node 24 com tests/admin-unavailable.test.mjs, seis casos aprovado
 Validar também a integração no workflow do PR e a troca de contas em homologação.
 Para reverter, reverter o commit após verificar que a versão de destino não
 reintroduz confirmações falsas. Manter as operações suspensas se necessário.
+
+## 17/12/2026 — Estatísticas administrativas • D305, D311, D312
+
+No PR 162, somente GET /api/admin/stats evoluiu de indisponível para consulta.
+As outras quatro rotas continuam com 501. O servidor valida a sessão pelo
+Auth, exige e-mail confirmado, segundo fator (aal2), identidade coincidente,
+app_metadata.divvy_role igual a super_admin e perfil ativo com is_super_admin.
+O papel adicional é uma convenção nova e precisa ser provisionado por um
+responsável autorizado após conferir a titularidade. Não basta o perfil.
+Sem MFA e papel válido, manter a recusa. Sem concessão automática neste PR.
+
+Os indicadores contam perfis, grupos e grupos sem encerramento nem arquivamento.
+As consultas independentes podem refletir instantes diferentes. Verificar em
+homologação a definição de ativo e a consistência com massa conhecida.
+Respostas privadas sem cache. Sessão ausente ou inválida retorna 401, acesso
+negado retorna 403 e falha de dependência retorna 503. O sucesso retorna 200.
+Não há mudança de banco ou de plano.
+
+Em Node 24, 32 testes da rota com fetch isolado e cinco de regressão passaram.
+Cobertura local de linhas, funções e ramos de route.ts em 100% com:
+```sh
+node --test --experimental-test-coverage --test-coverage-include='app/api/admin/stats/route.ts' --test-coverage-include-all --test-coverage-lines=100 --test-coverage-branches=100 --test-coverage-functions=100 tests/admin-stats.test.mjs
+```
+O smoke de Next verifica a recusa sem sessão. Ainda validar em prévia com
+sessões reais, troca de conta, MFA, carregamento, erro, foco e telas pequenas.
+Para voltar à contenção, reverter apenas esta revisão no PR, preservando a
+resposta 501 da revisão anterior. Aguardar aprovação do novo SHA.

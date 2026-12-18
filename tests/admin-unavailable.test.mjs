@@ -2,7 +2,7 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 
-for (const route of ['stats', 'groups', 'users', 'users/[id]/status', 'tickets/[id]']) {
+for (const route of ['groups', 'users', 'users/[id]/status', 'tickets/[id]']) {
   test('admin does not simulate success: ' + route, async () => {
     const source = readFileSync('app/api/admin/' + route + '/route.ts', 'utf8');
     const handlers = await import('data:text/javascript;base64,' + Buffer.from(source).toString('base64'));
