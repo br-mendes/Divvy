@@ -68,7 +68,7 @@ function AdminSession() {
   }
   if (!user || !token || !access || access.state === 'denied') {
     return <main className="p-6"><p role="alert">Acesso administrativo não autorizado.</p>
-      <a className="underline" href={user ? '/groups' : '/auth/login'}>{user ? 'Voltar aos grupos' : 'Entrar'}</a></main>;
+      <a className="underline" href={user ? '/groups' : '/auth/login?redirect=%2Fadmin'}>{user ? 'Voltar aos grupos' : 'Entrar'}</a></main>;
   }
   if (access.state === 'mfa') return <AdminMfa onVerified={recheck} />;
   if (access.state !== 'ready' || !access.stats) {
