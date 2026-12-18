@@ -16,6 +16,12 @@ Na branch do PR #164, integrate-open-prs-no-gh.yml e integrate-open-prs.yml rece
 
 A integração segue por revisão individual e aprovação do SHA. Nenhuma migração ou cobrança. Para recuperar o conteúdo, consultar os arquivos arquivados. Antes de reativar qualquer automação, revisar o destino, eliminar o envio forçado e interromper em conflitos.
 
+## 18/12/2026 — Consultas do painel administrativo
+
+O PR #164 foi publicado em c9d972e nos dois domínios. Nesta revisão, somente a consulta mais recente pode atualizar as listas de chamados, usuários e grupos. A mensagem de lista vazia cobre todos os chamados e a seção ativa é anunciada.
+
+Com requisições simuladas concluídas em ordem inversa, a base sobrescreveu chamados recentes e a correção preservou a resposta mais recente nas quatro seções. Passaram 58 testes locais em duas especificações. Ainda falta validar visualmente com sessão administrativa. Sem migração ou custo adicional. Reversão por revert desta mudança de interface e dos testes associados.
+
 ## Ambientes e responsabilidades
 
 | Serviço | Uso no Divvy |
