@@ -119,6 +119,7 @@ export default function LoginPage() {
         <Button type="submit" fullWidth loading={loading} disabled={pending !== null}>
           Fazer login
         </Button>
+        <Link href="/auth/reset" className="block text-center underline">Esqueci minha senha</Link>
       </form>
 
       <div className="relative my-6">

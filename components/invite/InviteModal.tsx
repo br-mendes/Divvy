@@ -53,6 +53,7 @@ export default function InviteModal({
   const [reviewEmail, setReviewEmail] = useState('');
   const [showQR, setShowQR] = useState(false);
   const [qrError, setQRError] = useState(false);
+  const [accepted, setAccepted] = useState(false);
   const [inviteLink, setInviteLink] = useState('');
   const [qrCodeUrl, setQrCodeUrl] = useState('');
   const [copiedToClipboard, setCopiedToClipboard] = useState(false);
@@ -113,12 +114,13 @@ export default function InviteModal({
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ divvyId, email: recipient }),
       });
-      const result = inviteReceipt(response.status, await response.json().catch(() => null));
+      const body = await response.json().catch(() => null);
+      const result = inviteReceipt(response.status, body);
       if (result.kind === 'rejected') { setFailure(result.message); return; }
       if (result.kind === 'uncertain') { unconfirmed(); return; }
       setEmail(recipient);
       setInviteLink(new URL(result.path, window.location.origin).href);
-      toast.success('Link criado. Compartilhe com a pessoa convidada.');
+      setAccepted(body?.emailAccepted === true);
     } catch {
       unconfirmed();
     } finally {
@@ -207,7 +209,7 @@ export default function InviteModal({
             <h4 ref={reviewHeading} tabIndex={-1} className="font-semibold">Confira o convite</h4>
             <p className="break-words text-sm">Grupo: <strong>{divvyName}</strong></p>
             <p className="break-words text-sm">E-mail: <strong>{reviewEmail}</strong></p>
-            <p className="text-sm">O Divvy não envia o e-mail. Compartilhe o link depois de gerá-lo. Se já existir um link deste grupo para este e-mail, ele será substituído.</p>
+            <p className="text-sm">Ao confirmar, o Divvy tentará enviar o convite por e-mail. Se já existir um link deste grupo para este e-mail, ele será substituído.</p>
           </div> : <Input
             id={emailId}
             label="E-mail do convidado"
@@ -240,7 +242,7 @@ export default function InviteModal({
               isLoading={loading}
               disabled={!email.trim() || loading || uncertain}
             >
-              {reviewEmail ? 'Gerar link' : 'Revisar convite'}
+              {reviewEmail ? 'Gerar e enviar convite' : 'Revisar convite'}
             </Button>
           </div>
         </form>
@@ -249,7 +251,7 @@ export default function InviteModal({
           <div className="flex flex-col items-center justify-center">
             <SuccessCheck />
             <p className="text-lg font-bold text-gray-900 dark:text-white mt-2">Convite Gerado!</p>
-            <p className="text-sm text-gray-500 text-center mb-4">Compartilhe o link com {email}. Ele vale por sete dias e exige a conta convidada.</p>
+            <p className="text-sm text-gray-500 text-center mb-4">{accepted ? 'Envio aceito pelo provedor para ' : 'Envio não confirmado. Compartilhe o link com '}{email}. Ele vale por sete dias e exige a conta convidada.</p>
             
             <button type="button" className="text-sm underline" aria-expanded={showQR}
               onClick={() => { setShowQR(current => !current); setQRError(false); }}>
