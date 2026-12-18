@@ -41,8 +41,8 @@ test('only acknowledged password saves receive a success step; recovery uses the
 
 test('only authorized invitations reach the provider and acceptance requires an id', () => {
   const api = readFileSync(new URL('../app/api/invite/send/route.ts',import.meta.url),'utf8');
-  assert.match(api,/db\.rpc\('divvy_invite'[\s\S]*if \(error \|\| !uuid\(data\)\) return[\s\S]*client\.emails\.send/);
-  assert.ok(api.includes("from: 'DivvyApp <noreply@divvyapp.online>'"));
+  assert.match(api,/db\.rpc\('divvy_invite'[\s\S]*if \(error \|\| !uuid\(data\)\) return[\s\S]*fetch\(\x27https:\/\/api\.mailjet\.com/);
+  assert.ok(api.includes("Email: 'noreply@divvyapp.online'"));
   assert.ok(api.includes('https://divvyapp.online/invite/'));
-  assert.ok(api.includes('emailAccepted = !sent.error && Boolean(sent.data?.id)'));
+  assert.ok(api.includes("emailAccepted = message?.Status === 'success' && Boolean(message.To?.[0]?.MessageUUID)"));
 });
