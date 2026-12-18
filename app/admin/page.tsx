@@ -125,11 +125,13 @@ function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; tota
       } else if (tab === 'users') {
         const res = await fetch('/api/admin/users', { headers: getHeaders() });
         if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar usuários');
-        setUsersList(await res.json());
+        const data = await res.json();
+        if (current === request.current) setUsersList(data);
       } else if (tab === 'groups') {
         const res = await fetch('/api/admin/groups', { headers: getHeaders() });
         if (!res.ok) throw new Error((await res.json()).error || 'Falha ao carregar grupos');
-        setGroupsList(await res.json());
+        const data = await res.json();
+        if (current === request.current) setGroupsList(data);
       } else if (tab === 'tickets') {
         const { data, error } = await supabase
           .from('supporttickets')
@@ -137,7 +139,7 @@ function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; tota
           .order('createdat', { ascending: false });
 
         if (error) throw error;
-        setTickets(data || []);
+        if (current === request.current) setTickets(data || []);
       }
     } catch (e: any) {
       if (current === request.current) setDataError('Não foi possível consultar esta seção. Os dados estão indisponíveis.');
@@ -212,12 +214,12 @@ function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; tota
               </div>
               <div>
                 <h1 className="text-3xl font-bold text-gray-900 dark:text-white">Painel administrativo</h1>
-                <p className="text-gray-500 dark:text-gray-400 text-sm">Controle total do sistema Divvy</p>
+                <p className="text-gray-500 dark:text-gray-400 text-sm">Visão geral e atendimento</p>
               </div>
             </div>
-            <div className="flex items-center gap-2 text-sm bg-white dark:bg-dark-900 py-2 px-4 rounded-full border border-gray-200 dark:border-dark-800 shadow-sm text-green-600 dark:text-green-400">
+            <div className="flex min-w-0 items-center gap-2 text-sm bg-white dark:bg-dark-900 py-2 px-4 rounded-full border border-gray-200 dark:border-dark-800 shadow-sm text-green-600 dark:text-green-400">
               <span className="w-2 h-2 rounded-full bg-green-500 animate-pulse"></span>
-              Administrador conectado: {user?.email}
+              <span className="min-w-0 break-all">Administrador conectado: {user?.email}</span>
             </div>
           </div>
 
@@ -226,10 +228,11 @@ function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; tota
               { id: 'overview', label: 'Visão geral', icon: LayoutDashboard },
               { id: 'users', label: 'Usuários', icon: Users },
               { id: 'groups', label: 'Grupos', icon: Layers },
-              { id: 'tickets', label: 'Tickets', icon: MessageSquare, count: tickets.length },
+              { id: 'tickets', label: 'Chamados', icon: MessageSquare, count: tickets.length },
             ].map((tab) => (
               <button
                 key={tab.id}
+                aria-pressed={activeTab === tab.id}
                 onClick={() => {
                   if (tab.id === 'overview') void fetchData('overview');
                   setActiveTab(tab.id as AdminTab);
@@ -439,7 +442,7 @@ function AdminPanel({ initialStats }: { initialStats: { totalUsers: number; tota
                 {loadingData ? (
                   <div className="text-center text-gray-400 py-10">Carregando...</div>
                 ) : tickets.length === 0 ? (
-                  <div className="text-center text-gray-400 py-10">Nenhum ticket aberto.</div>
+                  <div className="text-center text-gray-400 py-10">Nenhum chamado encontrado.</div>
                 ) : (
                   tickets.map(ticket => (
                     <div key={ticket.id} className="bg-white dark:bg-dark-900 p-6 rounded-2xl border border-gray-100 dark:border-dark-800 flex flex-col md:flex-row md:items-center justify-between gap-4">
