@@ -21,7 +21,7 @@ Usamos criptografia de ponta a ponta para proteger seus dados financeiros.`,
     title: '3. Conta de Usuário',
     content: `Você é responsável por manter a confidencialidade de sua conta e senha.
 Você concorda em aceitar responsabilidade por todas as atividades que ocorrem em sua conta.
-Se você suspeitar de uso não autorizado, notifique imediatamente support@divvy.app.`,
+Se você suspeitar de uso não autorizado, notifique imediatamente suporte@divvyapp.online.`,
   },
   {
     title: '4. Uso Aceitável',
@@ -147,8 +147,8 @@ export default function TermsPage() {
           <p className="text-gray-600 dark:text-gray-400">
             Se você tiver dúvidas sobre estes Termos de Serviço, entre em contato
             conosco em{' '}
-            <a href="mailto:support@divvy.app" className="text-blue-600 hover:underline">
-              support@divvy.app
+            <a href="mailto:suporte@divvyapp.online" className="text-blue-600 hover:underline">
+              suporte@divvyapp.online
             </a>
           </p>
         </motion.div>
