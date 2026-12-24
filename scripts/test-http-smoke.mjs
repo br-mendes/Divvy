@@ -146,6 +146,19 @@ try {
     }
   }
 
+  // The public support page offers FAQ/email drafts rather than a form that sends.
+  const support = await request('/support');
+  assert.equal(support.status, 200);
+  assert.match(await support.text(), /O formulário de suporte está indisponível/);
+  for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
+    const response = await fetch(base + '/api/support', { method, redirect: 'manual', signal: AbortSignal.timeout(5000) });
+    assert.equal(response.status, 501, method + ' /api/support');
+    assert.match(response.headers.get('cache-control') ?? '', /no-store/);
+    assert.deepEqual(await response.json(), {
+      ok: false, code: 'SUPPORT_NOT_IMPLEMENTED', error: 'O formulário de suporte está indisponível. Consulte a página de suporte.',
+    });
+  }
+
   const session = await request('/api/auth/session');
   assert.equal(session.status, 200);
   assert.match(session.headers.get('cache-control') ?? '', /no-store/);

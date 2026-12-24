@@ -703,3 +703,19 @@ após a correção. Rodar node --test tests/admin*.test.mjs e verificar
 também em sessão real as etapas de cadastro e liberação, além da recusa
 para conta comum. Sem alterações de banco ou custo adicional.
 Reversão pelo commit desta entrega restaura o bloqueio anterior.
+
+## 24/12/2026 — Contrato do suporte público
+
+A página /support orienta o usuário a consultar o FAQ ou abrir um rascunho
+no e-mail; não dispõe de envio automático. A rota antiga /api/support,
+porém, retornava 200 com ok:true quando havia uma chave de serviço, sem
+registrar ou entregar mensagem; sem a chave retornava 500 em inglês.
+
+A rota devolve 501, ok:false, mensagem em português e Cache-Control:
+no-store para GET, POST, PUT, PATCH e DELETE, independentemente de variáveis
+de ambiente, sem acessar o banco ou o provedor. O FAQ e os rascunhos não
+mudam. Teste focal cobre os cinco métodos com e sem chave fictícia; o smoke
+HTTP verifica também a página pública. Nenhuma credencial, dado real,
+migration, plano pago ou publicação faz parte desta revisão. A implementação
+real do formulário de suporte permanece pendente. Para desfazer, reverter
+somente este commit (o comportamento antigo não confirma entrega).
