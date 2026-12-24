@@ -48,7 +48,7 @@ export default function SupportPage() {
           </section>
           <section className="space-y-2 rounded-lg border bg-white p-5 dark:border-slate-700 dark:bg-slate-800">
             <h2 className="font-semibold">Contato informado nos Termos</h2>
-            <a className="break-all underline" href="mailto:support@divvy.app">support@divvy.app</a>
+            <a className="break-all underline" href="mailto:suporte@divvyapp.online">suporte@divvyapp.online</a>
             <p className="text-sm">O link abre seu aplicativo de e-mail, sem enviar uma mensagem automaticamente.</p>
             <p className="text-sm">Para começar um rascunho sem incluir dados da sua conta, escolha um assunto:</p>
             <ul className="flex flex-wrap gap-x-4 gap-y-2 text-sm">

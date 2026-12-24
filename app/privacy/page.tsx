@@ -71,7 +71,7 @@ Após exclusão da conta:
 - Exportar seus dados em formato legível
 - Revogar consentimento a qualquer momento
 - Recusar processamento de dados
-Para exercer direitos, contate support@divvy.app`,
+Para exercer direitos, contate contato@divvyapp.online`,
   },
   {
     title: '8. Cookies',
@@ -95,9 +95,9 @@ mudanças significativas por email ou pelo site. Seu uso continuado constitui ac
     title: '11. Contato',
     content: `Se tiver perguntas sobre esta Política de Privacidade ou nossas práticas de privacidade,
 entre em contato:
-Email: privacy@divvy.app
+Email: contato@divvyapp.online
 Endereço: São Paulo, Brasil
-Responsável pela Privacidade: privacy@divvy.app`,
+Responsável pela Privacidade: contato@divvyapp.online`,
   },
 ];
 

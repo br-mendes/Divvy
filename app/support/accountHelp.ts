@@ -1,4 +1,4 @@
-const address = 'support@divvy.app';
+const address = 'suporte@divvyapp.online';
 
 export const supportTopics = [
   { id: 'google', label: 'Login com Google', subject: 'Divvy: problema no login com Google' },

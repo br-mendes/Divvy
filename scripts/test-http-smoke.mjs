@@ -149,7 +149,20 @@ try {
   // The public support page offers FAQ/email drafts rather than a form that sends.
   const support = await request('/support');
   assert.equal(support.status, 200);
-  assert.match(await support.text(), /O formulário de suporte está indisponível/);
+  const supportHtml = await support.text();
+  assert.match(supportHtml, /O formulário de suporte está indisponível/);
+  const mailtoLinks = [...supportHtml.matchAll(/href="(mailto:[^"]+)"/g)].map(match => match[1]);
+  assert.equal(mailtoLinks.length, 4, 'support contact and three draft links');
+  for (const link of mailtoLinks) assert.equal(new URL(link).pathname, 'suporte@divvyapp.online');
+  assert.doesNotMatch(supportHtml, /@divvy\.app\b/i);
+  const terms = await request('/terms');
+  assert.equal(terms.status, 200);
+  const termsHtml = await terms.text();
+  assert.match(termsHtml, /href="mailto:suporte@divvyapp\.online"/);
+  assert.doesNotMatch(termsHtml, /@divvy\.app\b/i);
+  const privacy = await request('/privacy');
+  assert.equal(privacy.status, 200);
+  assert.doesNotMatch(await privacy.text(), /@divvy\.app\b/i);
   for (const method of ['GET', 'POST', 'PUT', 'PATCH', 'DELETE']) {
     const response = await fetch(base + '/api/support', { method, redirect: 'manual', signal: AbortSignal.timeout(5000) });
     assert.equal(response.status, 501, method + ' /api/support');

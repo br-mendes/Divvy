@@ -719,3 +719,21 @@ HTTP verifica também a página pública. Nenhuma credencial, dado real,
 migration, plano pago ou publicação faz parte desta revisão. A implementação
 real do formulário de suporte permanece pendente. Para desfazer, reverter
 somente este commit (o comportamento antigo não confirma entrega).
+
+### Complemento — destinatários oficiais de atendimento e privacidade
+
+Bruno confirmou em 24/12 os três endereços em uso. Suporte e denúncias
+de uso indevido da conta nos Termos apontam para suporte@divvyapp.online;
+contato@divvyapp.online é o canal de solicitações de privacidade e direitos.
+Os convites automáticos preservam noreply@divvyapp.online como remetente.
+Os endereços do domínio homônimo anterior foram retirados do código e dos
+testes. O teste dos rascunhos e o smoke validam os destinatários dos links,
+sem acionar serviço de e-mail; não comprovam recepção nas caixas.
+Nenhuma mensagem de teste, alteração de DNS, configuração de provedor ou
+publicação foi efetuada. A revisão continua no PR 168, com aprovação do
+novo SHA após CI e homologação pertinentes.
+
+As seis branches temporárias dos PRs 162–167 foram removidas após confirmar
+ancestralidade em produção; a remoção das cinco últimas foi especificamente
+autorizada por Bruno. Permanecem main, integrate/all-prs (produção) e a
+branch do PR 168. Os commits e PRs integrados foram preservados.
