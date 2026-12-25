@@ -8,7 +8,7 @@ export const attachmentShapes = [
 export type AttachmentShape = typeof attachmentShapes[number];
 
 export function attachmentColumns(s:AttachmentShape) {
-  return ['id',s.bucket,s.path,s.filename,s.mime,s.bytes,s.created].join(',');
+  return ['id',s.group,s.expense,s.bucket,s.path,s.filename,s.mime,s.bytes,s.created].join(',');
 }
 
 export function attachmentRow(s:AttachmentShape,r:Record<string,unknown>) {
@@ -29,5 +29,17 @@ export function attachmentColumnMismatch(error:{code?:string}|null) {
 }
 
 export function confirmedStorageRemoval(rows:unknown,path:string) {
-  return Array.isArray(rows) && rows.some(row=>row && typeof row==='object' && row.name===path);
+  return Array.isArray(rows) && rows.length===1 && rows[0] && typeof rows[0]==='object' && rows[0].name===path;
+}
+
+export const attachmentId=(value:unknown):value is string=>
+  typeof value==='string' && /^[a-f0-9]{8}-(?:[a-f0-9]{4}-){3}[a-f0-9]{12}$/.test(value);
+
+// Every returned row, not only its filter, must match the requested scope.
+export function confirmedAttachmentRow(s:AttachmentShape,data:unknown,group:string,expense:string,allowLegacy=true) {
+  if(!data || typeof data!=='object' || Array.isArray(data)) return null;
+  const row=data as Record<string,unknown>;
+  if(row[s.group]!==group || row[s.expense]!==expense || !attachmentId(row.id)) return null;
+  const normalized=attachmentRow(s,row);
+  return scopedAttachmentPath(normalized.bucket,normalized.path,group,expense,allowLegacy)?normalized:null;
 }

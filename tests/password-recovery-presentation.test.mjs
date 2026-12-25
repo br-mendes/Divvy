@@ -34,15 +34,15 @@ test('only acknowledged password saves receive a success step; recovery uses the
   assert.doesNotMatch(update,/router\.(replace|push)|error\.message/);
   assert.match(help,/onSubmit=\{submit\}/);
   assert.ok(help.includes('supabase.auth.resetPasswordForEmail(email,'));
-  assert.ok(help.includes("redirectTo: 'https://divvyapp.online/auth/update-password'"));
+  assert.match(help,/passwordResetRedirect\([\s\S]*if \(!redirectTo\) \{ setState\('unavailable'\); return; \}[\s\S]*resetPasswordForEmail\(email, \{ redirectTo \}\)/);
   assert.match(help,/Se houver uma conta elegível/);
   assert.doesNotMatch(help,/error\.message|SERVICE_ROLE|RESEND_API_KEY/);
 });
 
 test('only authorized invitations reach the provider and acceptance requires an id', () => {
   const api = readFileSync(new URL('../app/api/invite/send/route.ts',import.meta.url),'utf8');
-  assert.match(api,/db\.rpc\('divvy_invite'[\s\S]*if \(error \|\| !uuid\(data\)\) return[\s\S]*fetch\(\x27https:\/\/api\.mailjet\.com/);
+  assert.match(api,/db\.rpc\('divvy_issue_invite_receipt'[\s\S]*!uuid\(data\.token\)[\s\S]*data\.divvyId !== group[\s\S]*data\.email !== email[\s\S]*fetch\('https:\/\/api\.mailjet\.com/);
   assert.ok(api.includes("Email: 'noreply@divvyapp.online'"));
   assert.ok(api.includes('https://divvyapp.online/invite/'));
-  assert.ok(api.includes("emailAccepted = message?.Status === 'success' && Boolean(message.To?.[0]?.MessageUUID)"));
+  assert.match(api,/emailAccepted = message\?\.Status === 'success'[\s\S]*recipient\.Email\.toLowerCase\(\) === email[\s\S]*recipient\.MessageUUID/);
 });

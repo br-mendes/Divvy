@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { registerHooks } from 'node:module';
 const hook=registerHooks({resolve(s,c,n){return s.startsWith('./')&&!s.endsWith('.ts')?n(s+'.ts',c):n(s,c);}});
-const { expenseListView, expenseSort, listedExpensePayers }=await import('../lib/expenseListView.ts');
+const { expenseListView, expenseSort, listedExpensePayers, displayedExpensePayer }=await import('../lib/expenseListView.ts');
 hook.deregister();
 
 const rows = [
@@ -35,4 +35,16 @@ test('subtotal adds only listed rows in integer cents and never shows an incompl
   assert.equal(expenseListView(rows,'"1"','original').subtotal,4609);
   assert.equal(expenseListView([...rows,{amount:'2.001'}],'','original').subtotal,null);
   assert.equal(expenseListView([{amount:'90071992547409.91'},{amount:1}],'','original').subtotal,null);
+});
+
+
+test('mantém identificador histórico abreviado entre filtros sem incluir o identificador completo',()=>{
+  const old = '3412df0a-d025-4f66-8620-6107ecc9700a';
+  const historical = {paidByUserId:old};
+  const names = new Map();
+  const label = 'Integrante não identificado (3412df0a)';
+  assert.equal(displayedExpensePayer(old,names),label);
+  assert.equal(listedExpensePayers([historical],names)[0].label,label);
+  assert.equal(listedExpensePayers([...rows,historical],names).find(item=>item.value===JSON.stringify(old)).label,label);
+  assert.equal(displayedExpensePayer('legacy-unknown-immutable',names),'Integrante sem nome');
 });

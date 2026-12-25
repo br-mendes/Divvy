@@ -1,0 +1,84 @@
+{
+  "fixture": "divvy-synthetic-uat-v1",
+  "sourceTree": "46bab66b6caa8d7b057ca6e952f7b30952feca6e",
+  "owner": {
+    "id": "31000000-0000-0000-0000-000000000001",
+    "email": "uat-owner@example.invalid"
+  },
+  "former": {
+    "id": "31000000-0000-0000-0000-000000000002",
+    "email": "uat-former@example.invalid"
+  },
+  "outsider": {
+    "id": "31000000-0000-0000-0000-000000000003",
+    "email": "uat-outsider@example.invalid"
+  },
+  "group": {
+    "id": "31000000-0000-0000-0000-000000000010",
+    "name": "UAT - Histórico A"
+  },
+  "otherGroup": {
+    "id": "31000000-0000-0000-0000-000000000020",
+    "name": "UAT - Isolado B"
+  },
+  "expense": {
+    "id": "31000000-0000-0000-0000-000000000101",
+    "description": "UAT - Primeiro dia"
+  },
+  "attachment": {
+    "id": "31000000-0000-0000-0000-000000000201",
+    "expenseId": "31000000-0000-0000-0000-000000000101",
+    "filename": "uat-recibo.png",
+    "bucket": "expense-attachments",
+    "path": "31000000-0000-0000-0000-000000000010/31000000-0000-0000-0000-000000000101/uat-recibo.png",
+    "sha256": "23b8da72c5ad5e6f9b8d4d6135a51710816855e6a68918152bdab63247c0071c"
+  },
+  "period": {
+    "from": "2026-12-01",
+    "to": "2026-12-31"
+  },
+  "balances": {
+    "all": {
+      "expenses": 3,
+      "members": [
+        {
+          "id": "31000000-0000-0000-0000-000000000001",
+          "paid": 3200,
+          "owed": 2200,
+          "net": 0,
+          "adjustment": -1000
+        },
+        {
+          "id": "31000000-0000-0000-0000-000000000002",
+          "paid": 200,
+          "owed": 1200,
+          "net": 0,
+          "adjustment": 1000
+        }
+      ]
+    },
+    "dated": {
+      "expenses": 2,
+      "members": [
+        {
+          "id": "31000000-0000-0000-0000-000000000001",
+          "paid": 2000,
+          "owed": 1000,
+          "net": 1000,
+          "adjustment": 0
+        },
+        {
+          "id": "31000000-0000-0000-0000-000000000002",
+          "paid": 200,
+          "owed": 1200,
+          "net": -1000,
+          "adjustment": 0
+        }
+      ]
+    }
+  },
+  "csv": {
+    "allSha256": "fc526939baf145989226fab60c1c8eb88e4932b67a571a8c6711633fddd24bd7",
+    "datedSha256": "a494e306b86025ae04fb627d8d8263fb92b2b5f3d36a95cd664370b6772f3a96"
+  }
+}

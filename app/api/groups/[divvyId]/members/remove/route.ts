@@ -1,125 +1,48 @@
 import { NextResponse } from 'next/server';
-
 import { requireUser } from '@/app/api/_utils/supabase';
-import { MEMBERSHIP_SHAPES, requireMemberOrCreator, tryQuery } from '@/app/api/_utils/divvy';
+import { requireMemberOrCreator } from '@/app/api/_utils/divvy';
+import { failure as fail } from '@/app/api/_utils/removalDecision';
 
 export const dynamic = 'force-dynamic';
+const uuid = (value: unknown): value is string => typeof value === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(value);
 
-type RequestShape = {
-  table: string;
-  divvyCol: string;
-  typeCol: string;
-  statusCol: string;
-  requestedByCol: string;
-  targetUserCol: string;
-  reasonCol?: string;
-  createdAtCol?: string;
-};
-
-const REQUEST_TABLES: RequestShape[] = [
-  {
-    table: 'divvy_requests',
-    divvyCol: 'divvyid',
-    typeCol: 'type',
-    statusCol: 'status',
-    requestedByCol: 'requested_by',
-    targetUserCol: 'target_userid',
-    reasonCol: 'reason',
-    createdAtCol: 'createdat',
-  },
-  {
-    table: 'requests',
-    divvyCol: 'divvyid',
-    typeCol: 'type',
-    statusCol: 'status',
-    requestedByCol: 'requested_by',
-    targetUserCol: 'target_userid',
-    reasonCol: 'reason',
-    createdAtCol: 'createdat',
-  },
-];
-
-async function pickRequestTable(supabase: any) {
-  for (const s of REQUEST_TABLES) {
-    const r = await tryQuery(() => {
-      const query = supabase.from(s.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-    if (r.ok) return s;
-  }
-  return null;
-}
 
 export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string }> }) {
   const auth = await requireUser();
-  if (auth.error) return auth.error;
+  if (auth.error) { auth.error.headers.set('Cache-Control', 'private, no-store'); return auth.error; }
 
   const { supabase, user } = auth;
   const divvyId = (await ctx.params).divvyId;
-
   const perm = await requireMemberOrCreator(supabase, divvyId, user.id);
-  if (!perm.ok) return perm.error;
+  if (!perm.ok) { perm.error.headers.set('Cache-Control', 'private, no-store'); return perm.error; }
 
-  let body: any = {};
+  let body: any;
+  try { body = await req.json(); } catch { return fail(400, 'Solicitação inválida.'); }
+  const target = typeof body?.userIdToRemove === 'string' ? body.userIdToRemove.trim().toLowerCase() : '';
+  const reason = typeof body?.reason === 'string' ? body.reason.trim() : '';
+  if (!uuid(target)) return fail(400, 'Informe um integrante válido.');
+  if (target === user.id.toLowerCase()) return fail(400, 'Use a opção de saída do grupo.');
+  if (perm.isAdmin) return fail(501, 'A remoção administrativa de integrantes está temporariamente indisponível.');
+
+  // Canonical table only; the validated marker must come from the DB trigger,
+  // not the caller. RETURNING requires the narrow own-receipt SELECT policy.
+  const payload = { divvyid: divvyId, type: 'remove_member', status: 'pending',
+    requested_by: user.id, target_userid: target, reason: reason || null };
   try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
-
-  const userIdToRemove = String(body?.userIdToRemove ?? '').trim();
-  const reason = String(body?.reason ?? '').trim();
-
-  if (!userIdToRemove) {
-    return NextResponse.json({ ok: false, error: 'Missing userIdToRemove' }, { status: 400 });
-  }
-
-  if (userIdToRemove === user.id) {
-    return NextResponse.json({ ok: false, error: 'Use /api/groups/leave to leave a group.' }, { status: 400 });
-  }
-
-  // Admins/owners can remove directly.
-  if (perm.isAdmin) {
-    for (const s of MEMBERSHIP_SHAPES) {
-      const exists = await tryQuery(() => {
-      const query = supabase.from(s.table).select('id').limit(1);
-      return query.then(({ data, error }: any) => ({ data, error }));
-    });
-      if (!exists.ok) continue;
-
-      const del = await supabase
-        .from(s.table)
-        .delete()
-        .eq(s.groupIdCol, divvyId)
-        .eq(s.userIdCol, userIdToRemove);
-
-      if (!del.error) {
-        return NextResponse.json({ ok: true, action: 'removed', via: s.table });
-      }
+    const { data, error } = await supabase.from('divvy_requests').insert(payload)
+      .select('id,divvyid,type,status,requested_by,target_userid,receipt_verified').single();
+    if (error?.code === '22P02') return fail(400, 'Solicitação inválida.');
+    if (error?.code === '23505') return fail(409, 'Já existe uma solicitação pendente para este integrante.');
+    if (error?.code === '55P03') return fail(409, 'O grupo está sendo alterado. Confira a solicitação antes de tentar novamente.');
+    if (error?.code === '42501') return fail(403, 'Não foi possível autorizar esta solicitação.');
+    if (error || !uuid(data?.id) || data.receipt_verified !== true
+      || data.divvyid !== divvyId.toLowerCase() || data.requested_by !== user.id.toLowerCase()
+      || data.target_userid !== target || data.type !== 'remove_member' || data.status !== 'pending') {
+      return fail(503, 'Não foi possível confirmar a solicitação. Confira os pedidos antes de tentar novamente.');
     }
-
-    return NextResponse.json({ ok: false, error: 'Failed to remove member (membership table not found or blocked).' }, { status: 500 });
+    return NextResponse.json({ ok: true, action: 'requested', request: data },
+      { headers: { 'Cache-Control': 'private, no-store' } });
+  } catch {
+    return fail(503, 'Não foi possível confirmar a solicitação. Confira os pedidos antes de tentar novamente.');
   }
-
-  // Non-admin: create a request.
-  const reqTable = await pickRequestTable(supabase);
-  if (!reqTable) {
-    return NextResponse.json({ ok: false, error: 'Requests are not available (no requests table found).' }, { status: 501 });
-  }
-
-  const now = new Date().toISOString();
-  const payload: any = {
-    [reqTable.divvyCol]: divvyId,
-    [reqTable.typeCol]: 'remove_member',
-    [reqTable.statusCol]: 'pending',
-    [reqTable.requestedByCol]: user.id,
-    [reqTable.targetUserCol]: userIdToRemove,
-  };
-  if (reqTable.reasonCol) payload[reqTable.reasonCol] = reason || null;
-  if (reqTable.createdAtCol) payload[reqTable.createdAtCol] = now;
-
-  const { data, error } = await supabase.from(reqTable.table).insert(payload).select('*').single();
-  if (error) return NextResponse.json({ ok: false, error: error.message }, { status: 500 });
-
-  return NextResponse.json({ ok: true, action: 'requested', request: data });
 }

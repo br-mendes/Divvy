@@ -115,12 +115,12 @@ export default function InviteModal({
         body: JSON.stringify({ divvyId, email: recipient }),
       });
       const body = await response.json().catch(() => null);
-      const result = inviteReceipt(response.status, body);
+      const result = inviteReceipt(response.status, body, divvyId, recipient);
       if (result.kind === 'rejected') { setFailure(result.message); return; }
       if (result.kind === 'uncertain') { unconfirmed(); return; }
       setEmail(recipient);
       setInviteLink(new URL(result.path, window.location.origin).href);
-      setAccepted(body?.emailAccepted === true);
+      setAccepted(result.emailAccepted);
     } catch {
       unconfirmed();
     } finally {

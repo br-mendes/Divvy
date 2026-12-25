@@ -10,6 +10,8 @@ import GroupTabs from '@/components/groups/GroupTabs';
 import { GROUP_SECTIONS, groupSectionHref, resolveGroupSection,type GroupTabKey } from '@/lib/groupSectionNavigation';
 import { InvitesPanel } from '@/components/groups/InvitesPanel';
 import { MembersPanel } from '@/components/groups/MembersPanel';
+import { GroupDeparture } from '@/components/groups/GroupDeparture';
+import { departureRole } from '@/lib/groupDeparture';
 import { SettlementPaymentsPanel } from '@/components/groups/SettlementPaymentsPanel';
 import { PeriodPicker } from '@/components/groups/PeriodPicker';
 import { PeriodsPanel } from '@/components/groups/PeriodsPanel';
@@ -23,7 +25,7 @@ import { RequestsPanel } from '@/components/groups/RequestsPanel';
 import ExpenseForm from '@/components/expense/ExpenseForm';
 import { displayedExpenseAmount, displayedExpenseCategory, displayedExpenseDate } from '@/lib/expenseDisplay';
 import { filterListedExpenses, listedExpenseCategoryOptions } from '@/lib/expenseListSearch';
-import { expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
+import { displayedExpensePayer, expenseListView, expenseSort, listedExpensePayers, type ExpenseSort } from '@/lib/expenseListView';
 import { EXPENSE_CARD_BATCH, expenseCardWindow, expenseLockFilter, expenseMonthlyBreakdown,
   listExpenseLock, lockedExpenseRows, type ExpenseLockFilter } from '@/lib/expenseListInspection';
 import { EMPTY_AMOUNT_BOUNDS, EMPTY_AMOUNT_DRAFT, filterListedExpenseAmounts, readExpenseAmountBounds,
@@ -33,6 +35,7 @@ import { formatExpenseAmount } from '@/lib/expenseAmountInput';
 import { readGroupPeriodQuery } from '@/lib/groupPeriod';
 import { groupHeaderDate } from '@/lib/groupHeaderDate';
 import { expenseCsvFilename, expenseCsvPeriodLabel } from '@/lib/expenseCsv';
+import { uuid } from '@/lib/recurrence';
 import { GroupCsvDownloadError, readGroupCsvDownload } from '@/lib/groupCsvDownload';
 import { groupCsvExportRange, type GroupCsvScope } from '@/lib/groupCsvExportScope';
 import { ExpenseSplitDetails } from './ExpenseSplitDetails';
@@ -77,6 +80,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
+  const [departedGroup, setDepartedGroup] = React.useState<string | null>(null);
 
   const [exportScope,setExportScope]=React.useState<GroupCsvScope>('screen');
   const [exportDates,setExportDates]=React.useState({from:'',to:''});
@@ -84,10 +88,10 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   const exportDatesRef=React.useRef<HTMLInputElement>(null);
   const requestedExportDates=React.useRef(false);
   const {params:exportParams,period:chosenPeriod,problem:exportDateError}=groupCsvExportRange(exportScope,searchParams,exportDates);
-  const exportHref=chosenPeriod
+  const exportHref=chosenPeriod && uuid(divvyId)
     ? `/api/groups/${encodeURIComponent(divvyId)}/expenses/export.csv${exportParams.size?'?'+exportParams:''}` : null;
   const exportKey=exportScope+'|'+exportHref;
-  const downloadName=chosenPeriod?expenseCsvFilename(divvyId,chosenPeriod):null;
+  const downloadName=chosenPeriod && uuid(divvyId)?expenseCsvFilename(divvyId,chosenPeriod):null;
   React.useEffect(()=>{
     if(exportScope==='custom'&&requestedExportDates.current){
       requestedExportDates.current=false;
@@ -293,6 +297,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
   }, [expenseWindow]);
 
 
+  if (departedGroup === divvyId) return <p role="status" className="p-6">Saída confirmada. Voltando à lista de grupos…</p>;
   return (
     <main className="max-w-6xl mx-auto p-6 space-y-6">
       <header className="flex flex-col gap-2 sm:flex-row sm:items-start sm:justify-between">
@@ -578,7 +583,7 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
                     </div>
                     {e.paidByUserId ? (
                       <div className="text-xs text-gray-500">
-                        Pagou: {emailByUserId.get(e.paidByUserId) ?? 'Integrante sem nome'}
+                        Pagou: {displayedExpensePayer(e.paidByUserId, emailByUserId)}
                       </div>
                     ) : null}
                   </div>
@@ -636,6 +641,15 @@ export default function GroupPageClient({ divvyId, recurring = false, recurringR
 
       {tab === 'members' ? (
         <section className="space-y-6 rounded-lg border border-gray-200 bg-white p-6">
+          {overview?.kind === 'ready' && group && overview.userId &&
+            <GroupDeparture key={divvyId + ':' + overview.userId} divvyId={divvyId} userId={overview.userId}
+              member={departureRole(group, members, overview.userId) === 'member'}
+              onLeft={() => {
+                exportRequest.current?.abort();
+                setDepartedGroup(divvyId);
+                setOverview(undefined);
+                window.location.replace('/groups');
+              }} />}
           <MembersPanel divvyId={divvyId} />
           <RemovalRequestsPanel divvyId={divvyId} />
         </section>
