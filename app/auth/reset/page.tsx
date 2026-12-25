@@ -2,6 +2,7 @@
 import Link from 'next/link';
 import { useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
+import { passwordResetRedirect } from '@/lib/passwordResetRedirect';
 
 export default function ResetPasswordPage() {
   const [state, setState] = useState('idle');
@@ -11,9 +12,14 @@ export default function ResetPasswordPage() {
     const email = String(new FormData(event.currentTarget).get('email')).trim();
     setState('busy');
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email, {
-        redirectTo: 'https://divvyapp.online/auth/update-password'
-      });
+      const redirectTo = passwordResetRedirect(
+        process.env.NEXT_PUBLIC_DIVVY_PREVIEW_ACTIVE === '1',
+        process.env.NEXT_PUBLIC_DIVVY_PREVIEW_RESET_ENABLED === '1',
+        window.location.origin,
+        process.env.NEXT_PUBLIC_SITE_URL,
+      );
+      if (!redirectTo) { setState('unavailable'); return; }
+      const { error } = await supabase.auth.resetPasswordForEmail(email, { redirectTo });
       setState(error ? 'error' : 'sent');
     } catch { setState('error'); }
   }
@@ -26,6 +32,7 @@ export default function ResetPasswordPage() {
         {state === 'busy' ? 'Solicitando…' : 'Enviar link de recuperação'}
       </button>
       <p role="status">{state === 'sent' ? 'Se houver uma conta elegível, você receberá um link por e-mail. Abra-o neste navegador.' :
+        state === 'unavailable' ? 'A recuperação de senha não está habilitada neste endereço de homologação.' :
         state === 'error' ? 'Não foi possível concluir a solicitação. Tente de novo mais tarde.' : ''}</p>
     </form>
     <Link href="/auth/login" className="underline">Voltar ao login</Link>

@@ -1,11 +1,11 @@
 'use client';
 import Link from 'next/link';
 import { useEffect, useState, useRef, use } from 'react';
-import { acceptedInviteGroup, inviteLandingName } from '@/lib/inviteLanding';
+import { acceptedInviteGroup, readInviteLanding } from '@/lib/inviteLanding';
 
 type State =
   | {kind:'loading' | 'redirecting'}
-  | {kind:'ready';name:string}
+  | {kind:'ready';name:string;group:string}
   | {kind:'error';message:string;retry:boolean};
 
 const inaccessible = (status: number) => status === 400
@@ -34,10 +34,10 @@ function InviteLanding({ token }: { token: string }) {
         if (controller.signal.aborted) return;
         if (res.status === 401) { setState({kind:'redirecting'}); window.location.replace(login); return; }
         if ([400,403,404].includes(res.status)) { setState({kind:'error',message:inaccessible(res.status),retry:false}); return; }
-        const name = inviteLandingName(await res.json().catch(() => null));
+        const receipt = readInviteLanding(await res.json().catch(() => null), token);
         if (controller.signal.aborted) return;
-        if (!res.ok || !name) throw new Error();
-        setState({kind:'ready',name});
+        if (res.status !== 200 || !receipt) throw new Error();
+        setState({kind:'ready',...receipt});
       } catch {
         if (!controller.signal.aborted) setState({kind:'error',message:'Não foi possível consultar o convite.',retry:true});
       }
@@ -62,13 +62,18 @@ function InviteLanding({ token }: { token: string }) {
     accepting.current = controller;
     setBusy(true);
     try {
-      const res = await fetch('/api/invites/' + token + '/accept', {method:'POST',signal:controller.signal});
+      const res = await fetch('/api/invites/' + token + '/accept', {method:'POST',signal:controller.signal,headers:{'Content-Type':'application/json'},body:JSON.stringify({divvyId:state.group})});
       if (controller.signal.aborted) return;
       if (res.status === 401) { setState({kind:'redirecting'}); window.location.replace(login); return; }
       if ([400,403,404].includes(res.status)) { setState({kind:'error',message:inaccessible(res.status),retry:false}); return; }
-      const group = acceptedInviteGroup(await res.json().catch(() => null));
+      if (res.status === 409) {
+        setReview(false);
+        setState({kind:'error',message:'O convite ou o grupo mudou. Consulte o convite antes de confirmar novamente.',retry:true});
+        return;
+      }
+      const group = acceptedInviteGroup(await res.json().catch(() => null),token,state.group);
       if (controller.signal.aborted) return;
-      if (!res.ok || !group) throw new Error();
+      if (res.status !== 200 || !group) throw new Error();
       setState({kind:'redirecting'});
       window.location.replace('/groups/' + encodeURIComponent(group));
     } catch {

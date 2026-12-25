@@ -1,6 +1,7 @@
 'use client';
 
 import { useSearchParams } from 'next/navigation';
+import { useAuth } from '@/hooks/useAuth';
 import { historyPaymentInRange, paymentDecisionDetailsMatch } from '@/lib/divvyPaymentReviewView';
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { financialActionsBlocked, settlementReceipt } from '@/lib/financialPanelState';
@@ -13,7 +14,7 @@ import { settlementMoney } from '@/lib/settlement';
 import { filterSettlementDirection, orderSettlementPage, settlementDirections, settlementPageOrders, visibleSettlementMoney, visibleSettlementTotals, type SettlementDirection, type SettlementPageOrder } from '@/lib/settlementVisibleHistory';
 import { emptySettlementHistoryMessage, historyViews, type HistoryView } from '@/lib/settlementHistory';
 
-import { readSettlementListing, type SettlementState as State } from '@/lib/settlementListing';
+import { readSettlementListing, scopedSettlementReceipt, type SettlementState as State } from '@/lib/settlementListing';
 type Member={userid:string;email:string|null};
 
 const statusLabel:Record<State,string>={pending:'Aguardando confirmação',confirmed:'Confirmado',rejected:'Recusado',withdrawn:'Cancelado por quem pagou'};
@@ -25,10 +26,13 @@ type SettlementPanelProps = {divvyId:string;members:Member[];archived:boolean};
 type DecisionStatus = Exclude<State,'pending'>;
 
 export function SettlementPaymentsPanel(props:SettlementPanelProps) {
-  return <ScopedSettlementPaymentsPanel key={props.divvyId} {...props} />;
+  const {user,loading}=useAuth();
+  if (loading) return <p role="status">Carregando sessão…</p>;
+  if (!user) return <p role="status">Entre novamente para consultar os acertos.</p>;
+  return <ScopedSettlementPaymentsPanel key={props.divvyId+':'+user.id} {...props} userId={user.id} />;
 }
 
-function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPanelProps) {
+function ScopedSettlementPaymentsPanel({divvyId,members,archived,userId}:SettlementPanelProps&{userId:string}) {
   const initialPending=useSearchParams().get('paymentView')==='pending';
   const endpoint='/api/groups/'+divvyId+'/settlements/payments';
   const [data,setData]=useState<ReturnType<typeof readSettlementListing>>(null);
@@ -50,6 +54,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const [paidFrom,setPaidFrom]=useState('');
   const [paidTo,setPaidTo]=useState('');
   const [uncertainAfterRead,setUncertainAfterRead]=useState<number|null>(null);
+  const [pendingReport,setPendingReport]=useState<{requestId:string; report:SettlementReport; checkedAbsent:boolean}|null>(null);
   const readSequence=useRef(0);
   const [verifiedRead,setVerifiedRead]=useState(0);
   const uncertainMutation=uncertainAfterRead!==null;
@@ -81,7 +86,9 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   const cents=settlementAmount(amount);
   const requests=useRef(new Map<string,string>());
   const locked=useRef(false);
-  const writingBlocked=uncertainMutation||financialActionsBlocked({archived,busy,loading,loadError:historyError});
+  const baseBlocked=uncertainMutation||financialActionsBlocked({archived,busy,loading,loadError:historyError});
+  const writingBlocked=baseBlocked||pendingReport!==null;
+  const reportBlocked=baseBlocked||Boolean(pendingReport&&!pendingReport.checkedAbsent);
   const contacts=new Map(members.map((m,i)=>[m.userid,m.email||'Integrante '+(i+1)]));
   const name=(id:string)=>id===data?.currentUser?'Você':contacts.get(id)??'Ex-integrante ('+id.slice(0,8)+')';
   const recipients=members.filter(m=>m.userid!==data?.currentUser);
@@ -99,7 +106,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     if(cursor)params.set('after',cursor);
     fetch(endpoint+'?'+params,{cache:'no-store',signal:controller.signal}).then(async r=>{
       if (controller.signal.aborted) return;
-      if (!r.ok) {
+      if (r.status!==200) {
         const failure=settlementHistoryFailure(r.status);
         if (failure==='forbidden'||failure==='session'||failure==='not-found') {
           lastPage.current=null;
@@ -112,7 +119,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       }
       const json=await r.json().catch(()=>null);
       if(controller.signal.aborted)return;
-      const listing=readSettlementListing(json);
+      const listing=readSettlementListing(json,{groupId:divvyId,userId});
       if(!listing) { setHistoryFailure('invalid'); return; }
       if (draftOwner.current && draftOwner.current!==listing.currentUser) {
         setReview(null);
@@ -123,6 +130,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         setPaidOn(null);
         requests.current.clear();
         setUncertainAfterRead(null);
+        setPendingReport(null);
       }
       draftOwner.current=listing.currentUser;
       lastPage.current=pageKey;
@@ -131,7 +139,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     }).catch(()=>{if(!controller.signal.aborted)setHistoryFailure('unavailable');})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
     return ()=>controller.abort();
-  },[endpoint,refresh,view,cursor,pageKey]);
+  },[endpoint,refresh,view,cursor,pageKey,divvyId,userId]);
 
   useEffect(()=>{if(reportReview)reportReviewHeading.current?.focus();},[reportReview]);
   useEffect(()=>{if(review&&!loading&&!historyError&&!busy)decisionReviewHeading.current?.focus();},[review,loading,historyError,busy]);
@@ -181,15 +189,20 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     };
   }
 
-  async function act(method:'POST'|'PATCH',payload:object,success:string,expected:({id:string;status:State; details:SettlementDecisionReview['record']})|SettlementReport) {
-    if(locked.current||writingBlocked||!data)return false;
+  async function act(method:'POST'|'PATCH',payload:Record<string,unknown>,success:string,expected:({id:string;status:State; details:SettlementDecisionReview['record']})|SettlementReport) {
+    if(locked.current||(method==='POST'?reportBlocked:writingBlocked)||!data)return false;
+    const requestId=typeof payload.requestId==='string'?payload.requestId:undefined;
+    const uncertain=()=>{
+      setUncertainAfterRead(readSequence.current);
+      if (method==='POST'&&requestId&&'recipient' in expected) setPendingReport({requestId,report:expected,checkedAbsent:false});
+    };
     locked.current=true;
     setBusy(true);setError('');setNotice('');
     try{
-      const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(payload)});
+      const r=await fetch(endpoint,{method,headers:{'Content-Type':'application/json'},body:JSON.stringify({...payload,actorId:userId})});
       const json=await r.json().catch(()=>null);
       if(!r.ok) {
-        if (r.status>=500) setUncertainAfterRead(readSequence.current);
+        if (r.status>=500) uncertain();
         setError(r.status>=500?'Não foi possível confirmar a alteração do acerto.'
           : r.status===401?'Entre novamente para alterar este acerto.'
           : r.status===403?'A conta atual não pode alterar este acerto.'
@@ -198,8 +211,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       }
       const receipt=expected && 'recipient' in expected
         ? confirmedSettlementReport(json,expected,data.currentUser) : paymentDecisionDetailsMatch(json,expected.details) ? settlementReceipt(json,expected) : null;
-      if(!receipt) {
-        setUncertainAfterRead(readSequence.current);
+      if(!receipt||!scopedSettlementReceipt(json,{groupId:divvyId,userId,requestId},r.status,method)) {
+        uncertain();
         setError('O servidor não confirmou os dados da alteração do acerto.');
         return false;
       }
@@ -208,10 +221,10 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         clearPageFilters();
         setPages([null]);
       }
-      setNotice(method==='POST'&&receipt.status!=='pending'?'Este acerto já foi registrado. Confira o estado no histórico.':success);
+      setNotice(method==='POST'&&r.status===200?'Este acerto já foi registrado. Confira o estado no histórico.':success);
       return true;
     } catch {
-      setUncertainAfterRead(readSequence.current);
+      uncertain();
       setError('A conexão caiu antes de confirmar a alteração.');
       return false;
     } finally {
@@ -242,27 +255,29 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
   }
 
   function editReport(){
+    if (pendingReport) return;
     setReportReview(null);
     setError('');
     requestAnimationFrame(()=>reportRecipient.current?.focus());
   }
 
   async function report(){
-    if(locked.current||writingBlocked||!data||!reportReview) return;
-    const values=reportValues();
+    if(locked.current||reportBlocked||!data||!reportReview) return;
+    const values=pendingReport?.report??reportValues();
     if(!values||!sameReportForReview(reportReview,values)){
       setReportReview(null);
       setError('Os dados do pagamento mudaram. Confira e revise novamente antes de enviar.');
       return;
     }
     const fingerprint=JSON.stringify([values.recipient,values.amount,values.paidOn]);
-    let requestId=requests.current.get(fingerprint);
+    let requestId=pendingReport?.requestId??requests.current.get(fingerprint);
     if(!requestId){
       requestId=crypto.randomUUID();
       requests.current.set(fingerprint,requestId);
     }
     if(await act('POST',{recipient:values.recipient,amount:values.amount,paidOn:values.paidOn,requestId},'Acerto informado. Aguardando quem recebeu.',values)){
       requests.current.delete(fingerprint);
+      setPendingReport(null);
       setAmount('');
       setRecipient('');
       setPaidOn(null);
@@ -270,6 +285,31 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
       setShowForm(false);
       sectionTitle.current?.focus();
     }
+  }
+
+  async function checkReport() {
+    if (!pendingReport||locked.current) return;
+    locked.current=true;setBusy(true);setError('');
+    try {
+      const r=await fetch(endpoint+'?'+new URLSearchParams({requestId:pendingReport.requestId}),{cache:'no-store'});
+      const json=await r.json().catch(()=>null);
+      if (!scopedSettlementReceipt(json,{groupId:divvyId,userId,requestId:pendingReport.requestId},r.status,'GET')) throw new Error('Tentativa não confirmada');
+      if (json.record===null) {
+        setPendingReport({...pendingReport,checkedAbsent:true});
+        setUncertainAfterRead(null);
+        setNotice('A tentativa ainda não foi encontrada. Você pode reenviar exatamente o mesmo registro.');
+      } else {
+        const receipt=confirmedSettlementReport(json,pendingReport.report,userId);
+        if (!receipt) throw new Error('Tentativa diferente');
+        requests.current.delete(JSON.stringify([pendingReport.report.recipient,pendingReport.report.amount,pendingReport.report.paidOn]));
+        setPendingReport(null);setUncertainAfterRead(null);setAmount('');setRecipient('');setPaidOn(null);
+        setReportReview(null);setShowForm(false);setView('all');clearPageFilters();setPages([null]);setLoading(true);setRefresh(n=>n+1);
+        setNotice('Este acerto já foi registrado. Confira o estado no histórico.');
+      }
+    } catch {
+      setPendingReport({...pendingReport,checkedAbsent:false});
+      setError('Não foi possível conferir esta tentativa. Confira antes de reenviar.');
+    } finally { locked.current=false;setBusy(false); }
   }
 
   async function decision(id:string,status:DecisionStatus){
@@ -294,7 +334,11 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     </div>
     {archived&&<p className="text-sm text-gray-700">Grupo arquivado. O histórico está disponível apenas para consulta.</p>}
     {error&&<p role="alert" className="text-sm text-red-700">{error}</p>}
-    {uncertainMutation&&<div className="space-y-2 rounded border border-amber-400 p-3">
+    {pendingReport&&<div className="space-y-2 rounded border border-amber-400 p-3">
+      <p className="text-sm">Confira a tentativa exata antes de reenviar. A consulta não altera pagamentos.</p>
+      <button type="button" className={button} disabled={busy} onClick={()=>void checkReport()}>Conferir tentativa</button>
+    </div>}
+    {uncertainMutation&&!pendingReport&&<div className="space-y-2 rounded border border-amber-400 p-3">
       <p className="text-sm">Confira o histórico após carregar. A consulta não reenvia a alteração.</p>
       <button type="button" className={button} disabled={busy||loading||!!historyError||!data||verifiedRead<=(uncertainAfterRead??0)}
         onClick={()=>{if (uncertainAfterRead===null||verifiedRead<=uncertainAfterRead) return; setUncertainAfterRead(null);setReview(null);setReportReview(null);setError('');}}>Já conferi os acertos</button>
@@ -306,7 +350,7 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
     </div>}
     {historyError&&<p role="alert" className="text-sm text-red-700">{historyError}</p>}
     {!!data&&!archived&&recipients.length>0&&(
-      <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || (writingBlocked && !showForm)}
+      <button className={button} type="button" aria-expanded={showForm} aria-controls={reportFormId} disabled={busy || pendingReport!==null || (writingBlocked && !showForm)}
         onClick={()=>{setReportReview(null);setShowForm(v=>!v);}}>{showForm?'Fechar formulário':'Informar pagamento'}</button>
     )}
     <div id={reportFormId} hidden={!showForm}>
@@ -346,8 +390,8 @@ function ScopedSettlementPaymentsPanel({divvyId,members,archived}:SettlementPane
         </dl>
         <p className="text-sm text-gray-700">Nenhum dinheiro será enviado. O saldo só muda quando essa pessoa confirmar que recebeu esse valor.</p>
         <div className="flex flex-wrap gap-2">
-          <button type="button" className={button} disabled={writingBlocked} onClick={()=>void report()}>{busy?'Registrando acerto…':'Informar este pagamento'}</button>
-          <button type="button" className={button} disabled={busy} onClick={editReport}>Editar dados</button>
+          <button type="button" className={button} disabled={reportBlocked} onClick={()=>void report()}>{busy?'Registrando acerto…':pendingReport?'Reenviar mesma tentativa':'Informar este pagamento'}</button>
+          <button type="button" className={button} disabled={busy||pendingReport!==null} onClick={editReport}>Editar dados</button>
         </div>
       </section>
     )}

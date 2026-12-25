@@ -75,3 +75,63 @@ test('comparação usa os dados de envio: ignora espaços que não seriam salvos
   assert.equal(samePaymentMethodValues(saved,paymentMethodValues({...methodInput,type:'bank_account'}).values),false);
   assert.equal(samePaymentMethodValues(null,saved),false);
 });
+
+test('tipos legados Pix desconhecidos não podem ser gravados como se fossem CPF', () => {
+  for (const kind of [null, '', 'other', '__proto__', 'toString']) {
+    assert.deepEqual(paymentMethodValues({...methodInput,pixKeyType:kind}), {error:'Selecione o tipo de chave Pix.'});
+  }
+  for (const pixKeyType of ['cpf','email','phone','random']) {
+    assert.equal(paymentMethodValues({...methodInput,pixKeyType}).values.pix_key_type,pixKeyType);
+  }
+  assert.deepEqual(paymentMethodValues({...methodInput,type:'unsupported'}), {error:'Selecione um método de pagamento válido.'});
+});
+
+test('respostas de métodos exigem dono, tipo, forma, contagem exata e IDs únicos', async () => {
+  const {paymentMethodList, paymentMethodSummary, validPaymentMethodEdit, paymentMethodMatches} = await import('../lib/paymentMethods.ts');
+  const own={id:'a',user_id:'owner',type:'pix',bank_id:null,pix_key_type:'email',is_primary:false,created_at:'2026-12-25T00:00:00Z'};
+  assert.deepEqual(paymentMethodSummary({...own,pix_key:'fixture@example.test'},'owner','a'),{
+    id:own.id,type:own.type,bank_id:null,pix_key_type:'email',is_primary:false,created_at:own.created_at
+  });
+  assert.deepEqual(paymentMethodList([],0,'owner'),[]);
+  assert.equal(paymentMethodList([own],1,'owner')?.length,1);
+  for(const [rows,count] of [[[],null], [[own],2], [[own,own],2], [[{...own,user_id:'other'}],1], [[{...own,id:''}],1],
+    [[{...own,type:'unknown'}],1], [[{...own,pix_key_type:5}],1], [[{...own,bank_id:{}}],1], [[{...own,is_primary:null}],1], [[{...own,created_at:7}],1]]) {
+    assert.equal(paymentMethodList(rows,count,'owner'),null);
+  }
+  assert.equal(paymentMethodSummary(own,'owner','other'),null);
+  const expected=paymentMethodValues(methodInput).values;
+  const row={...own,...expected};
+  assert.equal(validPaymentMethodEdit(row,'owner','a'),true);
+  assert.equal(validPaymentMethodEdit({...row,pix_key_type:null},'owner','a'),true, 'legacy nulo é legível, mas só é gravável mediante seleção explícita');
+  assert.equal(validPaymentMethodEdit({...row,agency:undefined},'owner','a'),false);
+  assert.equal(validPaymentMethodEdit({...row,user_id:'other'},'owner','a'),false);
+  assert.equal(paymentMethodMatches(row,'owner','a',expected),true);
+  assert.equal(paymentMethodMatches({...row,pix_key:'other@example.test'},'owner','a',expected),false);
+});
+
+test('SDK sintético envia filtros do dono e count exact; reconciliação lê somente o ID pendente', async()=>{
+  const {createClient}=await import('@supabase/supabase-js');
+  const {readCreatedPaymentMethod,paymentMethodList}=await import('../lib/paymentMethods.ts');
+  const calls=[];
+  const own={id:'fixture',user_id:'owner',type:'pix',bank_id:null,pix_key_type:'email',is_primary:true,created_at:null};
+  const db=createClient('http://127.0.0.1:54321','local-test-only',{
+    auth:{persistSession:false,autoRefreshToken:false,detectSessionInUrl:false},
+    global:{fetch:async(url,init)=>{
+      calls.push({url:new URL(url),method:init.method,headers:new Headers(init.headers)});
+      return Response.json([own],{headers:{'Content-Range':'0-0/1'}});
+    }}
+  });
+  const {data,count,error}=await listPaymentMethods(db,'owner');
+  assert.equal(error,null);
+  assert.equal(count,1);
+  assert.equal(paymentMethodList(data,count,'owner')?.[0].id,'fixture');
+  assert.equal(calls[0].method,'GET');
+  assert.equal(calls[0].url.searchParams.get('user_id'),'eq.owner');
+  assert.match(calls[0].headers.get('prefer'),/count=exact/);
+  assert.equal(calls[0].url.searchParams.get('select'), PAYMENT_METHOD_SUMMARY);
+  await readCreatedPaymentMethod(db,'fixture','owner');
+  assert.equal(calls[1].method,'GET');
+  assert.equal(calls[1].url.searchParams.get('user_id'),'eq.owner');
+  assert.equal(calls[1].url.searchParams.get('id'),'eq.fixture');
+  assert.match(calls[1].url.searchParams.get('select'),/pix_key/);
+});

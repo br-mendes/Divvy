@@ -20,6 +20,16 @@ export function profileNameExitMode(
   return draft.changed ? 'draft' : 'clear';
 }
 
+type ProfileVisibleRow = { id: string; displayname: string | null; fullname: string | null; avatarurl?: string | null };
+
+/** Accept an absent row, but never a malformed SDK row or a different account. */
+export function validProfileVisibleRow(row: unknown, userId: string, includeAvatar = false): row is ProfileVisibleRow | null {
+  if (row === null) return true;
+  if (typeof row !== 'object' || !row || Array.isArray(row) || !('id' in row) || row.id !== userId) return false;
+  const nullableText = (key: string) => key in row && (typeof (row as Record<string, unknown>)[key] === 'string' || (row as Record<string, unknown>)[key] === null);
+  return nullableText('displayname') && nullableText('fullname') && (!includeAvatar || nullableText('avatarurl'));
+}
+
 /** Keep the same visible baseline on initial load and after an uncertain save. */
 export function profileVisibleName(
   row: { displayname?: unknown; fullname?: unknown } | null | undefined,

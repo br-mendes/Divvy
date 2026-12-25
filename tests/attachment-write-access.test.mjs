@@ -1,14 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { attachmentWriteAccess } from '../app/api/_utils/attachmentWriteAccess.ts';
+import { attachmentReadAccess, attachmentWriteAccess } from '../app/api/_utils/attachmentWriteAccess.ts';
 
 const group = 'group', expense = 'expense', actor = 'owner';
 function fixture(overrides = {}) {
   const calls = [];
   const tables = {
     divvies:{data:{id:group,creatorid:actor,isarchived:false}},
-    divvy_members:{data:{role:'owner'}},
-    expenses:{data:{id:expense,date:'2026-12-15',locked:false}},
+    divvy_members:{data:{divvy_id:group,user_id:actor,role:'owner'}},
+    expenses:{data:{id:expense,divvyid:group,date:'2026-12-15',locked:false}},
     divvy_periods:{data:[]},
     ...overrides,
   };
@@ -38,13 +38,29 @@ test('only the confirmed owner of an open group and editable expense can manage 
 test('role mismatch, missing rows, archive, manual lock, period closure, and uncertain reads fail closed',async()=>{
   for (const [overrides, expected] of [
     [{divvies:{data:null}},404],
-    [{divvy_members:{data:{role:'member'}}},404],
-    [{expenses:{data:{id:'unrelated',locked:false}}},404],
+    [{divvy_members:{data:{divvy_id:group,user_id:actor,role:'member'}}},403],
+    [{divvy_members:{data:null}},403],
+    [{divvy_members:{data:{divvy_id:'other',user_id:actor,role:'owner'}}},503],
+    [{expenses:{data:{id:'unrelated',divvyid:group,locked:false}}},503],
     [{divvies:{data:{id:group,creatorid:actor,isarchived:true}}},409],
-    [{expenses:{data:{id:expense,locked:true}}},409],
+    [{expenses:{data:{id:expense,divvyid:group,locked:true}}},409],
     [{divvy_periods:{data:[{id:'period'}]}},409],
     [{divvy_periods:{error:{code:'TEST'}}},503],
   ]) {
     assert.equal(await attachmentWriteAccess(fixture(overrides).db,actor,group,expense),expected);
+  }
+});
+
+test('leitura exige vínculo canônico e despesa exata, mas preserva arquivos de grupos arquivados e despesas bloqueadas',async()=>{
+  for(const [overrides,expected] of [
+    [{expenses:{data:{id:expense,divvyid:group,locked:true}}},200],
+    [{divvy_members:{data:null}},403],
+    [{divvy_members:{data:{divvy_id:group,user_id:'other',role:'member'}}},503],
+    [{divvy_members:{data:{divvy_id:group,user_id:actor,role:'unknown'}}},503],
+    [{expenses:{data:null}},404],
+    [{expenses:{data:{id:expense,divvyid:'other'}}},503],
+    [{expenses:{error:{code:'42P01'}}},503],
+  ]){
+    assert.equal(await attachmentReadAccess(fixture(overrides).db,actor,group,expense),expected);
   }
 });

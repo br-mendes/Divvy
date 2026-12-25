@@ -1,105 +1,88 @@
-import {attachmentShapes,attachmentColumns,attachmentRow,scopedAttachmentPath,attachmentColumnMismatch} from './catalog';
+import {attachmentShapes,attachmentColumns,confirmedAttachmentRow,scopedAttachmentPath,attachmentColumnMismatch} from './catalog';
 import { NextResponse } from 'next/server';
-import { createSupabaseServerClient } from '@/lib/supabase/server';
-import { attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
+import { requireUser } from '@/app/api/_utils/supabase';
+import { attachmentReadAccess, attachmentWriteAccess } from '@/app/api/_utils/attachmentWriteAccess';
+import { attachmentDenial, attachmentFileError } from '@/lib/expenseAttachmentMutation';
 import { uuid } from '@/lib/recurrence';
 
 export const dynamic = 'force-dynamic';
+const headers={'Cache-Control':'private, no-store','X-Content-Type-Options':'nosniff'};
+const jsonError=(status:number,code:string,message:string)=>NextResponse.json({ok:false,code,message},{status,headers});
+const unavailable=()=>jsonError(503,'DB_ERROR','Não foi possível confirmar os comprovantes.');
 
-function asString(v: unknown) {
-  return typeof v === 'string' ? v : '';
-}
-
-function jsonError(status: number, code: string, message: string, extra?: any) {
-  return NextResponse.json({ ok: false, code, message, ...(extra ?? {}) }, { status });
+async function context(ctx:{params:Promise<{divvyId:string;expenseId:string}>},write=false) {
+  const auth=await requireUser();
+  if(auth.error) return {ok:false as const,response:auth.error};
+  const {divvyId,expenseId}=await ctx.params;
+  if(!uuid(divvyId)||!uuid(expenseId)) return {ok:false as const,response:jsonError(400,'BAD_REQUEST','Informe o grupo e a despesa.')};
+  if(!uuid(auth.user.id)) return {ok:false as const,response:unavailable()};
+  const group=divvyId.toLowerCase(),expense=expenseId.toLowerCase(),actor=auth.user.id.toLowerCase();
+  const access=await (write?attachmentWriteAccess:attachmentReadAccess)(auth.supabase,actor,group,expense);
+  if(access!==200) return {ok:false as const,response:jsonError(access,'ATTACHMENT_ACCESS_UNCONFIRMED',access===409
+    ?'A despesa está bloqueada ou o período foi fechado.'
+    :'Não foi possível confirmar a permissão para acessar este comprovante.')};
+  return {ok:true as const,supabase:auth.supabase,group,expense,actor};
 }
 
 export async function GET(_req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
-  const supabase = await createSupabaseServerClient();
-  const { data: auth, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !auth?.user) {
-    return jsonError(401, 'UNAUTHENTICATED', 'Entre novamente.');
-  }
-
-  const divvyId = (await ctx.params).divvyId;
-  const expenseId = (await ctx.params).expenseId;
-  if (!divvyId || !expenseId) {
-    return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
-  }
-
-  for (const shape of attachmentShapes) {
-    const {data,error}=await supabase.from('expense_attachments').select(attachmentColumns(shape))
-      .eq(shape.group,divvyId).eq(shape.expense,expenseId).order(shape.created,{ascending:false});
-    if (attachmentColumnMismatch(error)) continue;
-    if(error) break;
-    const attachments=(data??[]).map(r=>attachmentRow(shape,r as unknown as Record<string,unknown>))
-      .filter(row=>scopedAttachmentPath(row.bucket,row.path,divvyId.toLowerCase(),expenseId.toLowerCase()));
-    return NextResponse.json({ok:true,attachments},{headers:{'Cache-Control':'private, no-store'}});
-  }
-  return jsonError(500,'DB_ERROR','Não foi possível listar os comprovantes.');
+  try {
+    const c=await context(ctx);
+    if(!c.ok) return c.response;
+    const {supabase,group,expense,actor}=c;
+    for (const shape of attachmentShapes) {
+      const {data,error,count}=await supabase.from('expense_attachments').select(attachmentColumns(shape),{count:'exact'})
+        .eq(shape.group,group).eq(shape.expense,expense).order(shape.created,{ascending:false}).limit(1001);
+      if (attachmentColumnMismatch(error)) continue;
+      if(error || !Array.isArray(data) || count!==data.length || data.length>1000) return unavailable();
+      const attachments=data.map((r:unknown)=>confirmedAttachmentRow(shape,r,group,expense));
+      if(attachments.some((row:unknown)=>row===null) ||
+        new Set(attachments.map(row=>row?.id)).size!==attachments.length) return unavailable();
+      const access=await attachmentReadAccess(supabase,actor,group,expense);
+      if(access!==200) return jsonError(access,'ATTACHMENT_ACCESS_UNCONFIRMED','Não foi possível confirmar o acesso ao comprovante.');
+      return NextResponse.json({ok:true,divvyId:group,expenseId:expense,attachments},{headers});
+    }
+    return unavailable();
+  } catch { return unavailable(); }
 }
 
 export async function POST(req: Request, ctx: { params: Promise<{ divvyId: string; expenseId: string }> }) {
-  const supabase = await createSupabaseServerClient();
-  const { data: auth, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !auth?.user) {
-    return jsonError(401, 'UNAUTHENTICATED', 'Entre novamente.');
-  }
-
-  const divvyId = (await ctx.params).divvyId;
-  const expenseId = (await ctx.params).expenseId;
-  if (!uuid(divvyId) || !uuid(expenseId)) {
-    return jsonError(400, 'BAD_REQUEST', 'Informe o grupo e a despesa.');
-  }
-
-  const access = await attachmentWriteAccess(supabase, auth.user.id, divvyId.toLowerCase(), expenseId.toLowerCase());
-  if (access !== 200) {
-    return jsonError(access, 'ATTACHMENT_WRITE_UNAVAILABLE', access === 409
-      ? 'A despesa está bloqueada ou o período foi fechado.'
-      : 'Não foi possível confirmar a permissão para alterar este comprovante.');
-  }
-
-  let body: any = {};
   try {
-    body = await req.json();
-  } catch {
-    body = {};
-  }
-
-  const bucket = asString(body?.bucket) || 'expense-attachments';
-  const path = asString(body?.path);
-  const filename = (asString(body?.filename) || null) as string | null;
-  const mimetype = (asString(body?.mimetype) || null) as string | null;
-  const sizebytesRaw = body?.sizebytes;
-  const sizebytes = typeof sizebytesRaw === 'number' && Number.isFinite(sizebytesRaw) ? sizebytesRaw : null;
-
-  if (!path) {
-    return jsonError(400, 'BAD_REQUEST', 'Informe o arquivo do comprovante.');
-  }
-  if (bucket !== 'expense-attachments') {
-    return jsonError(400, 'BAD_REQUEST', 'Local de armazenamento inválido.');
-  }
-  if (!scopedAttachmentPath(bucket,path,divvyId.toLowerCase(),expenseId.toLowerCase(),false)) {
-    return jsonError(400, 'BAD_REQUEST', 'O comprovante não pertence à despesa informada.');
-  }
-
-  const stored = await supabase.storage.from(bucket).exists(path).catch(()=>null);
-  if (!stored || stored.error || stored.data !== true)
-    return jsonError(409,'ATTACHMENT_OBJECT_UNCONFIRMED','O armazenamento não confirmou o arquivo.');
-  for(const shape of attachmentShapes) {
-    // Identify the shape by a scoped read before attempting any write.
-    const probe=await supabase.from('expense_attachments').select(attachmentColumns(shape))
-      .eq(shape.group,divvyId).eq(shape.expense,expenseId).limit(1);
-    if(attachmentColumnMismatch(probe.error)) continue;
-    if(probe.error) break;
-    // Runtime probe validates both historical catalogs; the generated type covers neither dynamic projection.
-    const payload={
-      [shape.group]:divvyId,[shape.expense]:expenseId,[shape.bucket]:bucket,[shape.path]:path,
-      [shape.filename]:filename,[shape.mime]:mimetype,[shape.bytes]:sizebytes,[shape.actor]:auth.user.id,
-    };
-    const {data,error}=await supabase.from('expense_attachments').insert(payload as never).select(attachmentColumns(shape)).single();
-    if(!error&&data) return NextResponse.json({ok:true,attachment:attachmentRow(shape,data as unknown as Record<string,unknown>)},{status:201});
-    break;
-  }
-  return jsonError(500,'DB_ERROR','Não foi possível vincular o comprovante à despesa.');
+    const c=await context(ctx,true);
+    if(!c.ok) return c.response;
+    const {supabase,group,expense,actor}=c;
+    const body=await req.json().catch(()=>null);
+    const bucket=body?.bucket==='expense-attachments'?body.bucket:null;
+    const path=body?.path;
+    const filename=typeof body?.filename==='string'?body.filename:null;
+    const mimetype=typeof body?.mimetype==='string'?body.mimetype:null;
+    const sizebytes=Number.isSafeInteger(body?.sizebytes)&&body.sizebytes>0&&body.sizebytes<=10*1024*1024?body.sizebytes:null;
+    if (!bucket || !scopedAttachmentPath(bucket,path,group,expense,false) || !filename || !mimetype || !sizebytes || attachmentFileError({type:mimetype,size:sizebytes}))
+      return jsonError(400,'BAD_REQUEST','Confira o local, o nome, o tamanho e o tipo do comprovante.');
+    const stored = await supabase.storage.from(bucket).exists(path).catch(()=>null);
+    const denied=attachmentDenial(stored?.error);
+    if(denied) return jsonError(denied,'ATTACHMENT_ACCESS_UNCONFIRMED','Não foi possível confirmar o acesso ao comprovante.');
+    if (!stored || stored.error || stored.data !== true)
+      return jsonError(409,'ATTACHMENT_OBJECT_UNCONFIRMED','O armazenamento não confirmou o arquivo.');
+    for(const shape of attachmentShapes) {
+      // Identify the catalog by a scoped read before the single write.
+      const probe=await supabase.from('expense_attachments').select(attachmentColumns(shape))
+        .eq(shape.group,group).eq(shape.expense,expense).limit(1);
+      if(attachmentColumnMismatch(probe.error)) continue;
+      if(probe.error) return unavailable();
+      const fresh=await attachmentWriteAccess(supabase,actor,group,expense);
+      if(fresh!==200) return jsonError(fresh,'ATTACHMENT_ACCESS_UNCONFIRMED','Não foi possível confirmar a permissão para vincular o comprovante.');
+      const payload={
+        [shape.group]:group,[shape.expense]:expense,[shape.bucket]:bucket,[shape.path]:path,
+        [shape.filename]:filename,[shape.mime]:mimetype,[shape.bytes]:sizebytes,[shape.actor]:actor,
+      };
+      const {data,error}=await supabase.from('expense_attachments').insert(payload).select(attachmentColumns(shape)).single();
+      const rejected=attachmentDenial(error);
+      if(rejected) return jsonError(rejected,'ATTACHMENT_ACCESS_UNCONFIRMED','Não foi possível confirmar a permissão para vincular o comprovante.');
+      const receipt=error?null:confirmedAttachmentRow(shape,data,group,expense,false);
+      if(receipt?.bucket===bucket && receipt?.path===path) return NextResponse.json({ok:true,divvyId:group,expenseId:expense,attachment:receipt},{status:201,headers});
+      // Never retry the insert on another shape: the response may be lost.
+      return unavailable();
+    }
+    return unavailable();
+  } catch { return unavailable(); }
 }

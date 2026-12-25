@@ -176,7 +176,7 @@ function MembersForGroup({divvyId}:{divvyId:string}) {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ userIdToRemove, reason:reason.trim() }),
       });
-      const receipt = await readMemberRemoval(res);
+      const receipt = await readMemberRemoval(res, divvyId, viewerId, userIdToRemove);
       if (receipt === 'requested') {
         setNotice({ kind: 'success', message: 'Pedido de remoção enviado para aprovação.' });
       } else if (receipt === 'removed' && await verifyMemberGone(

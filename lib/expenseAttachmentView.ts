@@ -84,7 +84,7 @@ export function attachmentSize(bytes: number | null): string | null {
   return size.format(bytes / (1024 * 1024)) + ' MiB';
 }
 
-export function attachmentAccess(body: unknown, service: string | undefined, now = Date.now()) {
+export function attachmentAccess(body: unknown, service: string | undefined, now = Date.now(), expected?:{bucket:string;path:string}) {
   if (!body || typeof body !== 'object' || !('ok' in body) || body.ok !== true ||
       !('url' in body) || typeof body.url !== 'string' || !('expiresIn' in body) ||
       typeof body.expiresIn !== 'number' || !Number.isSafeInteger(body.expiresIn) || body.expiresIn <= 0 || !service) return null;
@@ -94,7 +94,7 @@ export function attachmentAccess(body: unknown, service: string | undefined, now
     const local = ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
     if (url.origin !== base.origin || (url.protocol !== 'https:' && !(local && url.protocol === 'http:')) ||
         url.username || url.password || !/^\/storage\/v1\/object\/sign\/(expense-attachments|receipts)\//.test(url.pathname) ||
-        !url.searchParams.get('token')) return null;
+        !url.searchParams.get('token') || (expected && url.pathname!==`/storage/v1/object/sign/${expected.bucket}/${expected.path}`)) return null;
     return { href: url.href, expiresAt: now + Math.min(body.expiresIn, 300) * 1000 };
   } catch {
     return null;

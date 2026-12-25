@@ -69,7 +69,7 @@ export default function SignupPage() {
     if (!begin('form')) return;
     try {
       const destination = readAuthDestination(new URLSearchParams(window.location.search));
-      await signup(email.trim(), password, fullName.trim());
+      await signup(email.trim(), password, fullName.trim(), destination);
       toast.success('Confira seu e-mail para as instruções de confirmação.');
       router.push(authSwitchHref('/auth/login', destination));
     } catch {

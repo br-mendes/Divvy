@@ -30,5 +30,7 @@ jobs:
           DIVVY_RECURRING_ENABLED: '1'
           DIVVY_SETTLEMENT_LEDGER_ENABLED: '1'
         run: node scripts/test-http-smoke.mjs
+      - name: Verify anonymous HTTP contract in both feature profiles
+        run: node scripts/http-contract-matrix.mjs "$RUNNER_TEMP/divvy-http-contract.json"
       - name: Test transactional writes and encrypted recovery on disposable PostgreSQL
         run: npm run test:db

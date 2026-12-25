@@ -6,7 +6,7 @@ import {
 } from '@/lib/expenseAttachmentView';
 import { supabase } from '@/lib/supabase';
 import { createMutationGate } from '@/lib/mutationGate';
-import { attachmentAccept, attachmentFileError, attachmentUploadReceipt, reconcileAttachmentWrite, type UncertainAttachmentWrite } from '@/lib/expenseAttachmentMutation';
+import { attachmentAccept, attachmentFileError, attachmentUploadReceipt, attachmentStorageReceipt, attachmentRemovalReceipt, attachmentDenial, reconcileAttachmentWrite, type UncertainAttachmentWrite } from '@/lib/expenseAttachmentMutation';
 import { readCollection } from '@/lib/collectionRead';
 import { useCollectionRead } from './useCollectionRead';
 
@@ -56,8 +56,14 @@ function ScopedExpenseAttachments(props: Props) {
 
 function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, onReviewPending, onFileSelected }: Props & {busy:boolean;setBusy:(busy:boolean)=>void;onReviewPending:(pending:boolean)=>void;onFileSelected:(selected:boolean)=>void}) {
   const endpoint = '/api/groups/' + encodeURIComponent(divvyId) + '/expenses/' + encodeURIComponent(expenseId) + '/attachments';
-  const { state, reload } = useCollectionRead<unknown>(endpoint, 'attachments');
-  const rows = state.kind === 'ready' ? expenseAttachmentRows(state.rows, divvyId, expenseId) : null;
+  const scope={divvyId:divvyId.toLowerCase(),expenseId:expenseId.toLowerCase(),reportSignedOut:true};
+  const [blocked,setBlocked]=useState<401|403|null>(null);
+  const denied=useRef<401|403|null>(null);
+  const active=useRef(true);
+  const manage=useRef(canManage);
+  manage.current=canManage;
+  const { state, reload } = useCollectionRead<unknown>(blocked?null:endpoint, 'attachments',undefined,scope);
+  const rows = !blocked && state.kind === 'ready' ? expenseAttachmentRows(state.rows,scope.divvyId,scope.expenseId) : null;
 
   const gate = useRef(createMutationGate());
   const inputId = useId();
@@ -86,6 +92,33 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
     onReviewPending(next!==null);
   }
 
+  // Do not resume writes or display a previously issued link after losing
+  // authorization. A new page load must establish a fresh session/list.
+  function blockAccess(status:401|403) {
+    if(denied.current===401 || denied.current===status) return;
+    denied.current=status;
+    setBlocked(status);
+    selectFile(null);setRemoveId('');review(null);setFeedback(null);
+    setQuery('');setAttachmentType('all');setSource('all');setOrder('original');
+  }
+  useEffect(()=>{
+    active.current=true;
+    let identity:string|null=null;
+    const {data:{subscription}}=supabase.auth.onAuthStateChange((event:string,session:{user?:{id?:string}}|null)=>{
+      const next=session?.user?.id??null;
+      if(event==='SIGNED_OUT' || !next || (identity!==null&&identity!==next)) blockAccess(401);
+      identity=next;
+    });
+    return ()=>{active.current=false;subscription.unsubscribe();};
+  },[]);
+  useEffect(()=>{
+    if(state.kind==='signed-out') blockAccess(401);
+    if(state.kind==='forbidden') blockAccess(403);
+  },[state.kind]);
+  useEffect(()=>{
+    if(!canManage){selectFile(null);setRemoveId('');}
+  },[canManage]);
+
   function cancelRemoval() {
     if(busy||gate.current.busy) return;
     setRemoveId('');
@@ -110,7 +143,7 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
   const fileError = file ? attachmentFileError(file) : null;
 
   async function mutate(kind:'upload'|'remove') {
-    if (!canManage || !rows || verifyFirst || (kind==='upload' && (!canUpload || !file || fileError)) ||
+    if (denied.current || !active.current || !canManage || !rows || verifyFirst || (kind==='upload' && (!canUpload || !file || fileError)) ||
         (kind==='remove' && !rows.some(row=>row.id===removeId&&!row.legacy))) return;
     const finish=gate.current.begin();
     if (!finish) return;
@@ -120,18 +153,28 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
     try {
       if (kind==='upload' && file) {
         const basename=file.name.replace(/[^a-zA-Z0-9_.-]/g,'_').slice(-110);
-        const path=divvyId+'/'+expenseId+'/'+crypto.randomUUID()+'-'+basename;
+        const path=scope.divvyId+'/'+scope.expenseId+'/'+crypto.randomUUID()+'-'+basename;
         exactPath=path;
         const bucket='expense-attachments';
         const result=await supabase.storage.from(bucket).upload(path,file,{contentType:file.type,upsert:false});
-        if (result.error || result.data?.path!==path) {
-          setFeedback({error:true,message:'O armazenamento não confirmou o envio. Verifique sua permissão e tente novamente.'});
+        if(!active.current || denied.current) return;
+        const status=attachmentDenial(result.error);
+        if(status){blockAccess(status);return;}
+        if (!attachmentStorageReceipt(result,bucket,path) || !manage.current) {
+          review({kind:'upload',target:path});
+          selectFile(null);
+          setFeedback({error:true,message:'O armazenamento não confirmou o envio ou a permissão mudou. Confira a lista antes de escolher o arquivo novamente.'});
           return;
         }
         const response=await fetch(endpoint,{method:'POST',headers:{'Content-Type':'application/json'},
           body:JSON.stringify({bucket,path,filename:file.name,mimetype:file.type,sizebytes:file.size})});
-        if (!attachmentUploadReceipt(response.ok,await response.json().catch(()=>null),path)) {
+        if(!active.current || denied.current) return;
+        if(response.status===401 || response.status===403){blockAccess(response.status);return;}
+        const receipt=await response.json().catch(()=>null);
+        if(!active.current || denied.current) return;
+        if (!attachmentUploadReceipt(response.status,receipt,path,scope)) {
           review({kind:'upload',target:path});
+          selectFile(null);
           setFeedback({error:true,message:'O vínculo com a despesa não foi confirmado. Confira os comprovantes antes de reenviar.'});
           return;
         }
@@ -139,10 +182,15 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
         setFeedback({error:false,message:'Comprovante vinculado à despesa.'});
       } else if (kind==='remove') {
         const response=await fetch(endpoint+'/'+encodeURIComponent(removeId),{method:'DELETE'});
+        if(!active.current || denied.current) return;
+        if(response.status===401 || response.status===403){blockAccess(response.status);return;}
         const receipt=await response.json().catch(()=>null);
-        const refreshed=await readCollection<unknown>(endpoint,'attachments',new AbortController().signal);
-        const latest=refreshed?.kind==='ready'?expenseAttachmentRows(refreshed.rows,divvyId,expenseId):null;
-        if (!response.ok || receipt?.ok!==true || !latest || latest.some(row=>row.id===removeId)) {
+        if(!active.current || denied.current) return;
+        const refreshed=await readCollection<unknown>(endpoint,'attachments',new AbortController().signal,undefined,scope);
+        if(!active.current || denied.current) return;
+        if(refreshed?.kind==='signed-out'||refreshed?.kind==='forbidden'){blockAccess(refreshed.kind==='signed-out'?401:403);return;}
+        const latest=refreshed?.kind==='ready'?expenseAttachmentRows(refreshed.rows,scope.divvyId,scope.expenseId):null;
+        if (!attachmentRemovalReceipt(response.status,receipt,scope,removeId) || !latest || latest.some(row=>row.id===removeId)) {
           review({kind:'remove',target:removeId});
           setFeedback({error:true,message:'A remoção não foi confirmada. Confira a lista antes de tentar novamente.'});
           return;
@@ -150,15 +198,26 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
         setRemoveId('');
         setFeedback({error:false,message:'Comprovante removido.'});
       }
-    } catch {
+    } catch (error) {
+      if(!active.current || denied.current) return;
+      const status=attachmentDenial(error);
+      if(status){blockAccess(status);return;}
+      if(kind==='upload') selectFile(null);
       if (kind==='remove' || exactPath) review({kind,target:kind==='remove'?removeId:exactPath});
       setFeedback({error:true,message:'A operação não foi confirmada. Confira a lista antes de tentar novamente.'});
     } finally {
       finish();
-      setBusy(false);
-      reload();
+      if(active.current){
+        setBusy(false);
+        if(!denied.current) reload();
+      }
     }
   }
+
+  if(blocked || state.kind==='signed-out' || state.kind==='forbidden')
+    return <p role="alert">{blocked===401 || state.kind==='signed-out'
+      ?'Sua sessão não foi confirmada. Entre novamente para consultar os comprovantes.'
+      :'O acesso aos comprovantes não foi confirmado. Atualize a página antes de continuar.'}</p>;
 
   return (
     <>
@@ -218,7 +277,7 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
         rows.length === 0 ? <p>Nenhum comprovante nesta despesa.</p> :
         visible.length === 0 ? <p>Nenhum comprovante corresponde aos filtros.</p> :
         <ul aria-label="Comprovantes desta despesa" className="space-y-2">
-          {visible.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row}>
+          {visible.map(row => <AttachmentItem key={row.id} endpoint={endpoint} row={row} onDenied={blockAccess}>
             {canManage && !row.legacy && (removeId===row.id ? <div className="space-x-2" onKeyDown={event=>{
               if(event.key==='Escape'&&!event.defaultPrevented&&!busy&&!gate.current.busy){
                 event.preventDefault();
@@ -241,7 +300,7 @@ function AttachmentList({ divvyId, expenseId, canManage=false, busy, setBusy, on
   );
 }
 
-function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: ExpenseAttachmentRow; children?: React.ReactNode }) {
+function AttachmentItem({ endpoint, row, children, onDenied }: { endpoint: string; row: ExpenseAttachmentRow; children?: React.ReactNode; onDenied:(status:401|403)=>void }) {
   const active = useRef<AbortController | null>(null);
   const [link, setLink] = useState<ReturnType<typeof attachmentAccess>>(null);
   const [status, setStatus] = useState<'idle' | 'loading' | 'error' | 'expired'>('idle');
@@ -276,7 +335,8 @@ function AttachmentItem({ endpoint, row, children }: { endpoint: string; row: Ex
     try {
       const now = Date.now();
       const response = await fetch(endpoint + '/' + encodeURIComponent(row.id) + '/download', { cache: 'no-store', signal });
-      const body = response.ok ? await response.json() : null;
+      if(!signal.aborted && (response.status===401 || response.status===403)){setLink(null);onDenied(response.status);return;}
+      const body = response.status===200 ? await response.json() : null;
       const next = attachmentAccess(body, process.env.NEXT_PUBLIC_SUPABASE_URL, now);
       if (!signal.aborted) {
         if (next && next.expiresAt > Date.now()) {

@@ -54,3 +54,21 @@ bash tests/db/atomic-period-locking.sh
 bash tests/db/expense-create-idempotency.sh
 
 bash tests/db/attachment-storage.sh
+
+bash tests/db/member-departure.sh
+
+bash tests/db/expense-csv-snapshot.sh
+
+bash tests/db/archived-financial-guard.sh
+
+bash tests/db/expense-revision.sh
+
+bash tests/db/balance-snapshot.sh
+
+bash tests/db/membership-receipts.sh
+
+bash tests/db/invitation-receipts.sh
+
+bash tests/db/reconciled-finance.sh
+
+bash tests/db/reconciled-preflight.sh
