@@ -72,3 +72,5 @@ bash tests/db/invitation-receipts.sh
 bash tests/db/reconciled-finance.sh
 
 bash tests/db/reconciled-preflight.sh
+
+bash tests/db/requests-bootstrap.sh

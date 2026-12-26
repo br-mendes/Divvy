@@ -50,3 +50,10 @@ O teste valida o SHA anterior e que os seus arquivos rastreados estejam limpos, 
 2. Se foi necessária recuperação de front-end, usar uma versão de contenção **já validada contra o schema atualizado** que mantenha os contratos novos ou suspenda explicitamente os recursos incompatíveis. A versão b5b4e53 não é essa versão: além do saldo antigo retornar 409 após saída, os seus leitores financeiros podem misturar versões e seus stubs podem emitir falso sucesso. Rotas de saldo/CSV/edição/saída/remoção/convite e outras mutações incompatíveis devem permanecer indisponíveis enquanto não houver correção segura. Uma reversão de alias que reativa tais chamadas não é autorizada por este plano.
 3. Se falha ocorrer antes de ativar os novos fluxos, não presumir que nenhum cliente escreveu; conferir os registros/migrations e manter a janela fechada. Se houver falha em uma migration aditiva, verificar seu estado e corrigir em avanço com revisão explícita. Nenhum `DROP TABLE` de histórico/revisões, `DELETE` de registros históricos ou restauração do backup sobre dados mais novos faz parte de rollback.
 4. Recuperar um backup antigo em ambiente **separado** pode ser útil para diagnóstico. Substituir dados reais pela cópia antiga exige nova decisão de recuperação, inventário e preservação das alterações legítimas posteriores; não é um procedimento automático nem foi ensaiado em produção. O caminho preferido é preservar as migrations e entregar forward-fix testado.
+
+## Reaproveitamento do ambiente live
+
+O diagnóstico somente leitura e os arquivos de manutenção específicos para
+a relação ausente estão em [Homologação live no ambiente existente](homologacao-live-ambiente-existente.md).
+Isso não autoriza Preview compartilhada, merge ou aplicação SQL sem os gates
+de recuperação e contenção da janela coordenada.

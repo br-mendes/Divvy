@@ -115,3 +115,9 @@ RLS, exposição ou configuração ausente, relação/FK legada, ACL direta,
 fase inadequada, gatilho, modo/ACL RPC, política, índice, histórico/grant,
 marcador, TRUNCATE e bucket público) e confirmou novamente o estado válido
 após restaurar cada variante. Não confirma o projeto Supabase hospedado.
+
+## Ambiente live existente
+
+Para a divergência específica observada no ambiente live, consulte
+[Homologação live no ambiente existente](homologacao-live-ambiente-existente.md).
+O script de preflight mantém todas as verificações originais.
