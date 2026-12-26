@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import {profileNameDraft,profileNameExitMode,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods,profileVisibleName} from '../lib/profileSettingsView.ts';
+import {profileNameDraft,profileNameExitMode,PROFILE_NAME_LIMIT,profileNameReceipt,profileSignInMethods,profileVisibleName,validProfileVisibleRow} from '../lib/profileSettingsView.ts';
 
 test('name guidance separates spaces-only changes from a saveable Unicode draft',()=>{
   assert.deepEqual(profileNameDraft('  João  ','João'),{value:'João',length:4,error:null,changed:false,hasDraft:true});
@@ -42,4 +42,16 @@ test('profile navigation distinguishes drafts, active work and a write without c
   assert.equal(profileNameExitMode(changed,true,false,true),'working');
   assert.equal(profileNameExitMode(changed,false,true,true),'working');
   assert.equal(profileNameExitMode(changed,false,false,true),'unconfirmed');
+});
+
+test('profile SDK rows must belong to the exact account and have the selected shape',()=>{
+  const own={id:'self',displayname:null,fullname:'Joana'};
+  assert.equal(validProfileVisibleRow(own,'self'),true);
+  assert.equal(validProfileVisibleRow(null,'self'),true);
+  assert.equal(validProfileVisibleRow({...own,avatarurl:null},'self',true),true);
+  for (const row of [undefined,[],{}, {id:'other',displayname:'Joana',fullname:'Joana'}, {id:'self',displayname:'Joana'}, {...own,fullname:4}, {...own,displayname:{}}, {...own,id:null}]) {
+    assert.equal(validProfileVisibleRow(row,'self'),false);
+  }
+  assert.equal(validProfileVisibleRow(own,'self',true),false);
+  assert.equal(validProfileVisibleRow({...own,avatarurl:2},'self',true),false);
 });

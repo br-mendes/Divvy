@@ -19,6 +19,12 @@ export function expensePayerKey(id: string | null | undefined) {
   return JSON.stringify(id?.trim() || null);
 }
 
+export function displayedExpensePayer(id: string, names: ReadonlyMap<string, string>, unknownLabel = 'Integrante sem nome') {
+  const normalized = id.trim();
+  return names.get(normalized)?.trim() || (/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(normalized)
+    ? 'Integrante não identificado (' + normalized.slice(0, 8).toLowerCase() + ')' : unknownLabel);
+}
+
 export function listedExpensePayers(rows: readonly ExpenseRow[], names: ReadonlyMap<string,string>) {
   const byPayer = new Map<string,{value: string; label: string; count: number}>();
   let unknownOrdinal = 0;
@@ -27,9 +33,11 @@ export function listedExpensePayers(rows: readonly ExpenseRow[], names: Readonly
     const value = expensePayerKey(id);
     const item = byPayer.get(value);
     if (item) ++item.count;
-    else byPayer.set(value, {value, count: 1, label: id
-      ? names.get(id)?.trim() || 'Integrante não identificado (' + (++unknownOrdinal) + ')'
-      : 'Sem pagador informado'});
+    else {
+      const known = id && names.get(id)?.trim();
+      const label = id ? known || displayedExpensePayer(id, names, 'Integrante não identificado (' + (++unknownOrdinal) + ')') : 'Sem pagador informado';
+      byPayer.set(value, {value, count: 1, label});
+    }
   }
   return [...byPayer.values()].sort((a,b) => a.label.localeCompare(b.label,'pt-BR'));
 }

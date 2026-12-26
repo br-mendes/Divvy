@@ -86,6 +86,21 @@ export interface Database {
       [_ in never]: never
     }
     Functions: {
+      divvy_balance_snapshot: { Args: {p_group:string; p_from:string|null; p_to:string|null; p_include_payments:boolean}; Returns: Json }
+      divvy_read_expense_edit: {
+        Args: {p_group: string, p_expense: string}
+        Returns: Json
+      }
+      divvy_update_expense_revision: {
+        Args: {p_group: string, p_expense: string, p_revision: string, p_fields: Json, p_splits: Json}
+        Returns: Json
+      }
+      divvy_expense_csv_snapshot: { Args: {p_group: string; p_from: string | null; p_to: string | null}; Returns: Json }
+      divvy_leave_group: { Args: {p_divvy_id: string}; Returns: Json }
+      divvy_leave_group_status: { Args: {p_divvy_id: string}; Returns: Json }
+      divvy_invite_preview_receipt: { Args: {p_token:string}; Returns: Json }
+      divvy_issue_invite_receipt: { Args: {p_group:string; p_email:string}; Returns: Json }
+      divvy_redeem_invite_receipt: { Args: {p_token:string; p_group:string|null}; Returns: Json }
       divvy_invite: { Args: {p_group: string, p_email: string}, Returns: string }
       divvy_redeem: { Args: {p_token: string}, Returns: string }
       divvy_invite_name: { Args: {p_token: string}, Returns: string | null }
@@ -118,6 +133,7 @@ export type ExpenseDatabase = {
   public: {
     Tables: {
       divvy_members: Projection<{divvy_id: string; user_id: string; role: string}>
+      divvy_member_history: Projection<{divvy_id:string; user_id:string; left_at:string}>
       userprofiles: Projection<{id: string; fullname: string | null; displayname: string | null}>
       expenses: Projection<{id: string; amount: number; divvyid: string; paidbyuserid: string; date: string; currency: string | null; description: string | null; category: string | null; locked: boolean | null}>
       expensesplits: Projection<{expenseid: string; participantuserid: string; amountowed: number}>

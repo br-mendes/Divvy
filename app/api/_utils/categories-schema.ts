@@ -1,20 +1,46 @@
-// Prefer the active schema but validate the columns, even on an empty table.
-const candidates = [
-  { table: 'expense_categories', divvyCol: 'divvyid', idCol: 'id' },
-  { table: 'expense_categories', divvyCol: 'divvy_id', idCol: 'id' },
-  { table: 'categories', divvyCol: 'divvyid', idCol: 'id' },
-  { table: 'categories', divvyCol: 'divvy_id', idCol: 'id' },
-] as const;
+// Only the guarded expense_categories relation is supported. Probe scoped
+// columns, and tolerate only an explicitly missing known column before writes.
+const groupColumns = ['divvyid', 'divvy_id'] as const;
+type GroupColumn = typeof groupColumns[number];
+export type CategorySchema = { table: 'expense_categories'; divvyCol: GroupColumn; idCol: 'id'; timeColumn: string | null };
 
-export async function pickCategoriesSchema(supabase: any, operation: 'item' | 'update' | 'list' = 'item') {
-  const extras = operation === 'update' ? ['updatedat', 'updated_at'] as const
-    : operation === 'list' ? ['createdat', 'created_at'] as const : [null] as const;
-  for (const candidate of candidates) {
-    for (const extra of extras) {
-      const columns = [candidate.idCol, candidate.divvyCol, operation === 'list' ? 'sortorder' : null, extra].filter(Boolean).join(',');
-      const { error } = await supabase.from(candidate.table).select(columns).limit(1);
-      if (!error) return { ...candidate, timeColumn: extra };
-    }
+function missingColumn(error: any, column: string) {
+  if (typeof error?.message !== 'string') return false;
+  if (error.code==='42703') {
+    return new RegExp('\\bcolumn\\s+(?:(?:"?public"?\\.)?"?expense_categories"?\\.)?"?'+column+'"?\\s+does not exist\\b','i').test(error.message);
   }
-  return null;
+  return error.code==='PGRST204' && new RegExp("Could not find the ['\"]"+column+"['\"] column of ['\"]expense_categories['\"]",'i').test(error.message);
+}
+
+export async function pickCategoriesSchema(supabase: any, group: string, operation: 'item' | 'update' | 'list' = 'item'): Promise<CategorySchema | null> {
+  let divvyCol: GroupColumn = 'divvyid';
+  const table = 'expense_categories';
+  const probe = async (columns: string) => {
+    const response=await supabase.from(table).select(columns).eq(divvyCol,group).limit(1);
+    if (response?.error) return {error:response.error};
+    if (response?.error!==null || !Array.isArray(response.data) || response.data.length>1 ||
+        response.data.some((row:any)=>typeof row?.id!=='string' || row[divvyCol]!==group)) {
+      return {error:{code:'INVALID_CATEGORY_PROBE'}};
+    }
+    return {error:null};
+  };
+  let {error} = await probe('id,' + divvyCol);
+  if (error) {
+    if (!missingColumn(error, divvyCol)) return null;
+    divvyCol = 'divvy_id';
+    ({error} = await probe('id,' + divvyCol));
+    if (error) return null;
+  }
+  if (operation === 'item') return {table,divvyCol,idCol:'id',timeColumn:null};
+
+  let timeColumn = operation === 'list' ? 'createdat' : 'updatedat';
+  const temporalProbe = () => probe(['id',divvyCol,operation === 'list' ? 'sortorder' : null,timeColumn].filter(Boolean).join(','));
+  ({error} = await temporalProbe());
+  if (error) {
+    if (!missingColumn(error, timeColumn)) return null;
+    timeColumn = operation === 'list' ? 'created_at' : 'updated_at';
+    ({error} = await temporalProbe());
+    if (error) return null;
+  }
+  return {table,divvyCol,idCol:'id',timeColumn};
 }

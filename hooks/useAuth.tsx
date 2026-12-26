@@ -5,6 +5,7 @@ import type { ReactNode } from 'react';
 import type { AuthChangeEvent, Session, User } from '@supabase/supabase-js';
 import { supabase } from '@/lib/supabase';
 import { getURL, sanitizeNextPath } from '@/lib/getURL';
+import { inviteSignupCallback } from '@/lib/legacyInvitePath';
 import { CLOSED_ACTIVITY, IDLE_CLOSED_ACTIVITY, sessionActivityKey, singleLogout, watchIdleSession, type LogoutReason } from '@/lib/auth/idleSession';
 import { showSessionLogout } from '@/lib/session-navigation';
 
@@ -13,7 +14,7 @@ interface AuthContextType {
   session: Session | null;
   loading: boolean;
   login: (email: string, password: string) => Promise<void>;
-  signup: (email: string, password: string, fullName: string) => Promise<void>;
+  signup: (email: string, password: string, fullName: string, nextPath?: string | null) => Promise<void>;
   signInWithGoogle: (nextPath?: string) => Promise<void>;
   logout: () => Promise<void>;
 }
@@ -144,11 +145,12 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (error) throw error;
   };
 
-  const signup = async (email: string, password: string, fullName: string) => {
+  const signup = async (email: string, password: string, fullName: string, nextPath?: string | null) => {
+    const emailRedirectTo = inviteSignupCallback(nextPath, getURL());
     const { data, error } = await supabase.auth.signUp({
       email,
       password,
-      options: { data: { full_name: fullName } },
+      options: { data: { full_name: fullName }, ...(emailRedirectTo ? {emailRedirectTo} : {}) },
     });
     if (error) throw error;
 

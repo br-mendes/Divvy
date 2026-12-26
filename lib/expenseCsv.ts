@@ -3,7 +3,7 @@ type ExpenseCsvRow = {
   date: string | null;
   description: string | null;
   category: string | null;
-  amount: number | string;
+  amount: number | string | null;
   currency: string | null;
   locked: boolean | null;
 };
@@ -15,6 +15,7 @@ function textCell(value: string | null) {
 }
 
 function decimalCell(amount: ExpenseCsvRow['amount']) {
+  if (amount === null) return '';
   const match = /^(-?\d+)(?:\.(\d{1,2}))?$/.exec(String(amount));
   if (!match) throw new Error('Invalid expense amount');
   return match[1] + ',' + (match[2] ?? '').padEnd(2, '0');
@@ -24,7 +25,7 @@ export const expenseCsvHeader = '\uFEFFData;Descrição;Categoria;Valor;Moeda;Bl
 export function expenseCsvLine(row: ExpenseCsvRow) {
   return [
     textCell(row.date), textCell(row.description), textCell(row.category),
-    decimalCell(row.amount), textCell(row.currency), textCell(row.locked ? 'Sim' : 'Não'), textCell(row.id),
+    decimalCell(row.amount), textCell(row.currency), textCell(row.locked === null ? 'Não informado' : row.locked ? 'Sim' : 'Não'), textCell(row.id),
   ].join(';') + '\r\n';
 }
 

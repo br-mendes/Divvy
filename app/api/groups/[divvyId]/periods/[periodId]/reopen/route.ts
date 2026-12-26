@@ -23,7 +23,7 @@ export async function POST(_req: Request, ctx: { params: Promise<{ divvyId: stri
   });
   if (error?.code === '42501') return NextResponse.json({ ok: false }, { status: 403 });
   if (error?.code === 'P0002') return NextResponse.json({ ok: false }, { status: 404 });
-  if (error?.code === '55P03')
+  if (error?.code === 'P0001' || error?.code === '55P03')
     return NextResponse.json({ ok: false, error: 'Recarregue o histórico e tente de novo.' }, { status: 409 });
   const receipt = { ok: true, period: data };
   if (error || data?.divvyid !== divvyId.toLowerCase() || !confirmsPeriodChange(receipt, {status:'open',id}))

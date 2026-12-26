@@ -737,3 +737,63 @@ As seis branches temporárias dos PRs 162–167 foram removidas após confirmar
 ancestralidade em produção; a remoção das cinco últimas foi especificamente
 autorizada por Bruno. Permanecem main, integrate/all-prs (produção) e a
 branch do PR 168. Os commits e PRs integrados foram preservados.
+
+## 25/12/2026 — Reconciliação local da homologação financeira
+
+Bruno aprovou a saída voluntária de integrante quitado, preservando o
+histórico e revogando o acesso. A partir do pacote privado verificado da
+saída, foram reconstruídas as proteções da rodada 14 cujo código não estava
+mais disponível no ambiente temporário. Esta revisão não é recuperação
+byte a byte daquela rodada e não reaproveita os resultados de cobertura
+ou navegador da versão perdida. Nenhuma alteração em produção, GitHub,
+contas, pagamentos ou dados reais.
+
+A composição local inclui snapshots coerentes de saldos e exportação CSV,
+guarda de escrita e concorrência em grupo arquivado, revisão de despesas
+com If-Match, recibos de solicitação e de convite, controle canônico de
+acesso, respostas sem falsos sucessos e validações de perfil e acertos.
+O período civil final é inclusivo em DATE e timestamp sem fuso; timestamp
+com fuso não tem semântica financeira delimitada homologada e permanece
+um portão de compatibilidade. Os testes de saída e reentrada não ampliam
+permissões do histórico. A previsão de recorrências arquivadas não foi
+congelada nem teve sua regra alterada sem decisão expressa.
+
+O ensaio descartável PostgreSQL combina as sete migrations na ordem de
+aplicação e verifica integridade, concorrência, reingresso e autorização
+simulada de anexos. O build, as verificações HTTP anônimas e a cobertura
+de testes não substituem Supabase Auth/PostgREST/Storage real, homologação
+com contas distintas, navegador e revisão de esquema/ACL/RLS. Operações
+não implementadas retornam indisponibilidade em vez de recibo falso.
+Edição de despesa continua sem entrada ativa na interface.
+
+O pacote privado deve conter o código e patch completos, hashes e
+evidências da árvore exata; não publicar sem nova aprovação do SHA e sem
+backup restaurável. Permanecem os portões indicados em
+[homologação local](homologacao-reconciliada-local.md).
+
+### Preparação de PR para homologação live (25/12/2026)
+
+Bruno solicitou uma PR apta para teste live, sem autorização de promoção.
+O backend autenticado foi exercitado localmente com binários oficiais
+Supabase Auth v2.200.0/PostgREST v18.0, PostgreSQL descartável e aplicativo
+Next real: login por senha com três contas fictícias e tokens do Auth,
+cookies SSR, saldo/CSV, permissões, histórico após saída e reingresso.
+Não comprova MFA/Google/SMTP/Storage ou aceitação visual hospedada.
+O runner de provedores separado documenta o procedimento e hashes oficiais.
+
+O ensaio aplicativo anterior + schema migrado provou que a simples
+reversão para a versão publicada não recupera saldos históricos após uma
+saída quitada; o plano passa a exigir contenção/forward-fix e preservar dados.
+A pré-verificação somente leitura do schema rejeita variantes
+incompatíveis antes e depois das sete migrations. A decisão sobre
+previsão arquivada legada permanece pendente para a promoção.
+
+Proteção de PR: deploy Git automático desabilitado somente para a branch
+temporária da homologação, guard de build para Preview isolado, nenhum
+segredo de envio de e-mail herdado e recuperação de senha da prévia não
+pode apontar para produção. CI de PR inclui matriz HTTP de dois perfis.
+Inter Latin oficial, binário idêntico ao preload anterior e licença OFL
+intacta, é servida localmente para tornar o build independente de Google
+Fonts. Sem alterações remotas de configuração, banco, dados ou domínio.
+Veja [Preview isolado](preview-homologacao-isolada.md), [rollout](rollout-financeiro-candidata.md),
+[preflight](reconciled-live-preflight.md) e [roteiro UAT](uat-preview-segura.md).

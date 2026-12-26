@@ -49,3 +49,11 @@ export function parseHistoryFilter(params: URLSearchParams): {view: HistoryView;
 export function historyAfter({created_at,id}: Cursor) {
   return `created_at.lt.${created_at},and(created_at.eq.${created_at},id.gt.${id})`;
 }
+
+// Compare the full PostgreSQL timestamp precision, even across equal milliseconds.
+export function historyRowAfter(row: Cursor, before: Cursor) {
+  const micros=(value:string)=>Number((/\.(\d{1,6})/.exec(value)?.[1]??'').padEnd(6,'0').slice(3));
+  const timeOrder=Date.parse(row.created_at)-Date.parse(before.created_at)
+    || micros(row.created_at)-micros(before.created_at);
+  return timeOrder<0 || timeOrder===0&&row.id>before.id;
+}

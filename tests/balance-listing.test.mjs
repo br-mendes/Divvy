@@ -30,3 +30,17 @@ test('rejects an incomplete, mismatched, or misleading balance listing',()=>{
     {...payload,settlement:{...payload.settlement,transfers:[transfer,{...transfer,amountCents:1202}]}},
   ]) assert.equal(readBalanceListing(bad,'group'),null);
 });
+
+test('historic balances accept former identities only as non-authorizing read rows',()=>{
+  const former={...to,role:undefined,email:'',former:true,full_name:'Ex-integrante (b)'};
+  const historic={...payload,member_balances:[from,former],settlement:{
+    ...payload.settlement,basis:'expenses_only',pendingCount:0,historicalOnly:true,
+  }};
+  const read=readBalanceListing(historic,'group');
+  assert.equal(read.settlement.historicalOnly,true);
+  assert.equal(read.members[1].former,true);
+  assert.equal(readBalanceListing({...historic,settlement:{...historic.settlement,historicalOnly:undefined}},'group'),null);
+  assert.equal(readBalanceListing({...historic,member_balances:[from,{...former,role:'owner'}]},'group'),null);
+  assert.equal(readBalanceListing({...historic,member_balances:[from,{...former,email:'private@example.test'}]},'group'),null);
+  assert.equal(readBalanceListing({...payload,settlement:{...payload.settlement,historicalOnly:true}},'group'),null);
+});

@@ -1,7 +1,11 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { readCollection } from '../lib/collectionRead.ts';
-import { readGroupCsvDownload } from '../lib/groupCsvDownload.ts';
+import { registerHooks } from 'node:module';
+import { expenseCsvHeader } from '../lib/expenseCsv.ts';
+const csvHook = registerHooks({resolve(s,c,n){return s==='./expenseCsv'?n(s+'.ts',c):n(s,c);}});
+const { readGroupCsvDownload } = await import('../lib/groupCsvDownload.ts');
+csvHook.deregister();
 import { validExpenseSplits } from '../lib/expenseSplitDetails.ts';
 
 test('scoped lists distinguish a missing request source, denial and a different group or expense', async t => {
@@ -35,7 +39,18 @@ test('CSV download does not accept HTML and suppresses a canceled body',async t=
     blob:async()=>{controller.abort();return new Blob(['fixture']);},
   }));
   assert.equal(await readGroupCsvDownload('/fixture',controller.signal),null);
-  mocked.mock.mockImplementation(async()=>new Response('Data;Valor', {headers:{'Content-Type':'text/csv; charset=utf-8'}}));
+  mocked.mock.mockImplementation(async()=>new Response(expenseCsvHeader, {headers:{'Content-Type':'text/csv; charset=utf-8'}}));
   const blob=await readGroupCsvDownload('/fixture',new AbortController().signal);
-  assert.equal(await blob.text(),'Data;Valor');
+  assert.deepEqual(Buffer.from(await blob.arrayBuffer()),Buffer.from(expenseCsvHeader));
+});
+
+test('CSV download rejects partial HTTP, empty, invalid BOM/header, UTF-8 and incomplete final line',async t=>{
+  const controller=new AbortController();
+  const headers={'Content-Type':'text/csv; charset=utf-8'};
+  const mocked=t.mock.method(globalThis,'fetch',async()=>new Response(expenseCsvHeader,{status:206,headers}));
+  await assert.rejects(readGroupCsvDownload('/fixture',controller.signal),/não retornou o arquivo CSV/);
+  for(const body of ['',expenseCsvHeader.slice(1),expenseCsvHeader+'incompleta',new Uint8Array([0xc3,0x28])]){
+    mocked.mock.mockImplementation(async()=>new Response(body,{headers}));
+    await assert.rejects(readGroupCsvDownload('/fixture',controller.signal),/arquivo CSV/);
+  }
 });

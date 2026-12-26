@@ -5,7 +5,7 @@ import React, { useState, useRef, useEffect, useId } from 'react';
 import Link from 'next/link';
 import { supabase } from '../../lib/supabase';
 import { useAuth } from '@/hooks/useAuth';
-import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameExitMode, type ProfileNameExitMode, profileNameReceipt, profileSignInMethods, profileVisibleName } from '@/lib/profileSettingsView';
+import { PROFILE_NAME_LIMIT, profileNameDraft, profileNameExitMode, type ProfileNameExitMode, profileNameReceipt, profileSignInMethods, profileVisibleName, validProfileVisibleRow } from '@/lib/profileSettingsView';
 import { Button } from '../ui/Button';
 import { Input } from '../ui/Input';
 import { User, Camera, Trash2, Loader2 } from 'lucide-react';
@@ -69,11 +69,11 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeCha
       try {
         const { data: profile, error } = await supabase
           .from('userprofiles')
-          .select(allowAvatarChanges ? 'fullname, displayname, avatarurl' : 'fullname, displayname')
+          .select(allowAvatarChanges ? 'id,fullname,displayname,avatarurl' : 'id,fullname,displayname')
           .eq('id', user.id)
           .maybeSingle();
 
-        if (error) throw error;
+        if (error || !validProfileVisibleRow(profile, user.id, allowAvatarChanges)) throw new Error('Perfil não confirmado');
         if (!active) return;
         const currentName = profileVisibleName(profile, user.user_metadata?.full_name);
         setName(currentName);
@@ -190,7 +190,7 @@ function ScopedProfileForm({user, authLoading, allowAvatarChanges, onExitModeCha
     try {
       const { data, error } = await supabase.from('userprofiles').select('id,displayname,fullname').eq('id',user.id).maybeSingle();
       const receipt = profileNameReceipt(data, user.id, requested);
-      if (error || receipt === 'invalid') throw new Error('Nome não confirmado');
+      if (error || receipt === 'invalid' || !validProfileVisibleRow(data, user.id)) throw new Error('Nome não confirmado');
       setPendingName(null);
       if (receipt === 'confirmed') {
         setSavedName(requested);

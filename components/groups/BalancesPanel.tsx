@@ -119,7 +119,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
       </div>
 
       <SettlementProposal key={key} transfers={settlement.transfers} members={members}
-        from={from} to={to} calculatedAt={timestamp} basis={settlement.basis} pendingCount={settlement.pendingCount} />
+        from={from} to={to} calculatedAt={timestamp} basis={settlement.basis} pendingCount={settlement.pendingCount} historicalOnly={settlement.historicalOnly} />
 
       {members.length > 0 && <div className="space-y-1">
         <div className="flex flex-wrap gap-4">
@@ -171,6 +171,7 @@ export function BalancesPanel({ divvyId }: BalancesPanelProps) {
               <div>
                 <h3 className="font-medium text-gray-900">{member.full_name}</h3>
                 {member.email ? <div className="break-all text-sm text-gray-500">{member.email}</div> : null}
+                {member.former && <div className="text-xs text-gray-500">Ex-integrante · somente histórico</div>}
                 {member.role && <div className="text-xs text-gray-500">Função: {member.role}</div>}
               </div>
               <div

@@ -3,41 +3,39 @@ import { createSupabaseServerClient } from '@/lib/supabase/server';
 
 export const dynamic = 'force-dynamic';
 
-function jsonError(status: number, code: string, message: string, extra?: any) {
-  return NextResponse.json({ ok: false, code, message, ...(extra ?? {}) }, { status });
+const noStore = { headers: { 'Cache-Control': 'private, no-store' } };
+function jsonError(status: number, code: string, message: string) {
+  return NextResponse.json({ ok: false, code, message }, { status, ...noStore });
 }
+const unauthenticated = () => jsonError(401, 'UNAUTHENTICATED', 'Entre novamente.');
+const unavailable = () => jsonError(503, 'PROFILE_UNAVAILABLE', 'Não foi possível confirmar os dados do perfil.');
 
 export async function GET() {
-  const supabase = await createSupabaseServerClient();
-  const { data: auth, error: authErr } = await supabase.auth.getUser();
-  if (authErr || !auth?.user) {
-    return jsonError(401, 'UNAUTHENTICATED', 'You must be logged in');
-  }
-
-  const user = auth.user;
-
-  const profileTables = ['userprofiles', 'user_profiles'] as const;
-  let profile: any = null;
-  let profileTable: string | null = null;
-  let lastErr: any = null;
-
-  for (const t of profileTables) {
-    const r = await supabase.from(t).select('*').eq('id', user.id).maybeSingle();
-    if (!r.error) {
-      profile = r.data ?? null;
-      profileTable = t;
-      lastErr = null;
-      break;
+  try {
+    const supabase = await createSupabaseServerClient();
+    const { data: auth, error: authErr } = await supabase.auth.getUser();
+    if (authErr) {
+      return authErr.name === 'AuthSessionMissingError' || authErr.status === 401 || authErr.status === 403
+        ? unauthenticated() : unavailable();
     }
-    lastErr = r.error;
-  }
+    const user = auth?.user;
+    if (!user) return unauthenticated();
+    if (typeof user.id !== 'string' || !/^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(user.id)) return unavailable();
 
-  return NextResponse.json({
-    ok: true,
-    user,
-    profile,
-    profileTable,
-    profileError: lastErr?.message ?? null,
-    authMode: 'cookie',
-  });
+    const { data, error } = await supabase.from('userprofiles').select('*').eq('id', user.id).maybeSingle();
+    const profile: unknown = data;
+    if (error || (profile !== null && (!profile || typeof profile !== 'object' || Array.isArray(profile) || !('id' in profile) || profile.id !== user.id))) {
+      return unavailable();
+    }
+    return NextResponse.json({
+      ok: true,
+      user,
+      profile,
+      profileTable: 'userprofiles',
+      profileError: null,
+      authMode: 'cookie',
+    }, noStore);
+  } catch {
+    return unavailable();
+  }
 }

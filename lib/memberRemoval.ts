@@ -1,10 +1,15 @@
 type RemovalReceipt = 'removed' | 'requested';
 
-export async function readMemberRemoval(response: Response): Promise<RemovalReceipt | null> {
+export async function readMemberRemoval(response: Response, group: string, actor: string, target: string): Promise<RemovalReceipt | null> {
   const data = await response.json().catch(() => null);
   if (!response.ok || data?.ok !== true) return null;
   if (data.action === 'removed') return 'removed';
-  if (data.action === 'requested' && typeof data.request?.id === 'string' && data.request.id.trim()) return 'requested';
+  const row = data.request;
+  if (data.action === 'requested' && typeof row?.id === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(row.id) &&
+      row.receipt_verified === true && row.type === 'remove_member' && row.status === 'pending' &&
+      row.divvyid === group.toLowerCase() && row.requested_by === actor.toLowerCase() &&
+      row.target_userid === target.toLowerCase()) return 'requested';
   return null;
 }
 

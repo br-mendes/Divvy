@@ -53,8 +53,8 @@ export function byPercentage(total: number, shares: Record<string, string>): Spl
   })) });
 }
 
-type Charge = { id: string; paidbyuserid: string; amount: number; currency: string | null };
-type Allocation = { expenseid: string; participantuserid: string; amountowed: number };
+type Charge = { id: string; paidbyuserid: string; amount: number | string; currency: string | null };
+type Allocation = { expenseid: string; participantuserid: string; amountowed: number | string };
 
 // Expense-only totals. Settlements are presented separately in Payments.
 export function expenseBalancesCents(memberIds: string[], expenses: Charge[], splits: Allocation[]) {

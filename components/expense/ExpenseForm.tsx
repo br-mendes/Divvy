@@ -8,6 +8,7 @@ import { currentExpenseParticipants, exactExpenseReview } from '@/lib/expenseFor
 import { expenseDateShortcut, expenseDefaultParticipants, expensePercentageProgress } from '@/lib/expenseCreationGuidance';
 import { exactRemainderForPayer, removedExpenseAllocationIds } from '@/lib/expenseAllocationDraft';
 import { expenseWriteResult } from '@/lib/expenseWriteResult';
+import { expenseRevisionFromTag } from '@/lib/expenseRevision';
 import { expenseAmountDecimal, formatExpenseAmount, parseExpenseAmount } from '@/lib/expenseAmountInput';
 
 import { useAuth } from '@/hooks/useAuth';
@@ -54,6 +55,12 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const invalidAmount = amount.trim() !== '' && !amountCents;
 
   const [ready, setReady] = useState(!initialData);
+  const [editSnapshot, setEditSnapshot] = useState<{tag: string;scope: string} | null>(null);
+  const editId = initialData?.id;
+  const editScope = JSON.stringify([divvyId, editId, user?.id]);
+  const editTag = editSnapshot?.scope === editScope ? editSnapshot.tag : null;
+  const currentMembers = useRef(members);
+  currentMembers.current = members;
   const memberIds = React.useMemo(() => members.map(m => m.userid), [members]);
   const selectedIds = React.useMemo(() => currentExpenseParticipants(memberIds, selectedParticipants), [memberIds, selectedParticipants]);
   // Keep the existing order of selections for equal-allocation remainder cents.
@@ -83,40 +90,54 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
 
   // Load Initial Data for Editing
   useEffect(() => {
-    if (initialData) {
-      setDescription(initialData.description);
-      const cents = hundredths(initialData.amount);
-      setAmount(cents === null ? '' : expenseAmountDecimal(cents).replace('.', ','));
-      setCategory(initialData.category);
-      setDate(initialData.date.split('T')[0]);
-      setPayerId(initialData.paidbyuserid);
-
+    if (editId) {
       let active = true;
       setReady(false);
+      setEditSnapshot(null);
       const load = async () => {
-        const response = await fetch(`/api/groups/${divvyId}/expenses/${initialData.id}/splits`, { cache: 'no-store' });
+        const response = await fetch(`/api/groups/${divvyId}/expenses/${editId}`, { cache: 'no-store' });
         const json = await response.json();
         if (!active) return;
+        const expense = json.expense;
+        const tag = response.headers.get('ETag');
+        const revision = expenseRevisionFromTag(tag);
         const rows: {userid: string; amount_cents: number}[] = json.splits;
-        if (!response.ok || !Array.isArray(rows) || !rows.length ||
-            rows.some(row => !members.some(member => member.userid === row.userid))) {
-          throw new Error('Confira a divisão e os participantes antes de editar.');
+        const cents = hundredths(expense?.amount);
+        if (response.status !== 200 || json.ok !== true || !user || json.userId !== user.id ||
+            !revision || expense?.revision !== revision || expense.id !== editId ||
+            expense.divvyid !== divvyId || expense.locked !== false || !cents ||
+            typeof expense.description !== 'string' || typeof expense.category !== 'string' ||
+            typeof expense.date !== 'string' || !currentMembers.current.some(member => member.userid === expense.paidbyuserid) ||
+            !Array.isArray(rows) || !rows.length ||
+            rows.some(row => !currentMembers.current.some(member => member.userid === row.userid)) ||
+            !prepareSplits(cents, {splits:rows})) {
+          throw new Error('Confira a despesa, a divisão e os participantes antes de editar.');
         }
+        setDescription(expense.description);
+        setAmount(expenseAmountDecimal(cents).replace('.', ','));
+        setCategory(expense.category);
+        setDate(expense.date.split('T')[0]);
+        setPayerId(expense.paidbyuserid);
         setSelectedParticipants(new Set(rows.map(row => row.userid)));
         setManualAmounts(Object.fromEntries(rows.map(row => [row.userid, expenseAmountDecimal(row.amount_cents)])));
-        setManualPercentages(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents / initialData.amount).toFixed(2)])));
+        setManualPercentages(Object.fromEntries(rows.map(row => [row.userid, (row.amount_cents * 100 / cents).toFixed(2)])));
         setSplitType('exact');
+        setEditSnapshot({tag:tag!,scope:editScope});
         setReady(true);
       };
       load().catch(() => { if (active) toast.error('Não foi possível recuperar a divisão original.'); });
       return () => { active = false; };
-    } else if (user && members.length > 0) {
+    }
+  }, [editId, user?.id, divvyId, editScope]);
+
+  useEffect(() => {
+    if (!editId && user && members.length > 0) {
       // A refreshing list can update defaults, but must not overwrite a deliberate choice.
       const defaults = expenseDefaultParticipants(memberIds, user.id);
       if (!payerChosen.current) setPayerId(defaults.payer);
       if (!equalChosen.current) setSelectedParticipants(defaults.participants);
     }
-  }, [initialData, user, members, memberIds, divvyId]);
+  }, [editId, user, members, memberIds, divvyId]);
 
   const getMemberName = (uid: string) => {
     const m = members.find(m => m.userid === uid);
@@ -127,7 +148,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     const retry = !initialData && createAttempt.current;
-    if (submissionGate.busy || !ready || (initialData && uncertain)) return;
+    if (submissionGate.busy || !ready || (initialData && (uncertain || !editTag || !user))) return;
     if (!initialData && (!user || (retry && (retry.owner !== user.id || retry.group !== divvyId)))) {
       setSaveError('Entre novamente na mesma conta para salvar ou conferir a despesa.');
       return;
@@ -191,9 +212,17 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
 
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
       if (createAttempt.current && !initialData) headers['Idempotency-Key'] = createAttempt.current.key;
+      if (initialData && editTag) headers['If-Match'] = editTag;
       const response = await fetch(endpoint, { method: initialData ? 'PUT' : 'POST', headers, body });
 
-      const result = expenseWriteResult(response.status, await response.json().catch(() => null), divvyId, initialData?.id);
+      const receipt = await response.json().catch(() => null);
+      const result = expenseWriteResult(response.status, receipt, divvyId, initialData?.id);
+      if (initialData && result.kind === 'saved' &&
+          (!expenseRevisionFromTag(response.headers.get('ETag')) ||
+            receipt.expense.revision !== expenseRevisionFromTag(response.headers.get('ETag')))) {
+        unconfirmed();
+        return;
+      }
       if (result.kind === 'rejected') {
         // If an earlier attempt was ambiguous and membership/session vanished,
         // do not discard the key: this response says nothing about that write.
@@ -202,6 +231,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
           createAttempt.current = null;
           setUncertain(false);
         }
+        if (initialData && (response.status === 409 || response.status === 428 || response.status === 403 || response.status === 401)) setUncertain(true);
         setSaveError(result.message);
       } else if (result.kind === 'uncertain') {
         unconfirmed();
@@ -444,7 +474,7 @@ export default function ExpenseForm({ divvyId, members, onSuccess, onCancel, onR
         <Button type="button" variant="outline" onClick={uncertain ? onReview : onCancel} disabled={loading}>
           {uncertain ? 'Fechar e conferir' : 'Cancelar'}
         </Button>
-        <Button type="submit" disabled={!ready || (uncertain && !!initialData)} isLoading={loading}>
+        <Button type="submit" disabled={!ready || (!!initialData && (uncertain || !editTag))} isLoading={loading}>
           {initialData ? 'Atualizar Despesa' : uncertain ? 'Tentar novamente' : 'Salvar Despesa'}
         </Button>
       </div>
